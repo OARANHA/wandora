@@ -33,14 +33,14 @@ Aranha em 2026-12-26) e tenant da prova = nós mesmos (decisão 2026-12-26).
 3. **Template aprovado COM as 8 tools declaradas.** Lição do ADR 0216: o
    `catalog/refresh` do Paperclip projeta o catálogo da declaração `tools`
    do template e NÃO executa `tools/list` — template com `tools` vazio gera
-   catálogo vazio mesmo com o adapter expondo 8. Declarar exatamente:
-   `elus360_count_conversations`, `elus360_list_conversations`,
-   `elus360_get_conversation`, `elus360_get_conversation_history`,
-   `elus360_count_leads`, `elus360_list_leads`,
-   `elus360_list_human_cases`, `elus360_get_human_case`
-   — todas `riskLevel=read`, `isWrite=false`, `isDestructive=false`.
-   (O `paperclip-template.json` do repo não carrega a declaração, igual ao
-   do VendaERP; a declaração entra na criação do template no Paperclip.)
+   catálogo vazio mesmo com o adapter expondo 8. A declaração exata vive
+   versionada em `paperclip-tools-declaration.json` (8 tools, todas
+   `riskLevel=read`, `isWrite=false`, `isDestructive=false`) e o
+   `verify-static.mjs` falha se ela divergir do catálogo do `server.mjs`
+   — usar esse arquivo como fonte na criação do template, sem transcrever
+   lista à mão. (O `paperclip-template.json` do repo não carrega a
+   declaração, igual ao do VendaERP; a declaração entra na criação do
+   template no Paperclip.)
 4. Grant de organização: revogar o grant vazio automático e criar exatamente
    um ativo/default com 1 secret ref projetando só
    `env.ELUS360_BRIDGE_TOKEN` (required, `latest`).
