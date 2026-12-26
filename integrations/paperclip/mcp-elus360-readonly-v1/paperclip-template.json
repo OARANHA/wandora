@@ -1,0 +1,11 @@
+{
+  "templateKey": "wandora.elus360-readonly-v1",
+  "name": "Wandora ELUS360 Read-Only V1",
+  "command": "node",
+  "args": [
+    "/opt/wandora/integrations/elus360-readonly-mcp/server.mjs"
+  ],
+  "envKeys": [
+    "ELUS360_BRIDGE_TOKEN"
+  ]
+}
