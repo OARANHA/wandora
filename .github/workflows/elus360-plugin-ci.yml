@@ -1,0 +1,92 @@
+name: ELUS360 Plugin CI
+
+on:
+  pull_request:
+    paths:
+      - 'integrations/paperclip/plugins/elus360-v1/**'
+      - 'integrations/paperclip/elus360-activation-v1/**'
+      - '.github/workflows/elus360-plugin-ci.yml'
+      - 'docs/decisions/0412-paperclip-elus360-company-plugin-v1.md'
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/paperclip/plugins/elus360-v1/**'
+      - '.github/workflows/elus360-plugin-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elus360-plugin-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Wandora
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Paperclip source
+        uses: actions/checkout@v4
+        with:
+          repository: paperclipai/paperclip
+          ref: f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7
+          path: .paperclip
+
+      - name: Set up Node 24.21.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+
+      - name: Set up pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.4 --activate
+          pnpm --version
+
+      - name: Install pinned Paperclip dependencies
+        working-directory: .paperclip
+        run: pnpm install --frozen-lockfile
+
+      - name: Build pinned Paperclip plugin SDK
+        working-directory: .paperclip
+        run: pnpm --filter @paperclipai/plugin-sdk build
+
+      - name: Typecheck, test, validate and package
+        env:
+          WANDORA_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          chmod +x integrations/paperclip/plugins/elus360-v1/scripts/verify-package.sh
+          integrations/paperclip/plugins/elus360-v1/scripts/verify-package.sh "$GITHUB_WORKSPACE/.paperclip"
+
+      - name: Upload private installable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: elus360-plugin-${{ github.sha }}
+          path: integrations/paperclip/plugins/elus360-v1/artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  activation-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Wandora
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24.21.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+
+      - name: Verify Stripe test-mode activation module
+        run: |
+          node --check integrations/paperclip/elus360-activation-v1/src/stripe.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/paperclip.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/handler.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/server.mjs
+          node --check integrations/paperclip/elus360-activation-v1/scripts/process-event.mjs
+          node --test integrations/paperclip/elus360-activation-v1/test/*.test.mjs

@@ -1,0 +1,332 @@
+export const ELUS360_PLUGIN_KEY = 'wandora.elus360-v1';
+export const ELUS360_APP_SLUG = 'elus360';
+export const ELUS360_BRIDGE_METHOD_KEY = 'bridge';
+export const ELUS360_SECRET_KEY = 'wandora.elus360.bridge-token';
+
+export const ELUS360_READ_TOOL_NAMES = Object.freeze([
+  'elus360_count_conversations',
+  'elus360_list_conversations',
+  'elus360_get_conversation',
+  'elus360_get_conversation_history',
+  'elus360_count_leads',
+  'elus360_list_leads',
+  'elus360_list_human_cases',
+  'elus360_get_human_case',
+]);
+
+export const ELUS360_WRITE_TOOL_NAMES = Object.freeze([
+  'elus360_assign_conversation',
+  'elus360_create_task',
+  'elus360_update_lead',
+  'elus360_move_lead_stage',
+]);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class ActivationError extends Error {
+  constructor(code, message, status = 400) {
+    super(message);
+    this.name = 'ActivationError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export class PaperclipApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = 'PaperclipApiError';
+    this.status = status;
+  }
+}
+
+function requireUuid(value, label) {
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    throw new ActivationError('invalid-company-id', `${label} must be a uuid.`, 422);
+  }
+  return value;
+}
+
+function asArray(value, key) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === 'object' && Array.isArray(value[key])) return value[key];
+  return [];
+}
+
+export class PaperclipApi {
+  constructor({ baseUrl, token, fetchImpl = globalThis.fetch }) {
+    if (!baseUrl || !token) {
+      throw new ActivationError('paperclip-config-missing', 'Paperclip API base URL and token are required.');
+    }
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.token = token;
+    this.fetchImpl = fetchImpl;
+  }
+
+  async request(method, path, body) {
+    const headers = {
+      Authorization: `Bearer ${this.token}`,
+      Accept: 'application/json',
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'error',
+    });
+    const text = await response.text();
+    let parsed = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (!response.ok) {
+      const message = parsed && typeof parsed === 'object' && typeof parsed.error === 'string'
+        ? parsed.error
+        : `Paperclip API request failed with HTTP ${response.status}`;
+      throw new PaperclipApiError(response.status, message);
+    }
+    return parsed;
+  }
+
+  get(path) {
+    return this.request('GET', path);
+  }
+
+  post(path, body) {
+    return this.request('POST', path, body);
+  }
+}
+
+export async function resolveDefaultAgentId(api, companyId) {
+  const agents = asArray(await api.get(`/api/companies/${companyId}/agents`), 'agents');
+  const candidates = agents.filter((agent) => agent
+    && typeof agent.id === 'string'
+    && agent.role === 'ceo'
+    && agent.status !== 'terminated');
+  return candidates.length === 1 ? candidates[0].id : null;
+}
+
+function selectCatalogPolicy(catalog) {
+  const entries = Array.isArray(catalog) ? catalog : [];
+  const byName = new Map();
+  for (const entry of entries) {
+    const name = entry?.toolName ?? entry?.name;
+    if (typeof name !== 'string') continue;
+    if (byName.has(name)) {
+      throw new ActivationError('catalog-duplicate-tool', `ELUS360 catalog contains duplicate tool: ${name}.`, 422);
+    }
+    byName.set(name, entry);
+  }
+  const expected = new Set([...ELUS360_READ_TOOL_NAMES, ...ELUS360_WRITE_TOOL_NAMES]);
+  for (const name of byName.keys()) {
+    if (!expected.has(name)) {
+      throw new ActivationError('catalog-unexpected-tool', `ELUS360 catalog contains unexpected tool: ${name}.`, 422);
+    }
+  }
+  for (const name of expected) {
+    const entry = byName.get(name);
+    if (!entry || typeof entry.id !== 'string') {
+      throw new ActivationError('catalog-incomplete', `ELUS360 catalog is missing tool: ${name}.`, 422);
+    }
+    if (entry.riskLevel === 'destructive' || entry.isDestructive === true) {
+      throw new ActivationError('catalog-destructive-tool', `ELUS360 catalog contains destructive tool: ${name}.`, 422);
+    }
+  }
+  const readIds = ELUS360_READ_TOOL_NAMES.map((name) => byName.get(name).id);
+  const writeIds = ELUS360_WRITE_TOOL_NAMES.map((name) => byName.get(name).id);
+  for (const name of ELUS360_READ_TOOL_NAMES) {
+    const entry = byName.get(name);
+    if (entry.riskLevel !== 'read' && entry.isReadOnly !== true) {
+      throw new ActivationError('catalog-read-mismatch', `ELUS360 read tool has unexpected risk: ${name}.`, 422);
+    }
+  }
+  for (const name of ELUS360_WRITE_TOOL_NAMES) {
+    const entry = byName.get(name);
+    if (entry.riskLevel !== 'write' && entry.isWrite !== true) {
+      throw new ActivationError('catalog-write-mismatch', `ELUS360 write tool has unexpected risk: ${name}.`, 422);
+    }
+  }
+  const quarantinedIds = entries
+    .filter((entry) => entry?.status === 'quarantined' || entry?.quarantinedAt)
+    .map((entry) => entry.id)
+    .filter((id) => typeof id === 'string');
+  return {
+    entries,
+    readIds,
+    writeIds,
+    allIds: [...readIds, ...writeIds],
+    quarantinedIds,
+  };
+}
+
+async function fetchConnectionCatalog(api, connectionId) {
+  const response = await api.get(`/api/tool-connections/${connectionId}/catalog`);
+  return asArray(response, 'catalog');
+}
+
+function finalizeBody(policy, agentId) {
+  const body = {
+    enabledCatalogEntryIds: policy.allIds,
+    askFirstCatalogEntryIds: policy.writeIds,
+    access: agentId ? { agentIds: [agentId] } : { agentIds: [] },
+  };
+  // The host expects reviewedCatalogEntryIds to contain exactly the currently
+  // quarantined entries; sending all active entries fails its review check.
+  if (policy.quarantinedIds.length > 0) body.reviewedCatalogEntryIds = policy.quarantinedIds;
+  if (policy.quarantinedIds.length > 0) {
+    body.enabledCatalogEntryIds = [...new Set([...policy.allIds, ...policy.quarantinedIds])];
+  }
+  return body;
+}
+
+async function alreadyConfigured(api, connectionId, agentId, policy) {
+  const configuration = await api.get(`/api/tool-connections/${connectionId}/profile-configuration`);
+  const profiles = asArray(configuration, 'profiles');
+  const profile = profiles.find((candidate) => candidate && candidate.defaultAction === 'deny'
+    && Array.isArray(candidate.entries)
+    && candidate.entries.length === policy.allIds.length);
+  if (!profile) return false;
+  const entryIds = new Set(profile.entries.map((entry) => entry.catalogEntryId));
+  if (!policy.allIds.every((id) => entryIds.has(id))) return false;
+  const bindings = asArray({ bindings: profile.bindings }, 'bindings');
+  if (agentId) {
+    return bindings.some((binding) => binding?.targetType === 'agent' && binding?.targetId === agentId);
+  }
+  return !bindings.some((binding) => binding?.targetType === 'agent');
+}
+
+export async function activateElus360ForCompany(api, {
+  companyId,
+  agentId,
+  resolveAgent = false,
+}) {
+  requireUuid(companyId, 'companyId');
+  if (agentId !== undefined && agentId !== null) requireUuid(agentId, 'agentId');
+
+  const plugins = asArray(await api.get('/api/plugins'), 'plugins');
+  const plugin = plugins.find((candidate) => candidate?.pluginKey === ELUS360_PLUGIN_KEY);
+  if (!plugin || typeof plugin.id !== 'string') {
+    throw new ActivationError('plugin-missing', 'ELUS360 plugin is not installed on this Paperclip instance.', 409);
+  }
+  if (plugin.status !== 'ready') {
+    throw new ActivationError('plugin-not-ready', `ELUS360 plugin is not ready (current status: ${plugin.status}).`, 409);
+  }
+
+  const effectiveAgentId = agentId ?? (resolveAgent ? await resolveDefaultAgentId(api, companyId) : null);
+
+  const gallery = await api.get(`/api/companies/${companyId}/tools/gallery`);
+  const pluginApps = asArray(gallery, 'pluginApps');
+  const app = pluginApps.find((candidate) => candidate?.plugin?.pluginKey === ELUS360_PLUGIN_KEY
+    && candidate?.plugin?.appSlug === ELUS360_APP_SLUG);
+  if (!app || typeof app.slug !== 'string') {
+    throw new ActivationError('plugin-app-missing', 'ELUS360 connector app is not available in the company gallery.', 409);
+  }
+  const method = asArray(app.methods, 'methods').find((candidate) => candidate?.key === ELUS360_BRIDGE_METHOD_KEY);
+  if (!method || method.transport !== 'plugin' || method.auth !== 'none') {
+    throw new ActivationError('plugin-method-mismatch', 'ELUS360 connector method is not the reviewed bridge method.', 409);
+  }
+
+  const secrets = asArray(await api.get(`/api/companies/${companyId}/secrets`), 'secrets');
+  const secret = secrets.find((candidate) => candidate?.key === ELUS360_SECRET_KEY && candidate?.status === 'active');
+  if (!secret || typeof secret.id !== 'string') {
+    throw new ActivationError(
+      'secret-missing',
+      'Company secret wandora.elus360.bridge-token is not custodied in Paperclip. Ask the owner to paste it in Secrets.',
+      409,
+    );
+  }
+
+  const configPath = `/api/plugins/${plugin.id}/config?companyId=${encodeURIComponent(companyId)}`;
+  const existingConfig = await api.get(configPath);
+  const existingRef = existingConfig?.configJson?.bridgeToken;
+  const desiredRef = { type: 'secret_ref', secretId: secret.id };
+  if (!existingRef || existingRef.type !== 'secret_ref' || existingRef.secretId !== secret.id) {
+    await api.post(`/api/plugins/${plugin.id}/config`, {
+      companyId,
+      configJson: { bridgeToken: desiredRef },
+    });
+  }
+
+  const connections = asArray(await api.get(`/api/companies/${companyId}/tools/connections`), 'connections');
+  const existing = connections.find((connection) => {
+    if (connection?.status === 'archived') return false;
+    const source = connection?.config?.sourceTemplateKey
+      ?? connection?.transportConfig?.sourceTemplateKey
+      ?? connection?.sourceTemplateKey;
+    return source === app.slug;
+  });
+
+  if (existing?.status === 'active' && existing?.enabled !== false) {
+    const catalog = await fetchConnectionCatalog(api, existing.id);
+    const policy = selectCatalogPolicy(catalog);
+    if (await alreadyConfigured(api, existing.id, effectiveAgentId, policy)) {
+      return {
+        status: 'already_active',
+        companyId,
+        pluginId: plugin.id,
+        connectionId: existing.id,
+        secretId: secret.id,
+        agentId: effectiveAgentId,
+        catalog: {
+          read: ELUS360_READ_TOOL_NAMES,
+          write: ELUS360_WRITE_TOOL_NAMES,
+          writeInAskFirst: ELUS360_WRITE_TOOL_NAMES,
+        },
+      };
+    }
+    const finishBody = finalizeBody(policy, effectiveAgentId);
+    await api.post(`/api/companies/${companyId}/tools/apps/${existing.id}/finish`, finishBody);
+    return {
+      status: 'active_configured',
+      companyId,
+      pluginId: plugin.id,
+      connectionId: existing.id,
+      secretId: secret.id,
+      agentId: effectiveAgentId,
+      catalog: {
+        read: ELUS360_READ_TOOL_NAMES,
+        write: ELUS360_WRITE_TOOL_NAMES,
+        writeInAskFirst: ELUS360_WRITE_TOOL_NAMES,
+      },
+      finish: finishBody,
+    };
+  }
+
+  const connectBody = {
+    galleryKey: app.slug,
+    connectionMethodKey: ELUS360_BRIDGE_METHOD_KEY,
+    name: 'ELUS360',
+  };
+  if (existing && existing.status === 'draft') connectBody.resumeConnectionId = existing.id;
+  const connected = await api.post(`/api/companies/${companyId}/tools/apps/connect`, connectBody);
+  const connectionId = connected?.connectionId ?? connected?.connection?.id;
+  if (typeof connectionId !== 'string') {
+    throw new ActivationError('connect-response-invalid', 'Paperclip connect did not return a connection id.', 502);
+  }
+  const catalog = Array.isArray(connected?.catalog) && connected.catalog.length > 0
+    ? connected.catalog
+    : await fetchConnectionCatalog(api, connectionId);
+  const policy = selectCatalogPolicy(catalog);
+  const finishBody = finalizeBody(policy, effectiveAgentId);
+  const finished = await api.post(`/api/companies/${companyId}/tools/apps/${connectionId}/finish`, finishBody);
+  return {
+    status: 'activated',
+    companyId,
+    pluginId: plugin.id,
+    connectionId,
+    secretId: secret.id,
+    agentId: effectiveAgentId,
+    connectionStatus: finished?.connection?.status ?? 'active',
+    catalog: {
+      read: ELUS360_READ_TOOL_NAMES,
+      write: ELUS360_WRITE_TOOL_NAMES,
+      writeInAskFirst: ELUS360_WRITE_TOOL_NAMES,
+    },
+    finish: finishBody,
+  };
+}
