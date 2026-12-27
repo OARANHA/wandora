@@ -230,6 +230,118 @@ test('control actions validate, call Paperclip, preserve secret refs and write a
   assert.ok(calls.every((call) => call.authorization === 'Bearer operator-token-test'));
 });
 
+test('ator inválido ou sem subject+email é recusado fail-closed antes de qualquer escrita', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-actor-'));
+  const auditFile = join(dir, 'audit.jsonl');
+  let calls = 0;
+  const mockFetch = async () => {
+    calls += 1;
+    return jsonResponse({});
+  };
+  const service = createActionService({
+    apiBase: 'http://paperclip.test',
+    getToken: () => 'operator-token-test',
+    auditFile,
+    dataDir: dir,
+    stripe: {
+      secretKey: 'sk_test_1234567890abcdef',
+      apiBase: 'https://stripe.test',
+      elus360PriceId: 'price_elus360test',
+      successUrl: 'https://control.wandora.test/escritorio/?ok=1',
+      cancelUrl: 'https://control.wandora.test/escritorio/?cancel=1',
+    },
+    fetchImpl: mockFetch,
+    now: () => new Date(nowMs),
+  });
+  const invalidActors = [
+    'aranha@example.com',
+    null,
+    undefined,
+    {},
+    { subject: 'sub-aranha' },
+    { email: 'aranha@example.com' },
+    { subject: '', email: 'aranha@example.com' },
+    { subject: 'sub-aranha', email: '' },
+    { subject: 'sub-aranha', email: 'sem-arroba' },
+    { subject: 'sub-aranha', email: 'aranha@example.com\ninjected' },
+    { subject: 'sub\naranha', email: 'aranha@example.com' },
+  ];
+  const actions = [
+    (actor) => service.setCompanyStatus({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', status: 'active' }),
+    (actor) => service.setAgentModel({ actor, agentId: 'a1', providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' }),
+    (actor) => service.setConnectorEnabled({ actor, connectionId: 'k1', enabled: false }),
+    (actor) => service.approveApproval({ actor, approvalId: 'ap1', aranhaConfirmed: true }),
+    (actor) => service.setCompanyPlugin({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: false }),
+    (actor) => service.createElus360Checkout({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: 'cliente@example.com' }),
+    (actor) => service.setCompanyPackage({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', segment: 'eletrica-servicos' }),
+  ];
+  for (const actor of invalidActors) {
+    for (const call of actions) {
+      await assert.rejects(
+        () => call(actor),
+        (error) => error.name === 'ActionError' && error.code === 'invalid-actor' && error.status === 403,
+      );
+    }
+  }
+  assert.equal(calls, 0, 'nenhuma chamada ao Paperclip/Stripe pode ocorrer com ator inválido');
+  assert.deepEqual(await readAudit(auditFile), []);
+  await assert.rejects(() => readFile(auditFile, 'utf8'), /ENOENT/);
+
+  assert.throws(
+    () => buildAuditEntry({ actor: 'aranha@example.com', action: 'x', target: {}, summary: 'x' }),
+    (error) => error.code === 'invalid-actor',
+  );
+  assert.throws(
+    () => buildAuditEntry({ actor: { subject: 'sub' }, action: 'x', target: {}, summary: 'x' }),
+    (error) => error.code === 'invalid-actor',
+  );
+  const normalized = buildAuditEntry({
+    actor: { subject: ' sub-aranha ', email: ' aranha@example.com ' },
+    action: 'x', target: {}, summary: 'x', now: () => new Date(nowMs),
+  });
+  assert.deepEqual(normalized.actor, { subject: 'sub-aranha', email: 'aranha@example.com' });
+});
+
+test('rota de ação recusa JWT de operador sem email sem chamar Paperclip nem gravar auditoria', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-actor-http-'));
+  const dataDir = join(dir, 'data');
+  const authFile = join(dir, 'operator-auth.json');
+  await writeFile(authFile, JSON.stringify({ credentials: { 'http://paperclip.test': { token: 'operator-token-http' } } }));
+  let calls = 0;
+  const mockPaperclip = async () => {
+    calls += 1;
+    return jsonResponse({});
+  };
+  const config = {
+    port: 8790, dataDir, hostDataPath: dir,
+    paperclip: { apiBase: 'http://paperclip.test', authFile },
+    auth: {
+      jwksUrl: `${issuer}/.well-known/jwks.json`, issuer, audience, subjects: new Set(['platform-operator']),
+      publishableKey: 'sb_publishable_test_key_123456', tokenUrl: `${issuer}/token?grant_type=password`,
+      fetchImpl: authFetch, now: () => nowMs,
+    },
+  };
+  const server = createPlatformAdminServer(config, { fetchImpl: mockPaperclip, now: () => new Date(nowMs), logger: { error() {} } });
+  const base = await listen(server);
+  try {
+    const tokenWithoutEmail = makeToken('platform-operator');
+    const response = await fetch(`${base}/internal/v1/platform/actions/company-status`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${tokenWithoutEmail}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', status: 'active' }),
+    });
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), {
+      error: 'invalid-actor',
+      message: 'Ator do operador inválido: subject e email são obrigatórios.',
+    });
+    assert.equal(calls, 0);
+    await assert.rejects(() => readFile(join(dataDir, 'audit.jsonl'), 'utf8'), /ENOENT/);
+  } finally {
+    await close(server);
+  }
+});
+
 test('config accepts only a test-mode Stripe key file', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'wandora-config-'));
   const testKeyFile = join(dir, 'stripe_test');

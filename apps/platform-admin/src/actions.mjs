@@ -1,4 +1,4 @@
-import { appendAudit, buildAuditEntry } from './audit.mjs';
+import { appendAudit, buildAuditEntry, normalizeAuditActor } from './audit.mjs';
 import { ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
 import { createElus360CheckoutSession, StripeSourceError } from './stripe.mjs';
@@ -23,6 +23,14 @@ export class ActionError extends Error {
 }
 
 const isAllowedModel = (providerId, modelId) => MODEL_ALLOWLIST.has(`${providerId}/${modelId}`);
+
+function requireOperatorActor(actor) {
+  try {
+    return normalizeAuditActor(actor);
+  } catch {
+    throw new ActionError('invalid-actor', 403, 'Ator do operador inválido: subject e email são obrigatórios.');
+  }
+}
 
 export function isFinancialApproval(approval) {
   const text = JSON.stringify({
@@ -83,10 +91,11 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
 
   return {
     async setCompanyStatus({ actor, companyId, status }) {
+      const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
       if (!['active', 'paused'].includes(status)) throw new ActionError('invalid-request', 400, 'Status deve ser active ou paused.');
       const auditBase = {
-        actor, action: 'company.status', target: { type: 'company', id: companyId },
+        actor: operator, action: 'company.status', target: { type: 'company', id: companyId },
         summary: status === 'active' ? 'Liberar empresa' : 'Pausar empresa',
       };
       try {
@@ -105,12 +114,13 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     },
 
     async setAgentModel({ actor, agentId, providerId, modelId }) {
+      const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(agentId ?? '')) throw new ActionError('invalid-request', 400, 'Agente inválido.');
       if (typeof providerId !== 'string' || typeof modelId !== 'string' || !isAllowedModel(providerId, modelId)) {
         throw new ActionError('model-not-allowed', 400, 'Modelo fora da allow-list aprovada.');
       }
       const auditBase = {
-        actor, action: 'agent.model', target: { type: 'agent', id: agentId },
+        actor: operator, action: 'agent.model', target: { type: 'agent', id: agentId },
         summary: `Trocar modelo para ${providerId}/${modelId}`,
       };
       try {
@@ -139,10 +149,11 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     },
 
     async setConnectorEnabled({ actor, connectionId, enabled }) {
+      const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(connectionId ?? '')) throw new ActionError('invalid-request', 400, 'Conector inválido.');
       if (typeof enabled !== 'boolean') throw new ActionError('invalid-request', 400, 'Estado do conector inválido.');
       const auditBase = {
-        actor, action: 'connector.enabled', target: { type: 'connector', id: connectionId },
+        actor: operator, action: 'connector.enabled', target: { type: 'connector', id: connectionId },
         summary: enabled ? 'Ligar conector' : 'Desligar conector',
       };
       try {
@@ -161,6 +172,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     },
 
     async approveApproval({ actor, approvalId, decisionNote = null, aranhaConfirmed = false }) {
+      const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(approvalId ?? '')) throw new ActionError('invalid-request', 400, 'Aprovação inválida.');
       if (decisionNote !== null && (typeof decisionNote !== 'string' || decisionNote.length > 4000)) {
         throw new ActionError('invalid-request', 400, 'Nota de decisão inválida.');
@@ -177,7 +189,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       }
       const financial = isFinancialApproval(current);
       const auditBase = {
-        actor, action: financial ? 'approval.approve.financial' : 'approval.approve',
+        actor: operator, action: financial ? 'approval.approve.financial' : 'approval.approve',
         target: { type: 'approval', id: approvalId },
         summary: `${financial ? 'Aprovar escrita financeira (confirmação do Aranha)' : 'Aprovar escrita pendente'} · ${typeof current.type === 'string' ? current.type : 'approval'}`,
       };
@@ -202,6 +214,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     },
 
     async setCompanyPlugin({ actor, companyId, pluginSlug, enabled }) {
+      const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
       if (typeof pluginSlug !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(pluginSlug)) {
         throw new ActionError('invalid-request', 400, 'Plugin inválido.');
@@ -209,7 +222,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       if (typeof enabled !== 'boolean') throw new ActionError('invalid-request', 400, 'Estado do plugin inválido.');
       if (!dataDir) throw new ActionError('package-store-unavailable', 503, 'Armazenamento de pacotes indisponível.');
       const auditBase = {
-        actor, action: 'company.plugin',
+        actor: operator, action: 'company.plugin',
         target: { type: 'company', id: companyId, plugin: pluginSlug },
         summary: `${enabled ? 'Ativar' : 'Desativar'} plugin ${pluginSlug}`,
       };
@@ -328,12 +341,13 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     },
 
     async createElus360Checkout({ actor, companyId, customerEmail = null }) {
+      const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
       if (!stripe?.secretKey || !stripe?.elus360PriceId) {
         throw new ActionError('stripe-checkout-unavailable', 503, 'Checkout de teste do ELUS360 não configurado.');
       }
       const auditBase = {
-        actor, action: 'company.checkout.elus360', target: { type: 'company', id: companyId },
+        actor: operator, action: 'company.checkout.elus360', target: { type: 'company', id: companyId },
         summary: 'Gerar checkout ELUS360 (Stripe modo teste)',
       };
       try {
@@ -405,12 +419,13 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     },
 
     async setCompanyPackage({ actor, companyId, segment }) {
+      const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
       if (!PACKAGE_IDS.includes(segment)) throw new ActionError('invalid-package', 400, 'Pacote de plugins inválido.');
       if (!dataDir) throw new ActionError('package-store-unavailable', 503, 'Armazenamento de pacotes indisponível.');
       const pkg = findPackage(segment);
       const auditBase = {
-        actor, action: 'company.package', target: { type: 'company', id: companyId },
+        actor: operator, action: 'company.package', target: { type: 'company', id: companyId },
         summary: `Aplicar pacote ${pkg.label} (teste)`,
       };
       try {
@@ -420,10 +435,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
         const before = await readPackageAssignments(dataDir);
         const previous = before[companyId]?.segment ?? null;
         const updatedAt = now().toISOString();
-        const updatedBy = {
-          subject: actor?.subject ?? null,
-          ...(actor?.email ? { email: actor.email } : {}),
-        };
+        const updatedBy = operator;
         await writePackageAssignment(dataDir, companyId, { segment, updatedAt, updatedBy });
         const record = await writeAudit({
           ...auditBase,

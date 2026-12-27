@@ -2,6 +2,32 @@ import { appendFile, mkdir, readFile, chmod } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const ACTOR_SUBJECT_MAX = 255;
+const ACTOR_EMAIL_MAX = 320;
+
+export class InvalidAuditActorError extends Error {
+  constructor() {
+    super('Ator do operador inválido: subject e email são obrigatórios.');
+    this.name = 'InvalidAuditActorError';
+    this.code = 'invalid-actor';
+  }
+}
+
+export function normalizeAuditActor(actor) {
+  if (!actor || typeof actor !== 'object' || Array.isArray(actor)) throw new InvalidAuditActorError();
+  const subject = typeof actor.subject === 'string' ? actor.subject.trim() : '';
+  const email = typeof actor.email === 'string' ? actor.email.trim() : '';
+  if (
+    !subject || subject.length > ACTOR_SUBJECT_MAX || CONTROL_CHARS.test(subject)
+    || !email || email.length > ACTOR_EMAIL_MAX || CONTROL_CHARS.test(email)
+    || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    throw new InvalidAuditActorError();
+  }
+  return { subject, email };
+}
+
 const SAFE_KEYS = new Set([
   'id', 'at', 'actor', 'action', 'target', 'summary', 'before', 'after', 'result', 'error', 'requestId',
 ]);
@@ -25,13 +51,11 @@ function sanitize(value, depth = 0) {
 }
 
 export function buildAuditEntry({ actor, action, target, summary, before, after, result = 'ok', error = null, now = () => new Date() }) {
+  const validatedActor = normalizeAuditActor(actor);
   return sanitize({
     id: randomUUID(),
     at: now().toISOString(),
-    actor: {
-      subject: actor?.subject ?? null,
-      email: actor?.email ?? null,
-    },
+    actor: validatedActor,
     action,
     target,
     summary,
