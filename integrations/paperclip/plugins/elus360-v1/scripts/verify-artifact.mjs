@@ -16,7 +16,7 @@ assert.deepEqual(packageJson.paperclipPlugin, {
 assert.equal(manifest.id, 'wandora.elus360-v1');
 assert.equal(manifest.apiVersion, 1);
 assert.equal(manifest.version, '0.1.0');
-assert.equal(manifest.minimumHostVersion, '2026.1221.0');
+assert.equal(manifest.minimumHostVersion, undefined);
 assert.deepEqual([...manifest.capabilities].sort(), ['activity.log.write', 'connectors.provide', 'http.outbound', 'secrets.read-ref']);
 assert.equal(manifest.apps?.length, 1);
 assert.equal(manifest.instanceConfigSchema?.required?.includes('bridgeToken'), true);

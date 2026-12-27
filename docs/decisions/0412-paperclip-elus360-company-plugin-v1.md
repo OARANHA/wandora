@@ -50,3 +50,4 @@ A implementação de referência/teste de ativação vive fora do plugin, em `in
 - Não altera a ponte MCP read-only existente; o novo connector é adicional e pode ser removido sem afetar a Ana atual.
 - Não promove cobrança de produção, preço anual ELUS360, CTA anual do site, webchat ou divulgação.
 - Não builda na VPS: artefato instalável vem do CI fixado no commit Paperclip de `compatibility.json`.
+- `minimumHostVersion` fica ausente no manifesto: o host `v2026.1221.0` informa a versão com prefixo `v` e o `compareSemver` do paperclip-loader rejeita o prefixo, quebrando o install; a compatibilidade efetiva continua fixada em `compatibility.json` e validada no CI contra o commit `f5ed6c43…`.

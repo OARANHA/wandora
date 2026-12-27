@@ -13,7 +13,9 @@ const manifest: PaperclipPluginManifestV1 = {
   description: 'Conector ELUS360 instalável por empresa no Paperclip: leitura de conversas, leads e casos, com escritas de CRM sujeitas a aprovação do dono.',
   author: 'Wandora',
   categories: ['connector'],
-  minimumHostVersion: '2026.1221.0',
+  // O host v2026.1221.0 informa versão com prefixo "v" e o comparador de
+  // minimumHostVersion do loader rejeita o prefixo; a compatibilidade fica
+  // fixada em compatibility.json (commit/imagem Paperclip) e validada no CI.
   capabilities: ['connectors.provide', 'http.outbound', 'activity.log.write', 'secrets.read-ref'],
   entrypoints: { worker: './dist/worker.js' },
   instanceConfigSchema: {
