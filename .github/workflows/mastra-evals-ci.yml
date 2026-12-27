@@ -1,0 +1,63 @@
+name: Mastra Evals CI
+
+on:
+  pull_request:
+    paths:
+      - 'integrations/mastra/evals-v1/**'
+      - '.github/workflows/mastra-evals-ci.yml'
+      - 'docs/decisions/0420-mastra-evals-ci-v1.md'
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/mastra/evals-v1/**'
+      - '.github/workflows/mastra-evals-ci.yml'
+      - 'docs/decisions/0420-mastra-evals-ci-v1.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mastra-evals-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-mastra-evals:
+    name: Mastra Evals verifier
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MASTRA_TELEMETRY_DISABLED: "true"
+    steps:
+      - name: Checkout Wandora
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 24.21.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+
+      - name: Install pinned eval dependencies
+        working-directory: integrations/mastra/evals-v1
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Reject Mastra memory, Studio or external-provider additions
+        working-directory: integrations/mastra/evals-v1
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "
+            import { readFile } from 'node:fs/promises';
+            const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+            const keys = Object.keys(pkg.dependencies ?? {}).sort().join(',');
+            if (keys !== '@mastra/core,zod') throw new Error('unexpected dependencies: ' + keys);
+            if (pkg.dependencies['@mastra/core'] !== '1.66.0' || pkg.dependencies.zod !== '4.6.4') throw new Error('dependency pin changed');
+            if (pkg.devDependencies && Object.keys(pkg.devDependencies).length > 0) throw new Error('devDependencies are not allowed in eval CI');
+          "
+          ! grep -RInE --exclude-dir=node_modules "from ['\"]@mastra/(memory|studio)|import\\(['\"]@mastra/(memory|studio)" src
+
+      - name: Run Mastra eval suite with synthetic PT-BR fixtures
+        working-directory: integrations/mastra/evals-v1
+        run: npm run verify
