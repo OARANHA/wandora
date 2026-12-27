@@ -249,6 +249,9 @@ test('mastra supervised runtime exposes only supplied read tools without leaking
     const serialized = JSON.stringify(requests[0]);
     assert.equal(serialized.includes('vendaerp_search_products'), true);
     assert.equal(serialized.includes('Consulta produtos sem alterar o ERP.'), true);
+    assert.equal(requests[0]!.response_format, undefined);
+    assert.equal(Array.isArray(requests[0]!.tools), true);
+    assert.equal(serialized.includes('chame-as antes de responder'), true);
     assert.equal(serialized.includes('opaque-run-token'), false);
     assert.equal(serialized.includes('gateway-token'), false);
     assert.equal(serialized.includes(ORG), false);
