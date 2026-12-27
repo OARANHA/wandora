@@ -651,6 +651,79 @@ test('checkout ELUS360 por empresa usa modo teste, client_reference_id e metadad
   );
 });
 
+test('checkout de teste com perfil de onboarding envia metadados divididos sem vazar PII na auditoria', async () => {
+  const key = 'sk_test_1234567890abcdef';
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-checkout-profile-'));
+  const auditFile = join(dir, 'audit.jsonl');
+  let sentForm = null;
+  const profile = {
+    organizationDisplayName: 'Wandora Provisioning E2E',
+    entityType: 'pj',
+    legalName: 'Wandora Provisioning E2E LTDA',
+    taxId: '11222333000181',
+    responsibleName: 'Responsavel Teste',
+    contactEmail: 'cliente.provisioning@example.test',
+    phone: '11999999999',
+    postalCode: '01001000',
+    addressLine1: 'Praca da Se',
+    addressNumber: '1',
+    addressComplement: null,
+    district: 'Se',
+    city: 'Sao Paulo',
+    stateCode: 'SP',
+    website: null,
+    businessSegment: 'servicos',
+    timezone: 'America/Sao_Paulo',
+  };
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (path === `/api/companies/${companyId}`) return jsonResponse({ id: companyId, status: 'active' });
+    if (path === '/v1/prices/price_elus360test') {
+      return jsonResponse({ id: 'price_elus360test', active: true, livemode: false, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_elus', name: 'ELUS360', livemode: false } });
+    }
+    if (path === '/v1/checkout/sessions') {
+      sentForm = String(init.body);
+      return jsonResponse({ id: 'cs_test_profile_1', livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_profile_1', expires_at: nowSeconds + 1800 });
+    }
+    return jsonResponse({}, 404);
+  };
+  const service = createActionService({
+    apiBase: 'http://paperclip.test', getToken: () => 'operator-token-test', auditFile,
+    stripe: {
+      secretKey: key, apiBase: 'https://stripe.test', elus360PriceId: 'price_elus360test',
+      successUrl: 'https://control.wandora.test/ok', cancelUrl: 'https://control.wandora.test/cancel',
+    },
+    fetchImpl: mockFetch, now: () => new Date(nowMs),
+  });
+  const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
+  const checkout = await service.createElus360Checkout({ actor, companyId, customerEmail: null, companyProfile: profile });
+  assert.equal(checkout.result.checkout.sessionId, 'cs_test_profile_1');
+  assert.equal(checkout.audit.after.provisioningProfile, true);
+  const params = new URLSearchParams(sentForm);
+  assert.equal(params.get('customer_email'), 'cliente.provisioning@example.test');
+  assert.equal(params.get('metadata[provisioning_version]'), 'elus360-v1');
+  assert.equal(params.get('subscription_data[metadata][provisioning_version]'), 'elus360-v1');
+  assert.equal(params.get('metadata[prov_org]'), 'Wandora Provisioning E2E');
+  assert.equal(params.get('metadata[prov_entity]'), 'pj');
+  assert.equal(params.get('metadata[prov_tax]'), '11222333000181');
+  assert.equal(params.get('metadata[prov_email]'), 'cliente.provisioning@example.test');
+  assert.equal(params.get('subscription_data[metadata][prov_city]'), 'Sao Paulo');
+  assert.equal(params.get('metadata[prov_timezone]'), 'America/Sao_Paulo');
+  const auditRaw = await readFile(auditFile, 'utf8');
+  for (const pii of ['cliente.provisioning@example.test', '11222333000181', 'Praca da Se', 'Responsavel Teste']) {
+    assert.equal(auditRaw.includes(pii), false, `auditoria não pode conter ${pii}`);
+  }
+  await assert.rejects(
+    () => createElus360CheckoutSession({
+      secretKey: key, apiBase: 'https://stripe.test', priceId: 'price_elus360test', companyId,
+      customerEmail: 'outro@example.test', provisioningProfile: profile,
+      successUrl: 'https://control.wandora.test/ok', cancelUrl: 'https://control.wandora.test/cancel', fetchImpl: mockFetch,
+    }),
+    (error) => error.code === 'stripe-profile-invalid',
+  );
+});
+
 test('plugin por empresa exige pacote aplicado, conexão existente e Ask first nas 4 escritas do ELUS360', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'wandora-plugin-action-'));
   const dataDir = join(dir, 'data');

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createStripeActivationService } from './handler.mjs';
 import { createSupabaseInviteClient } from './invite.mjs';
+import { createCoreProvisioningClient } from './provisioning.mjs';
 import { ActivationError, PaperclipApi, PaperclipApiError } from './paperclip.mjs';
 import { createFileStateStore, createMemoryStateStore } from './state.mjs';
 import { loadActivationConfig } from './config.mjs';
@@ -54,6 +55,7 @@ export function createActivationHttpServer(options) {
         status: 'ok',
         mode: 'stripe-test-only',
         inviteConfigured: Boolean(options.inviteClient),
+        provisioningConfigured: Boolean(options.provisioningClient),
         durableState: Boolean(options.stateStore?.durable),
       });
       return;
@@ -95,11 +97,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     redirectTo: config.invite.redirectTo,
   });
   const stateStore = createFileStateStore(config.stateFile);
+  const provisioningClient = config.provisioning
+    ? createCoreProvisioningClient(config.provisioning)
+    : null;
   const server = createActivationHttpServer({
     api,
     webhookSecret: config.webhookSecret,
     inviteClient,
     stateStore,
+    ...(provisioningClient ? { provisioningClient } : {}),
   });
   server.listen(config.port, config.host, () => {
     process.stdout.write(`elus360-activation listening on http://${config.host}:${config.port}\n`);

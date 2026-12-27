@@ -55,6 +55,11 @@ export type RuntimeOrganizationAdapterConfig = {
   activationWebhookUrl?: string;
   workWebhookUrl?: string;
   secretDirectory: string;
+  provisioningSecret?: string;
+};
+
+export type RuntimeElus360ProvisioningConfig = {
+  secret: string;
 };
 
 export type RuntimeHumanDigitalEmployeeHireConfig = {
@@ -91,6 +96,7 @@ export type RuntimeConfig = {
   customerCompanyOnboarding?: RuntimeCustomerCompanyOnboardingConfig;
   humanSendProposal?: RuntimeHumanSendProposalConfig;
   organizationAdapter?: RuntimeOrganizationAdapterConfig;
+  elus360Provisioning?: RuntimeElus360ProvisioningConfig;
   humanDigitalEmployeeHire?: RuntimeHumanDigitalEmployeeHireConfig;
   humanDigitalEmployeeActivation?: RuntimeHumanDigitalEmployeeActivationConfig;
   humanDigitalEmployeeWork?: RuntimeHumanDigitalEmployeeWorkConfig;
@@ -295,6 +301,10 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     env.WANDORA_ORGANIZATION_ADAPTER_ENABLED,
     'WANDORA_ORGANIZATION_ADAPTER_ENABLED',
   );
+  const elus360ProvisioningEnabled = parseEnabled(
+    env.WANDORA_ELUS360_PROVISIONING_ENABLED,
+    'WANDORA_ELUS360_PROVISIONING_ENABLED',
+  );
   const humanDigitalEmployeeHireEnabled = parseEnabled(
     env.WANDORA_HUMAN_DIGITAL_EMPLOYEE_HIRE_ENABLED,
     'WANDORA_HUMAN_DIGITAL_EMPLOYEE_HIRE_ENABLED',
@@ -333,6 +343,9 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     if (organizationAdapterEnabled) {
       throw new Error('Organization Adapter cannot be enabled while Wandora Core is in standby mode.');
     }
+    if (elus360ProvisioningEnabled) {
+      throw new Error('ELUS360 provisioning cannot be enabled while Wandora Core is in standby mode.');
+    }
     if (humanDigitalEmployeeHireEnabled) {
       throw new Error('Human Digital Employee Hire cannot be enabled while Wandora Core is in standby mode.');
     }
@@ -368,6 +381,12 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
   }
   if (humanDigitalEmployeeHireEnabled && !organizationAdapterEnabled) {
     throw new Error('Human Digital Employee Hire requires the Organization Adapter to be enabled.');
+  }
+  if (elus360ProvisioningEnabled && !organizationAdapterEnabled) {
+    throw new Error('ELUS360 provisioning requires the Organization Adapter to be enabled.');
+  }
+  if (elus360ProvisioningEnabled && !humanDigitalEmployeeActivationEnabled) {
+    throw new Error('ELUS360 provisioning requires Digital Employee Activation to be enabled.');
   }
   if (paperclipExecutionBridgeEnabled && agentRuntimeMode === 'disabled') {
     throw new Error('Paperclip Execution Bridge requires an Agent Runtime to be enabled.');
@@ -561,6 +580,30 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     };
   }
 
+  let elus360Provisioning: RuntimeElus360ProvisioningConfig | undefined;
+  if (elus360ProvisioningEnabled) {
+    const secretFile = required(env, 'WANDORA_ELUS360_PROVISIONING_SECRET_FILE');
+    if (!isAbsolute(secretFile)) {
+      throw new Error('WANDORA_ELUS360_PROVISIONING_SECRET_FILE must be an absolute mounted file.');
+    }
+    const secretFileStat = await stat(secretFile).catch(() => null);
+    if (!secretFileStat?.isFile()) {
+      throw new Error('WANDORA_ELUS360_PROVISIONING_SECRET_FILE must be a mounted regular file.');
+    }
+    const secret = (await readFile(secretFile, 'utf8')).trim();
+    if (secret.length < 32 || secret.length > 8_192) {
+      throw new Error('Wandora ELUS360 provisioning secret must contain between 32 and 8192 characters.');
+    }
+    if (
+      gatewayIngress?.secret === secret
+      || humanSendProposal?.gatewaySecret === secret
+      || paperclipExecutionBridge?.secret === secret
+    ) {
+      throw new Error('ELUS360 provisioning HMAC must be distinct from other Core HMAC secrets.');
+    }
+    elus360Provisioning = { secret };
+  }
+
   let vigiaTelemetry: RuntimeVigiaTelemetryConfig | undefined;
   if (vigiaTelemetryEnabled) {
     const apiKeyFile = required(env, 'WANDORA_VIGIA_API_KEY_FILE');
@@ -620,6 +663,7 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
           }
         : {}),
       secretDirectory,
+      ...(elus360Provisioning ? { provisioningSecret: elus360Provisioning.secret } : {}),
     };
   }
 
@@ -640,6 +684,7 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
       : {}),
     ...(humanSendProposal ? { humanSendProposal } : {}),
     ...(organizationAdapter ? { organizationAdapter } : {}),
+    ...(elus360Provisioning ? { elus360Provisioning } : {}),
     ...(paperclipExecutionBridge ? { paperclipExecutionBridge } : {}),
     ...(vigiaTelemetry ? { vigiaTelemetry } : {}),
     ...(humanDigitalEmployeeHireEnabled

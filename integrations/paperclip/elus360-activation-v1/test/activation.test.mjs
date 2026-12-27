@@ -6,6 +6,8 @@ import {
   ELUS360_PLUGIN_KEY,
   ELUS360_READ_TOOL_NAMES,
   ELUS360_WRITE_TOOL_NAMES,
+  ORGANIZATION_ADAPTER_PLUGIN_KEY,
+  ORGANIZATION_ADAPTER_SECRET_KEY,
   ActivationError,
   activateElus360ForCompany,
 } from '../src/paperclip.mjs';
@@ -13,12 +15,22 @@ import {
   createStripeActivationService,
   extractCompanyIdFromEvent,
 } from '../src/handler.mjs';
+import {
+  ProvisioningClientError,
+  createCoreProvisioningClient,
+  deriveOrganizationAdapterHmacSecret,
+  signElus360ProvisioningRequest,
+} from '../src/provisioning.mjs';
 
 const COMPANY = 'b98e1128-54df-42ce-ac38-823162af3741';
 const AGENT = '96aa56f8-2b85-4585-92ce-540d5e890daf';
 const OTHER_AGENT = '55053206-823e-4dc2-be61-23e1722af630';
 const SECRET_ID = '57d347a9-bd5d-43ce-aa16-d7a7f34d0384';
 const PLUGIN_ID = '11111111-1111-4111-8111-111111111111';
+const ORG_PLUGIN_ID = '22222222-2222-4222-8222-222222222222';
+const ORG_SECRET_ID = '33333333-3333-4333-8333-333333333333';
+const PROVISIONING_SECRET = 's'.repeat(64);
+const INVITED_USER = 'f667bf86-1111-4111-8111-111111111111';
 const GALLERY_SLUG = 'plugin-77616e646f72612e656c75733336302d7631-elus360';
 const WEBHOOK_SECRET = 'whsec_test_only';
 const NOW = 1_790_000_000;
@@ -80,6 +92,7 @@ function signed(event, { secret = WEBHOOK_SECRET, timestamp = NOW } = {}) {
 
 function makeFakeApi({
   pluginStatus = 'ready',
+  orgPluginStatus = 'ready',
   secrets = [{ id: SECRET_ID, key: 'wandora.elus360.bridge-token', status: 'active' }],
   connections = [],
   catalogEntries = catalog(),
@@ -90,14 +103,18 @@ function makeFakeApi({
   ],
 } = {}) {
   const calls = [];
-  const state = { connections: [...connections], config, catalogEntries };
+  const state = { connections: [...connections], config, catalogEntries, secrets: [...secrets], orgConfig: null };
   const api = {
     async get(path) {
       calls.push({ method: 'GET', path });
       if (path === '/api/plugins') {
-        return [{ id: PLUGIN_ID, pluginKey: ELUS360_PLUGIN_KEY, status: pluginStatus, version: '0.1.0' }];
+        return [
+          { id: PLUGIN_ID, pluginKey: ELUS360_PLUGIN_KEY, status: pluginStatus, version: '0.1.0' },
+          { id: ORG_PLUGIN_ID, pluginKey: ORGANIZATION_ADAPTER_PLUGIN_KEY, status: orgPluginStatus, version: '0.6.2' },
+        ];
       }
       if (path === `/api/plugins/${PLUGIN_ID}/config?companyId=${COMPANY}`) return state.config;
+      if (path === `/api/plugins/${ORG_PLUGIN_ID}/config?companyId=${COMPANY}`) return state.orgConfig;
       if (path === `/api/companies/${COMPANY}/tools/gallery`) {
         return {
           pluginApps: [{
@@ -107,7 +124,7 @@ function makeFakeApi({
           }],
         };
       }
-      if (path === `/api/companies/${COMPANY}/secrets`) return secrets;
+      if (path === `/api/companies/${COMPANY}/secrets`) return state.secrets;
       if (path === `/api/companies/${COMPANY}/agents`) return agents;
       if (path === `/api/companies/${COMPANY}/tools/connections`) return { connections: state.connections };
       const catalogMatch = path.match(/^\/api\/tool-connections\/([^/]+)\/catalog$/);
@@ -132,6 +149,14 @@ function makeFakeApi({
       if (path === `/api/plugins/${PLUGIN_ID}/config`) {
         state.config = { configJson: body.configJson };
         return { id: 'cfg1', configJson: body.configJson };
+      }
+      if (path === `/api/companies/${COMPANY}/secrets`) {
+        state.secrets.push({ id: ORG_SECRET_ID, key: body.key, status: 'active' });
+        return { secret: { id: ORG_SECRET_ID, key: body.key, status: 'active' } };
+      }
+      if (path === `/api/plugins/${ORG_PLUGIN_ID}/config`) {
+        state.orgConfig = { configJson: body.configJson };
+        return { id: 'orgcfg1', configJson: body.configJson };
       }
       if (path === `/api/companies/${COMPANY}/tools/apps/connect`) {
         const connectionId = guid(900);
@@ -521,6 +546,255 @@ test('servidor HTTP de ativacao expoe health, valida assinatura e sanitiza secre
   }
 });
 
+function provisioningEvent(id = 'evt_test_provisioning_1', email = 'cliente.provisioning@example.test') {
+  const event = withEmail(stripeEvent({ id }), email);
+  event.data.object.metadata = {
+    paperclip_company_id: COMPANY,
+    product: 'elus360',
+    provisioning_version: 'elus360-v1',
+    prov_org: 'Wandora Provisioning E2E',
+    prov_entity: 'pj',
+    prov_legal: 'Wandora Provisioning E2E LTDA',
+    prov_tax: '11222333000181',
+    prov_resp: 'Responsavel Teste',
+    prov_email: email,
+    prov_phone: '11999999999',
+    prov_postal: '01001000',
+    prov_line1: 'Praca da Se',
+    prov_number: '1',
+    prov_district: 'Se',
+    prov_city: 'Sao Paulo',
+    prov_state: 'SP',
+    prov_timezone: 'America/Sao_Paulo',
+  };
+  return event;
+}
+
+function makeFakeProvisioningClient() {
+  const calls = [];
+  return {
+    calls,
+    deriveOrganizationAdapterSecret(companyId) {
+      return deriveOrganizationAdapterHmacSecret(PROVISIONING_SECRET, companyId);
+    },
+    async provision(input) {
+      calls.push(input);
+      return {
+        requestKey: input.requestKey,
+        organizationId: '00000000-0000-4000-8000-0000000000a1',
+        userId: input.supabaseUserId,
+        employeeId: '00000000-0000-4000-8000-0000000000c1',
+        employeeStatus: 'active',
+        paperclipCompanyId: input.paperclipCompanyId,
+        status: 'completed',
+      };
+    },
+  };
+}
+
+test('checkout de teste com perfil cria núcleo pelo Core e é idempotente em replay e novo evento', async () => {
+  const fake = makeFakeApi();
+  let invites = 0;
+  const store = createMemoryStateStore();
+  const client = makeFakeProvisioningClient();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { invites += 1; return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+  });
+
+  const first = await service.handleRawEvent(signed(provisioningEvent()));
+  assert.equal(first.status, 'processed');
+  assert.equal(first.provisioning.status, 'completed');
+  assert.equal(first.provisioning.organizationId, '00000000-0000-4000-8000-0000000000a1');
+  assert.equal(first.provisioning.userId, INVITED_USER);
+  assert.equal(first.provisioning.employeeId, '00000000-0000-4000-8000-0000000000c1');
+  assert.equal(first.provisioning.employeeStatus, 'active');
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1);
+  assert.equal(client.calls[0].paperclipCompanyId, COMPANY);
+  assert.equal(client.calls[0].supabaseUserId, INVITED_USER);
+  assert.equal(client.calls[0].profile.contactEmail, 'cliente.provisioning@example.test');
+  const secretCreate = fake.calls.find((call) => call.method === 'POST' && call.path === `/api/companies/${COMPANY}/secrets`);
+  assert.equal(secretCreate.body.key, ORGANIZATION_ADAPTER_SECRET_KEY);
+  assert.equal(secretCreate.body.value, deriveOrganizationAdapterHmacSecret(PROVISIONING_SECRET, COMPANY));
+  assert.deepEqual(fake.state.orgConfig.configJson, {
+    hmacSecret: { type: 'secret_ref', secretId: ORG_SECRET_ID },
+  });
+  const postsAfterFirst = fake.calls.filter((call) => call.method === 'POST').length;
+
+  const replay = await service.handleRawEvent(signed(provisioningEvent()));
+  assert.equal(replay.status, 'duplicate-event');
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1);
+  assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFirst);
+
+  const second = await service.handleRawEvent(signed(provisioningEvent('evt_test_provisioning_2')));
+  assert.equal(second.status, 'processed');
+  assert.equal(second.invite.status, 'already-sent');
+  assert.equal(second.provisioning.status, 'completed');
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1);
+  assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFirst);
+
+  const state = await store.load();
+  const serialized = JSON.stringify(state);
+  assert.equal(serialized.includes('cliente.provisioning@example.test'), false);
+  assert.equal(serialized.includes('Praca da Se'), false);
+  assert.equal(serialized.includes(PROVISIONING_SECRET), false);
+  assert.equal(Object.keys(state.provisioning).length, 1);
+  assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'completed');
+});
+
+test('falha de provisionamento preserva ativação/convite e só repete o passo pendente no mesmo evento', async () => {
+  const fake = makeFakeApi();
+  let invites = 0;
+  const store = createMemoryStateStore();
+  let fail = true;
+  const client = {
+    deriveOrganizationAdapterSecret(companyId) {
+      return deriveOrganizationAdapterHmacSecret(PROVISIONING_SECRET, companyId);
+    },
+    async provision(input) {
+      if (fail) throw new ProvisioningClientError('provisioning-unavailable', 'down', { status: 502, retryable: true });
+      return {
+        requestKey: input.requestKey,
+        organizationId: '00000000-0000-4000-8000-0000000000a1',
+        userId: input.supabaseUserId,
+        employeeId: '00000000-0000-4000-8000-0000000000c1',
+        employeeStatus: 'active',
+        paperclipCompanyId: input.paperclipCompanyId,
+        status: 'completed',
+      };
+    },
+  };
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { invites += 1; return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+  });
+  await assert.rejects(
+    service.handleRawEvent(signed(provisioningEvent())),
+    (error) => error instanceof ActivationError && error.code === 'provisioning-failed' && error.status === 503,
+  );
+  assert.equal(invites, 1);
+  let state = await store.load();
+  assert.equal(state.events.evt_test_provisioning_1.status, 'activated');
+  assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'uncertain');
+  const postsAfterFailure = fake.calls.filter((call) => call.method === 'POST').length;
+
+  fail = false;
+  const retry = await service.handleRawEvent(signed(provisioningEvent()));
+  assert.equal(retry.status, 'processed');
+  assert.equal(retry.provisioning.status, 'completed');
+  assert.equal(invites, 1, 'convite não pode ser reenviado no retry');
+  assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFailure, 'config do adapter já criada não se repete');
+  state = await store.load();
+  assert.equal(state.events.evt_test_provisioning_1.status, 'processed');
+  assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'completed');
+});
+
+test('provisionamento falha fechado antes de escrever quando perfil é inválido ou cliente não está configurado', async () => {
+  const event = provisioningEvent();
+  event.data.object.metadata.prov_email = 'outro@example.test';
+  let fake = makeFakeApi();
+  let service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    provisioningClient: makeFakeProvisioningClient(),
+    nowSeconds: () => NOW,
+  });
+  await assert.rejects(
+    service.handleRawEvent(signed(event)),
+    (error) => error instanceof ActivationError && error.code === 'provisioning-profile-invalid' && error.status === 422,
+  );
+  assert.equal(fake.calls.length, 0);
+
+  fake = makeFakeApi();
+  service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    nowSeconds: () => NOW,
+  });
+  await assert.rejects(
+    service.handleRawEvent(signed(provisioningEvent())),
+    (error) => error instanceof ActivationError && error.code === 'provisioning-not-configured' && error.status === 503,
+  );
+  assert.equal(fake.calls.length, 0);
+});
+
+test('cliente Core de provisionamento assina HMAC no formato esperado e sanitiza erro', async () => {
+  const seen = [];
+  const client = createCoreProvisioningClient({
+    url: 'http://wandora-core:8788/internal/v1/provisioning/elus360',
+    secret: PROVISIONING_SECRET,
+    now: () => NOW,
+    fetchImpl: async (url, init) => {
+      seen.push({ url, init });
+      return new Response(JSON.stringify({
+        status: 'completed',
+        provisioning: {
+          requestKey: `elus360:provision:${COMPANY}`,
+          organizationId: '00000000-0000-4000-8000-0000000000a1',
+          userId: INVITED_USER,
+          employeeId: '00000000-0000-4000-8000-0000000000c1',
+          employeeStatus: 'active',
+          paperclipCompanyId: COMPANY,
+          status: 'completed',
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const provisioned = await client.provision({
+    requestKey: `elus360:provision:${COMPANY}`,
+    paperclipCompanyId: COMPANY,
+    supabaseUserId: INVITED_USER,
+    profile: {
+      organizationDisplayName: 'Wandora Provisioning E2E',
+      entityType: 'pj', legalName: 'Wandora Provisioning E2E LTDA', taxId: '11222333000181',
+      responsibleName: 'Responsavel Teste', contactEmail: 'cliente.provisioning@example.test',
+      phone: '11999999999', postalCode: '01001000', addressLine1: 'Praca da Se',
+      addressNumber: '1', addressComplement: null, district: 'Se', city: 'Sao Paulo',
+      stateCode: 'SP', website: null, businessSegment: 'servicos', timezone: 'America/Sao_Paulo',
+    },
+  });
+  assert.equal(provisioned.status, 'completed');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, 'http://wandora-core:8788/internal/v1/provisioning/elus360');
+  assert.equal(seen[0].init.headers['x-wandora-provisioning-timestamp'], String(NOW));
+  assert.equal(
+    seen[0].init.headers['x-wandora-provisioning-signature'],
+    signElus360ProvisioningRequest(PROVISIONING_SECRET, String(NOW), seen[0].init.body),
+  );
+  assert.equal(String(seen[0].init.body).includes(PROVISIONING_SECRET), false);
+
+  const conflict = createCoreProvisioningClient({
+    url: 'http://wandora-core:8788/internal/v1/provisioning/elus360',
+    secret: PROVISIONING_SECRET,
+    now: () => NOW,
+    fetchImpl: async () => new Response(JSON.stringify({ error: 'provisioning-conflict' }), { status: 409 }),
+  });
+  await assert.rejects(
+    () => conflict.provision({
+      requestKey: `elus360:provision:${COMPANY}`, paperclipCompanyId: COMPANY, supabaseUserId: INVITED_USER,
+      profile: {
+        organizationDisplayName: 'Wandora Provisioning E2E', entityType: 'pj',
+        legalName: 'Wandora Provisioning E2E LTDA', taxId: '11222333000181', responsibleName: 'Responsavel Teste',
+        contactEmail: 'cliente.provisioning@example.test', phone: '11999999999', postalCode: '01001000',
+        addressLine1: 'Praca da Se', addressNumber: '1', addressComplement: null, district: 'Se',
+        city: 'Sao Paulo', stateCode: 'SP', website: null, businessSegment: 'servicos', timezone: 'America/Sao_Paulo',
+      },
+    }),
+    (error) => error instanceof ProvisioningClientError && error.code === 'provisioning-conflict' && error.status === 409,
+  );
+});
+
 test('config de ativacao exige arquivos de segredo e modo teste', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'elus-config-'));
   const webhook = join(dir, 'webhook');
@@ -542,6 +816,44 @@ test('config de ativacao exige arquivos de segredo e modo teste', async () => {
   assert.equal(config.host, '0.0.0.0');
   assert.equal(config.paperclip.apiBase, 'http://wandora-paperclip:3100');
   assert.equal(config.invite.redirectTo, 'https://app.wandora.com.br/accept-invite');
+  assert.equal(config.provisioning, undefined);
+
+  const provisioningSecret = join(dir, 'provisioning');
+  await writeFile(provisioningSecret, `${'s'.repeat(64)}\n`, { mode: 0o600 });
+  const withProvisioning = await loadActivationConfig({
+    PORT: '8787',
+    HOST: '0.0.0.0',
+    STRIPE_WEBHOOK_SECRET_FILE: webhook,
+    PAPERCLIP_API_BASE_URL: 'http://wandora-paperclip:3100',
+    PAPERCLIP_API_TOKEN: 'operator-token-placeholder',
+    SUPABASE_SECRET_KEY_FILE: supabaseKey,
+    SUPABASE_AUTH_URL: 'https://supabase.wandora.com.br',
+    INVITE_REDIRECT_TO: 'https://app.wandora.com.br/accept-invite',
+    ACTIVATION_STATE_FILE: join(dir, 'state.json'),
+    WANDORA_CORE_PROVISIONING_URL: 'http://wandora-core:8788/internal/v1/provisioning/elus360',
+    WANDORA_ELUS360_PROVISIONING_SECRET_FILE: provisioningSecret,
+  });
+  assert.deepEqual(withProvisioning.provisioning, {
+    url: 'http://wandora-core:8788/internal/v1/provisioning/elus360',
+    secret: 's'.repeat(64),
+  });
+  await assert.rejects(
+    loadActivationConfig({
+      PORT: '8787', STRIPE_WEBHOOK_SECRET_FILE: webhook,
+      PAPERCLIP_API_BASE_URL: 'http://wandora-paperclip:3100', PAPERCLIP_API_TOKEN: 'operator-token-placeholder',
+      SUPABASE_SECRET_KEY_FILE: supabaseKey, WANDORA_CORE_PROVISIONING_URL: 'http://wandora-core:8788/internal/v1/provisioning/elus360',
+    }),
+    /must be set together/,
+  );
+  await assert.rejects(
+    loadActivationConfig({
+      PORT: '8787', STRIPE_WEBHOOK_SECRET_FILE: webhook,
+      PAPERCLIP_API_BASE_URL: 'http://wandora-paperclip:3100', PAPERCLIP_API_TOKEN: 'operator-token-placeholder',
+      SUPABASE_SECRET_KEY_FILE: supabaseKey, WANDORA_CORE_PROVISIONING_URL: 'http://wandora-core:8788/internal/v1/provisioning/other',
+      WANDORA_ELUS360_PROVISIONING_SECRET_FILE: provisioningSecret,
+    }),
+    /must target \/internal\/v1\/provisioning\/elus360/,
+  );
 
   await assert.rejects(
     loadActivationConfig({ STRIPE_MODE: 'production' }),

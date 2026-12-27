@@ -130,6 +130,7 @@ docker run --rm --network "$NET" -v "$CORE:/app" -w /app \
       ! -name "organization-grounding-runtime-projection.integration.test.ts" \
       ! -name "employee-development-runtime-projection.integration.test.ts" \
       ! -name "paperclip-execution-service.integration.test.ts" \
+      ! -name "elus360-provisioning.integration.test.ts" \
       -print | sort | tr "\n" " ")"
     test -n "$BASE_TESTS"
     node --import tsx --test --test-concurrency=1 $BASE_TESTS

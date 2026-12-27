@@ -2,6 +2,8 @@ export const ELUS360_PLUGIN_KEY = 'wandora.elus360-v1';
 export const ELUS360_APP_SLUG = 'elus360';
 export const ELUS360_BRIDGE_METHOD_KEY = 'bridge';
 export const ELUS360_SECRET_KEY = 'wandora.elus360.bridge-token';
+export const ORGANIZATION_ADAPTER_PLUGIN_KEY = 'wandora.organization-adapter-v1';
+export const ORGANIZATION_ADAPTER_SECRET_KEY = 'wandora-organization-adapter-hmac';
 
 export const ELUS360_READ_TOOL_NAMES = Object.freeze([
   'elus360_count_conversations',
@@ -329,4 +331,52 @@ export async function activateElus360ForCompany(api, {
     },
     finish: finishBody,
   };
+}
+
+export async function ensureOrganizationAdapterConfig(api, { companyId, secret }) {
+  requireUuid(companyId, 'companyId');
+  if (typeof secret !== 'string' || secret.length < 32 || secret.length > 8_192) {
+    throw new ActivationError('organization-adapter-secret-invalid', 'Organization adapter HMAC secret is invalid.', 422);
+  }
+  const plugins = asArray(await api.get('/api/plugins'), 'plugins');
+  const plugin = plugins.find((candidate) => candidate?.pluginKey === ORGANIZATION_ADAPTER_PLUGIN_KEY);
+  if (!plugin || typeof plugin.id !== 'string' || plugin.status !== 'ready') {
+    throw new ActivationError(
+      'organization-adapter-plugin-unavailable',
+      'Organization adapter plugin is not installed or not ready on this Paperclip instance.',
+      409,
+    );
+  }
+
+  const secrets = asArray(await api.get(`/api/companies/${companyId}/secrets`), 'secrets');
+  let companySecret = secrets.find((candidate) => candidate?.key === ORGANIZATION_ADAPTER_SECRET_KEY
+    && candidate?.status === 'active'
+    && typeof candidate?.id === 'string');
+  if (!companySecret) {
+    const created = await api.post(`/api/companies/${companyId}/secrets`, {
+      name: 'Wandora Organization Adapter HMAC',
+      key: ORGANIZATION_ADAPTER_SECRET_KEY,
+      provider: 'local_encrypted',
+      managedMode: 'paperclip_managed',
+      value: secret,
+      description: 'HMAC for signed Wandora organization adapter webhooks',
+    });
+    const secretId = created?.secret?.id ?? created?.id;
+    if (typeof secretId !== 'string' || !secretId.trim()) {
+      throw new ActivationError('organization-adapter-secret-create-failed', 'Paperclip did not return the created organization adapter secret id.', 502);
+    }
+    companySecret = { id: secretId, key: ORGANIZATION_ADAPTER_SECRET_KEY, status: 'active' };
+  }
+
+  const configPath = `/api/plugins/${plugin.id}/config?companyId=${encodeURIComponent(companyId)}`;
+  const existingConfig = await api.get(configPath);
+  const existingRef = existingConfig?.configJson?.hmacSecret;
+  const desiredRef = { type: 'secret_ref', secretId: companySecret.id };
+  if (!existingRef || existingRef.type !== 'secret_ref' || existingRef.secretId !== companySecret.id) {
+    await api.post(`/api/plugins/${plugin.id}/config`, {
+      companyId,
+      configJson: { hmacSecret: desiredRef },
+    });
+  }
+  return { pluginId: plugin.id, secretId: companySecret.id };
 }

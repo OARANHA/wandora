@@ -340,7 +340,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       }
     },
 
-    async createElus360Checkout({ actor, companyId, customerEmail = null }) {
+    async createElus360Checkout({ actor, companyId, customerEmail = null, companyProfile = null }) {
       const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
       if (!stripe?.secretKey || !stripe?.elus360PriceId) {
@@ -364,6 +364,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
             priceId: stripe.elus360PriceId,
             companyId,
             customerEmail,
+            provisioningProfile: companyProfile,
             successUrl: stripe.successUrl,
             cancelUrl: stripe.cancelUrl,
             fetchImpl,
@@ -392,6 +393,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
             currency: checkout.currency,
             billingCycle: checkout.billingCycle,
             livemode: false,
+            provisioningProfile: Boolean(companyProfile),
             expiresAt: checkout.expiresAt,
           },
         });

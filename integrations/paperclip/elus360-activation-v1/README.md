@@ -65,3 +65,13 @@ O Platform Admin tem a ação autenticada e auditada `POST /internal/v1/platform
 - Promover `livemode=true` só depois de revisão própria e aprovação do Aranha; este serviço rejeita eventos `livemode=true` em qualquer fase atual.
 - Reenvio de convite após falha/ambiguidade exige reconciliação manual; não há retry automático.
 - O endpoint público atende somente o caminho exato do webhook em `billing.wandora.com.br`, com TLS e rate-limit no Traefik; `/health` é interno ao container.
+
+## Provisionamento Core em modo teste (opt-in)
+
+Quando `WANDORA_CORE_PROVISIONING_URL` e `WANDORA_ELUS360_PROVISIONING_SECRET_FILE` estão configurados (overlay `compose.provisioning.yaml`) e o evento Stripe test traz `metadata.provisioning_version=elus360-v1` com o perfil `prov_*`, o ativador:
+
+1. configura o segredo `wandora-organization-adapter-hmac` e o plugin `wandora.organization-adapter-v1` para a empresa no Paperclip (valor derivado do segredo de provisionamento; nunca persistido no estado/log);
+2. chama o endpoint interno assinado do Core `POST /internal/v1/provisioning/elus360` com a chave idempotente `elus360:provision:<companyId>`;
+3. o Core cria/reusa organização, membership owner, perfil, elegibilidade, Ana ativa e vínculo Paperclip↔Core; replay do mesmo evento ou novo evento da mesma empresa não duplica nada e não reenvia convite.
+
+Sem essas variáveis o fluxo legado (ativação ELUS360 + convite) continua igual. Caixa de e-mail não faz parte deste passo.

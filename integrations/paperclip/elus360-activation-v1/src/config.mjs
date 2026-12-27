@@ -78,6 +78,32 @@ export async function loadActivationConfig(env = process.env, { readFileImpl = r
     throw new Error('ACTIVATION_STATE_FILE is invalid.');
   }
 
+  const provisioningUrlRaw = env.WANDORA_CORE_PROVISIONING_URL?.trim();
+  const provisioningSecretFile = env.WANDORA_ELUS360_PROVISIONING_SECRET_FILE?.trim();
+  let provisioning;
+  if (provisioningUrlRaw || provisioningSecretFile) {
+    if (!provisioningUrlRaw || !provisioningSecretFile) {
+      throw new Error('WANDORA_CORE_PROVISIONING_URL and WANDORA_ELUS360_PROVISIONING_SECRET_FILE must be set together.');
+    }
+    let provisioningUrl;
+    try { provisioningUrl = new URL(provisioningUrlRaw); } catch { throw new Error('WANDORA_CORE_PROVISIONING_URL is invalid.'); }
+    if (
+      !['http:', 'https:'].includes(provisioningUrl.protocol)
+      || provisioningUrl.username
+      || provisioningUrl.password
+      || provisioningUrl.pathname !== '/internal/v1/provisioning/elus360'
+      || provisioningUrl.search
+      || provisioningUrl.hash
+    ) {
+      throw new Error('WANDORA_CORE_PROVISIONING_URL must target /internal/v1/provisioning/elus360.');
+    }
+    const secret = await readSecret(readFileImpl, provisioningSecretFile, undefined, 'WANDORA_ELUS360_PROVISIONING_SECRET');
+    if (secret.length < 32 || secret.length > 8_192) {
+      throw new Error('WANDORA_ELUS360_PROVISIONING_SECRET must contain between 32 and 8192 characters.');
+    }
+    provisioning = { url: provisioningUrl.toString(), secret };
+  }
+
   return {
     port,
     host,
@@ -85,5 +111,6 @@ export async function loadActivationConfig(env = process.env, { readFileImpl = r
     paperclip: { apiBase: base, token: paperclipToken },
     invite: { authUrl: authUrl.toString().replace(/\/+$/, ''), secretKey: supabaseSecretKey, redirectTo: redirect.toString() },
     stateFile,
+    ...(provisioning ? { provisioning } : {}),
   };
 }
