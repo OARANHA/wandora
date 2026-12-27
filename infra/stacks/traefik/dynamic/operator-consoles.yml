@@ -11,17 +11,6 @@ http:
       tls:
         certResolver: letsencrypt
 
-    wandora-runtime:
-      rule: "Host(`runtime.wandora.com.br`)"
-      entryPoints:
-        - websecure
-      service: wandora-runtime-console
-      middlewares:
-        - wandora-operator-console-security
-        - wandora-operator-console-rate-limit
-      tls:
-        certResolver: letsencrypt
-
   middlewares:
     wandora-operator-console-security:
       headers:
@@ -40,7 +29,3 @@ http:
       loadBalancer:
         servers:
           - url: "http://wandora-control-bridge:8080"
-    wandora-runtime-console:
-      loadBalancer:
-        servers:
-          - url: "http://wandora-runtime-console:4111"

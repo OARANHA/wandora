@@ -23,7 +23,7 @@ type GatewayDescriptor = {
   displayName: string;
   description: string;
   parametersSchema: Record<string, unknown>;
-  providerType: 'mcp_remote_http' | 'mcp_local_stdio';
+  providerType: 'mcp_remote_http' | 'mcp_local_stdio' | 'paperclip_plugin_connection';
   risk: 'read';
   connectionId: string;
   catalogEntryId: string;
@@ -60,7 +60,9 @@ function readDescriptor(value: unknown): GatewayDescriptor | undefined {
     || typeof value.displayName !== 'string'
     || !isRecord(value.parametersSchema)
     || value.risk !== 'read'
-    || (value.providerType !== 'mcp_local_stdio' && value.providerType !== 'mcp_remote_http')
+    || (value.providerType !== 'mcp_local_stdio'
+      && value.providerType !== 'mcp_remote_http'
+      && value.providerType !== 'paperclip_plugin_connection')
     || typeof value.connectionId !== 'string'
     || !UUID_RE.test(value.connectionId)
     || typeof value.catalogEntryId !== 'string'
@@ -71,7 +73,7 @@ function readDescriptor(value: unknown): GatewayDescriptor | undefined {
     displayName: value.displayName,
     description: value.description,
     parametersSchema: value.parametersSchema,
-    providerType: value.providerType,
+    providerType: value.providerType as GatewayDescriptor['providerType'],
     risk: 'read',
     connectionId: value.connectionId,
     catalogEntryId: value.catalogEntryId,

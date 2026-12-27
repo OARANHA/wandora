@@ -1,4 +1,5 @@
 import type { EmployeeContext, OrganizationId } from '../ana/contracts.js';
+import type { ModelSelectionInput } from './model-catalog.js';
 
 export type AssignedTask = {
   title: string;
@@ -58,6 +59,8 @@ export type AssignedTaskInput = {
    * Never persist, log or include in returned usage/telemetry.
    */
   modelApiKey?: string;
+  /** Per-agent provider/model selection defined in the Paperclip agent card. */
+  model?: ModelSelectionInput;
 };
 
 export type NormalizedExecutionUsage = {

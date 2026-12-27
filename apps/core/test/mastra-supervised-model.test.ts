@@ -730,3 +730,78 @@ test('mastra supervised runtime aliases long namespaced read tools without colli
     server.close();
   }
 });
+
+test('per-agent model selection uses the selected provider/model and requires the execution key', async () => {
+  const requests: Array<{ authorization: string | undefined; body: Record<string, unknown> }> = [];
+  const { server, baseUrl } = await listen(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    requests.push({
+      authorization: req.headers.authorization,
+      body: JSON.parse(raw) as Record<string, unknown>,
+    });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl-selected',
+      object: 'chat.completion',
+      created: 3,
+      model: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: '{"summary":"Relato com modelo por agente."}' },
+        finish_reason: 'stop',
+      }],
+      usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13 },
+    }));
+  });
+
+  try {
+    const selected = {
+      providerId: 'deepinfra',
+      modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+      baseUrl,
+    };
+    const runtime = new MastraSupervisedModelAgentRuntime(
+      {
+        providerId: 'deepinfra',
+        modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        baseUrl: 'https://api.deepinfra.com/v1/openai',
+        apiKey: 'synthetic-global-legacy-key-0123456789',
+        maxOutputTokens: 256,
+        requestTimeoutMs: 2_000,
+        logicalModel: 'wandora-supervised-v1',
+      },
+      [selected],
+    );
+    const baseInput = {
+      organizationId: ORG,
+      employee: plannerInput().employee,
+      task: { title: 'Relato', description: 'Gere o relato interno.' },
+      grounding: {
+        officialFacts: [],
+        houseRules: [],
+        employeeGuidance: [],
+        workContext: { title: 'Relato', description: 'Gere o relato interno.' },
+      },
+      model: { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+    };
+
+    await assert.rejects(
+      runtime.executeAssignedTask(baseInput),
+      (error: unknown) => error instanceof Error && error.name === 'ModelCredentialUnavailableError',
+    );
+    assert.equal(requests.length, 0, 'per-agent selection must not fall back to the global key');
+
+    const executionKey = 'synthetic-per-agent-key-0123456789abcdef';
+    const result = await runtime.executeAssignedTask({ ...baseInput, modelApiKey: executionKey });
+    assert.equal(result.summary, 'Relato com modelo por agente.');
+    assert.deepEqual(result.usage, { inputTokens: 9, outputTokens: 4, cachedInputTokens: 0, totalTokens: 13 });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]!.authorization, `Bearer ${executionKey}`);
+    assert.equal(requests[0]!.body.model, 'deepseek-ai/DeepSeek-V4.1-Flash-1214');
+    assert.equal(requests[0]!.body.reasoning_effort, 'none');
+    assert.equal(JSON.stringify(requests[0]!.body).includes(executionKey), false);
+  } finally {
+    server.close();
+  }
+});

@@ -490,3 +490,25 @@ test('read-tool failure after work preparation marks execution uncertain and nev
     paperclipRunId: RUN,
   }]);
 });
+
+test('per-agent model selection reaches AgentTaskRuntime as reviewed data', async () => {
+  await resetFixture('active');
+  let received: AssignedTaskInput | undefined;
+  const service = new PaperclipExecutionService(runtimePool, {
+    executeAssignedTask: async (input) => {
+      received = input;
+      return { model: 'wandora-supervised-v1', summary: 'ok', usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 0 } };
+    },
+  }, emptyGroundingProjection);
+  await service.execute({
+    identity: { paperclipAgentId: AGENT, paperclipCompanyId: COMPANY, catalogKey: 'ana-commercial-v1' },
+    runToken: 'synthetic-run-token',
+    paperclipRunId: RUN,
+    task: { title: 'Ler', description: 'Ler conversas.' },
+    model: { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+  });
+  assert.deepEqual(received?.model, {
+    providerId: 'deepinfra',
+    modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+  });
+});

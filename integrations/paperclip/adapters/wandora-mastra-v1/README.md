@@ -1,5 +1,23 @@
 # Wandora Mastra External Adapter V1
 
+## Per-agent model selection — 0.8.0
+
+The agent card may define its own provider/model in Paperclip `adapterConfig`:
+
+```json
+{
+  "model": { "providerId": "deepinfra", "modelId": "deepseek-ai/DeepSeek-V4.1-Flash-1214" },
+  "env": { "WANDORA_MODEL_API_KEY": { "type": "secret_ref", "secretId": "…", "version": "latest" } }
+}
+```
+
+The adapter validates the pair against the approved allow-list and forwards only
+`{providerId, modelId}` inside the HMAC-signed bridge JSON as `model`. Core
+resolves the provider base URL from its own allow-list; URLs are never accepted
+from the agent card. When `model` is absent, Core keeps the operator-owned
+global default for backward compatibility. Changing the model is a Paperclip
+agent configuration change; it requires no code or terminal deployment.
+
 ## Per-execution model credential — 0.7.0
 
 Paperclip resolves the agent-scoped `adapterConfig.env.WANDORA_MODEL_API_KEY`
@@ -7,8 +25,9 @@ secret reference from company secret custody at run time and passes the
 resolved value to the adapter in `ctx.config.env`. The adapter forwards it only
 inside the HMAC-signed bridge JSON as `modelApiKey`; it is never logged, stored
 in the package, put in a URL/header, or placed in Paperclip issue/result fields.
-Core uses it only in memory for that execution and keeps provider/model/base URL
-operator-owned.
+Core uses it only in memory for that execution. When a per-agent model is
+selected, the execution key from Paperclip custody is mandatory and the runtime
+never falls back to a process-level key from another provider.
 
 
 Canonical production-installable Paperclip external adapter source for the `wandora_mastra` execution type.

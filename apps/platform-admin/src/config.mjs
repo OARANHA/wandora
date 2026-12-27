@@ -45,6 +45,11 @@ export async function loadConfig(env = process.env) {
   const url = new URL(jwksUrl);
   if (url.protocol !== 'https:') throw new Error('WANDORA_AUTH_JWKS_URL must use HTTPS.');
 
+  const issuer = required(env, 'WANDORA_AUTH_ISSUER');
+  const issuerUrl = new URL(issuer);
+  if (issuerUrl.protocol !== 'https:') throw new Error('WANDORA_AUTH_ISSUER must use HTTPS.');
+  const tokenUrl = new URL('token?grant_type=password', issuer.endsWith('/') ? issuer : `${issuer}/`).toString();
+
   const subjectsFile = required(env, 'WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE');
   const subjects = (await readFile(subjectsFile, 'utf8'))
     .split(/\r?\n/)
@@ -55,14 +60,27 @@ export async function loadConfig(env = process.env) {
   }
   if (subjects.some((subject) => subject.length > 255)) throw new Error('Platform operator subject is invalid.');
 
+  const publishableKeyFile = required(env, 'WANDORA_AUTH_PUBLISHABLE_KEY_FILE');
+  let publishableKey;
+  try {
+    publishableKey = (await readFile(publishableKeyFile, 'utf8')).trim();
+  } catch {
+    throw new Error('Platform Auth publishable key file could not be read.');
+  }
+  if (!/^[A-Za-z0-9._-]{20,4096}$/.test(publishableKey)) {
+    throw new Error('Platform Auth publishable key is invalid.');
+  }
+
   return {
     port: port(env.PORT),
     ...(clientsFile ? { clientsFile } : {}),
     auth: {
       jwksUrl,
-      issuer: required(env, 'WANDORA_AUTH_ISSUER'),
+      issuer,
       audience: required(env, 'WANDORA_AUTH_AUDIENCE'),
       subjects: new Set(subjects),
+      publishableKey,
+      tokenUrl,
     },
   };
 }

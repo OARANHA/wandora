@@ -10,6 +10,11 @@ import {
   type AssignedTaskResult,
 } from './task-runtime.js';
 import { MastraDeterministicAgentRuntime } from './mastra-deterministic.js';
+import {
+  APPROVED_MODEL_SELECTIONS,
+  resolveApprovedModel,
+  type ApprovedModelSelection,
+} from './model-catalog.js';
 
 // Wandora does not allow framework telemetry from the customer-processing runtime.
 // This must execute before any Mastra module is loaded.
@@ -117,26 +122,37 @@ function extractSummary(text: string): { summary: string } {
 export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTaskRuntime {
   private readonly deterministicIngress = new MastraDeterministicAgentRuntime();
 
-  constructor(private readonly config: ApprovedModelRuntimeConfig) {}
+  constructor(
+    private readonly config: ApprovedModelRuntimeConfig,
+    private readonly approvedModels: readonly ApprovedModelSelection[] = APPROVED_MODEL_SELECTIONS,
+  ) {}
 
-  private resolveModelApiKey(executionApiKey?: string): string {
-    const candidate = (executionApiKey ?? this.config.apiKey ?? '').trim();
+  private resolveModelApiKey(executionApiKey: string | undefined, allowConfiguredFallback: boolean): string {
+    const candidate = (
+      executionApiKey
+      ?? (allowConfiguredFallback ? this.config.apiKey : undefined)
+      ?? ''
+    ).trim();
     if (!MODEL_API_KEY_RE.test(candidate)) {
       throw new ModelCredentialUnavailableError();
     }
     return candidate;
   }
 
-  private createAgent(apiKey: string, runtimeTools: Record<string, ReturnType<typeof createTool>>): Agent {
+  private createAgent(
+    apiKey: string,
+    runtimeTools: Record<string, ReturnType<typeof createTool>>,
+    model: ApprovedModelSelection,
+  ): Agent {
     const hasTools = Object.keys(runtimeTools).length > 0;
     return new Agent({
       id: hasTools ? 'ana-supervised-model-read-tools-v1' : 'ana-supervised-model-v1',
       name: hasTools ? 'Ana Supervised Model Read Tools' : 'Ana Supervised Model',
       instructions: INTERNAL_TASK_INSTRUCTIONS,
       model: {
-        providerId: this.config.providerId,
-        modelId: this.config.modelId,
-        url: this.config.baseUrl,
+        providerId: model.providerId,
+        modelId: model.modelId,
+        url: model.baseUrl,
         apiKey,
       },
       ...(hasTools ? { tools: runtimeTools as any } : {}),
@@ -154,7 +170,10 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
       throw new Error('Supervised model runtime requires a supervised commercial-assistant employee.');
     }
 
-    const apiKey = this.resolveModelApiKey(input.modelApiKey);
+    // A per-agent selection always uses the execution key resolved by Paperclip
+    // for that agent; it never falls back to a process-level key from another provider.
+    const selectedModel = resolveApprovedModel(input.model, this.config, this.approvedModels);
+    const apiKey = this.resolveModelApiKey(input.modelApiKey, !input.model);
     const task = taskInputSchema.parse({
       title: input.task.title,
       description: input.task.description,
@@ -175,8 +194,8 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
         maxOutputTokens: this.config.maxOutputTokens,
         temperature: 0.2,
       },
-      ...(this.config.providerId === 'deepinfra'
-        ? { providerOptions: { [this.config.providerId]: { reasoningEffort: 'none' } } }
+      ...(selectedModel.providerId === 'deepinfra'
+        ? { providerOptions: { [selectedModel.providerId]: { reasoningEffort: 'none' } } }
         : {}),
     };
     let readToolFailed = false;
@@ -208,7 +227,7 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
       ];
     }));
 
-    const executionAgent = this.createAgent(apiKey, runtimeTools);
+    const executionAgent = this.createAgent(apiKey, runtimeTools, selectedModel);
     const hasTools = Object.keys(runtimeTools).length > 0;
 
     let result;
@@ -251,8 +270,8 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
     console.log(JSON.stringify({
       event: 'wandora.agent-runtime.model-usage',
       logicalModel: this.config.logicalModel,
-      providerId: this.config.providerId,
-      modelId: this.config.modelId,
+      providerId: selectedModel.providerId,
+      modelId: selectedModel.modelId,
       ...usage,
     }));
 

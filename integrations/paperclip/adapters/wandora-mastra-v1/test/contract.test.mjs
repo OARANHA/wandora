@@ -487,3 +487,67 @@ test('adapter rejects malformed model key from adapter env before calling bridge
     assert.equal(calls, 0);
   });
 });
+
+test('adapter forwards an allow-listed per-agent model selection inside the signed bridge body', async () => {
+  await withAdapterEnvironment(async () => {
+    const requests = [];
+    const executionKey = 'synthetic-deepinfra-key-0123456789abcdef';
+    globalThis.fetch = async (url, init = {}) => {
+      requests.push({ url: String(url), init });
+      return new Response(JSON.stringify({
+        executionId: 'exec_model_selection',
+        model: 'wandora-supervised-v1',
+        summary: 'Leitura interna.',
+        usage: { inputTokens: 5, outputTokens: 3, cachedInputTokens: 0, totalTokens: 8 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const context = {
+      ...executionContext('Sem marcador de customer work.'),
+      config: {
+        model: { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+        env: { WANDORA_MODEL_API_KEY: executionKey },
+      },
+    };
+    const result = await createServerAdapter().execute(context);
+    assert.equal(result.exitCode, 0);
+    assert.equal(requests.length, 1);
+    const rawBody = String(requests[0].init.body);
+    const parsedBody = JSON.parse(rawBody);
+    assert.deepEqual(parsedBody.model, {
+      providerId: 'deepinfra',
+      modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+    });
+    assert.equal(parsedBody.modelApiKey, executionKey);
+    assert.equal(rawBody.includes(executionKey), true);
+    assert.equal(JSON.stringify(requests[0].init.headers).includes(executionKey), false);
+    assert.equal(JSON.stringify(result).includes(executionKey), false);
+  });
+});
+
+test('adapter rejects malformed or unapproved model selection before calling the bridge', async () => {
+  await withAdapterEnvironment(async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      throw new Error('must not be called');
+    };
+    for (const model of [
+      { providerId: 'deepinfra', modelId: 'not-approved' },
+      { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214', baseUrl: 'https://evil.invalid/v1' },
+      'deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1214',
+    ]) {
+      const context = {
+        ...executionContext('Sem marcador de customer work.'),
+        config: {
+          model,
+          env: { WANDORA_MODEL_API_KEY: 'synthetic-deepinfra-key-0123456789abcdef' },
+        },
+      };
+      await assert.rejects(
+        createServerAdapter().execute(context),
+        /wandora_model_selection_invalid/,
+      );
+    }
+    assert.equal(calls, 0);
+  });
+});
