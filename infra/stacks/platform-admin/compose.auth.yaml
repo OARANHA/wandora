@@ -6,8 +6,10 @@ services:
       WANDORA_AUTH_ISSUER: https://supabase.wandora.com.br/auth/v1
       WANDORA_AUTH_AUDIENCE: authenticated
       WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /run/secrets/platform_operator_subjects
+      WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /run/secrets/platform_clients_snapshot
     volumes:
       - ${WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE:?set WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE}:/run/secrets/platform_operator_subjects:ro
+      - ${WANDORA_PLATFORM_ADMIN_CLIENTS_FILE:?set WANDORA_PLATFORM_ADMIN_CLIENTS_FILE}:/run/secrets/platform_clients_snapshot:ro
     networks:
       - wandora-platform-auth-egress
 

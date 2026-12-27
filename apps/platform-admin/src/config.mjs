@@ -13,6 +13,13 @@ const required = (env, name) => {
   return value;
 };
 
+const optionalFile = (env, name) => {
+  const value = env[name]?.trim();
+  if (!value) return undefined;
+  if (value.length > 1024 || value.includes('\0')) throw new Error(`${name} is invalid.`);
+  return value;
+};
+
 const port = (value) => {
   const parsed = Number(value ?? 8790);
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) throw new Error('PORT is invalid.');
@@ -28,8 +35,11 @@ export async function loadConfig(env = process.env) {
     if (env[forbidden]?.trim()) throw new Error(`${forbidden} is forbidden in Platform Admin Runtime V1.`);
   }
 
+  const clientsFile = optionalFile(env, 'WANDORA_PLATFORM_ADMIN_CLIENTS_FILE');
   const authEnabled = enabled(env.WANDORA_PLATFORM_ADMIN_AUTH_ENABLED, 'WANDORA_PLATFORM_ADMIN_AUTH_ENABLED');
-  if (!authEnabled) return { port: port(env.PORT), auth: undefined };
+  if (!authEnabled) {
+    return { port: port(env.PORT), ...(clientsFile ? { clientsFile } : {}), auth: undefined };
+  }
 
   const jwksUrl = required(env, 'WANDORA_AUTH_JWKS_URL');
   const url = new URL(jwksUrl);
@@ -47,6 +57,7 @@ export async function loadConfig(env = process.env) {
 
   return {
     port: port(env.PORT),
+    ...(clientsFile ? { clientsFile } : {}),
     auth: {
       jwksUrl,
       issuer: required(env, 'WANDORA_AUTH_ISSUER'),
