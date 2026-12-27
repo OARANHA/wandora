@@ -140,7 +140,7 @@ BEGIN
   INSERT INTO wandora_private.digital_employee_catalog_hire_eligibility (
     organization_id, catalog_key, enabled
   ) VALUES (p_organization_id, 'ana-commercial-v1', true)
-  ON CONFLICT (organization_id, catalog_key)
+  ON CONFLICT ON CONSTRAINT digital_employee_catalog_hire_eligibility_pkey
   DO UPDATE SET enabled = true;
 
   INSERT INTO wandora_private.elus360_provisioning_requests (
