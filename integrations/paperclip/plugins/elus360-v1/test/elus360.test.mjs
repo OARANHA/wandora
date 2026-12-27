@@ -432,7 +432,8 @@ test('worker registra as 12 tools no connector elus360 e audita escrita aprovada
   assert.equal(resolved.length, 1);
   assert.deepEqual(resolved[0].ref, { type: 'secret_ref', secretId: 'secret-test' });
   assert.deepEqual(resolved[0].options, { companyId: 'company-test', configPath: 'bridgeToken' });
-  assert.ok(!JSON.stringify(fetches).includes(TOKEN));
+  assert.ok(!fetches[0].url.includes(TOKEN));
+  assert.ok(!String(fetches[0].init.body).includes(TOKEN));
   assert.equal(fetches[0].init.headers.Authorization, `Bearer ${TOKEN}`);
 
   const readHandler = registered.get('elus360:elus360_count_conversations');

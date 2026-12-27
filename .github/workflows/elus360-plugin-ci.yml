@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'integrations/paperclip/plugins/elus360-v1/**'
+      - 'integrations/paperclip/elus360-activation-v1/**'
       - '.github/workflows/elus360-plugin-ci.yml'
       - 'docs/decisions/0412-paperclip-elus360-company-plugin-v1.md'
   push:
@@ -68,3 +69,24 @@ jobs:
           path: integrations/paperclip/plugins/elus360-v1/artifacts/*
           if-no-files-found: error
           retention-days: 7
+
+  activation-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Wandora
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24.21.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+
+      - name: Verify Stripe test-mode activation module
+        run: |
+          node --check integrations/paperclip/elus360-activation-v1/src/stripe.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/paperclip.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/handler.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/server.mjs
+          node --check integrations/paperclip/elus360-activation-v1/scripts/process-event.mjs
+          node --test integrations/paperclip/elus360-activation-v1/test/*.test.mjs

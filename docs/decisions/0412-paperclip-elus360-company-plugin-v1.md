@@ -42,7 +42,7 @@ O pagamento confirma o direito de ativação; a ativação em si usa o caminho o
 - a Connection é finalizada com leituras + escritas habilitadas e as 4 escritas em Ask first; instalação preferencialmente por agente (Ana), nunca `all_agents` por padrão;
 - `livemode=true` e `STRIPE_MODE=production` falham fechado nesta fase; não há cobrança real nem ativação de produção.
 
-A implementação de referência/teste de ativação vive fora do plugin (serviço/CLI operacional), porque o SDK de plugin não expõe criação genérica de Connections e não se deve dar credencial de Board a plugin. Ela usa a API oficial do Paperclip com identidade de serviço dedicada e escopo mínimo, nunca o token pessoal do Aranha. Em produção, o endpoint público Stripe, o segredo de assinatura e a identidade de serviço ainda são gates operacionais explícitos.
+A implementação de referência/teste de ativação vive fora do plugin, em `integrations/paperclip/elus360-activation-v1/` (servidor HTTP privado, CLI e testes com HMAC real), porque o SDK de plugin não expõe criação genérica de Connections e não se deve dar credencial de Board a plugin. Ela usa a API oficial do Paperclip com identidade de serviço dedicada e escopo mínimo, nunca o token pessoal do Aranha. Em produção, o endpoint público Stripe, o segredo de assinatura e a identidade de serviço ainda são gates operacionais explícitos.
 
 ## Não-decisões / pendências
 
