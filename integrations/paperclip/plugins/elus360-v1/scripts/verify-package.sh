@@ -96,11 +96,14 @@ FORBIDDEN_HITS="$VERIFY_DIR/forbidden-material.txt"
 grep -RInE 'dsk_[A-Za-z0-9_-]{8,}|-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----|service_role|x-wandora-paperclip-run-token|WANDORA_MODEL_API_KEY' \
   "$VERIFY_DIR/extracted/package" >"$FORBIDDEN_HITS" || true
 
-# Upstream plugin SDK bundles one literal placeholder private-key marker used
-# by its own tests/helpers; exclude only that exact known placeholder line.
+# Upstream plugin SDK bundles literal placeholder/help strings from unrelated
+# built-in connectors (a placeholder private-key marker and a Supabase help
+# sentence mentioning service_role). Exclude only those exact known SDK lines.
 awk '
   index($0, "/package/dist/worker.js:") &&
   index($0, "placeholder: \"-----BEGIN RSA PRIVATE KEY-----\",") { next }
+  index($0, "/package/dist/worker.js:") &&
+  index($0, "Use a scoped personal access token (sbp_...)") { next }
   { print }
 ' "$FORBIDDEN_HITS" >"$VERIFY_DIR/forbidden-filtered.txt"
 if [[ -s "$VERIFY_DIR/forbidden-filtered.txt" ]]; then
