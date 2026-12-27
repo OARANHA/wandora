@@ -1,0 +1,44 @@
+services:
+  elus360-activation:
+    image: ${WANDORA_ELUS360_ACTIVATION_IMAGE:-wandora/elus360-activation:local}
+    container_name: wandora-elus360-activation
+    restart: unless-stopped
+    environment:
+      PORT: "8787"
+      HOST: 0.0.0.0
+      STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret
+      PAPERCLIP_API_BASE_URL: http://wandora-paperclip:3100
+      PAPERCLIP_OPERATOR_AUTH_FILE: /run/secrets/paperclip_operator_auth.json
+      SUPABASE_AUTH_URL: https://supabase.wandora.com.br
+      SUPABASE_SECRET_KEY_FILE: /run/secrets/supabase_secret_key
+      INVITE_REDIRECT_TO: ${INVITE_REDIRECT_TO:-https://app.wandora.com.br/accept-invite}
+      ACTIVATION_STATE_FILE: /data/activation-state.json
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    volumes:
+      - ${WANDORA_ACTIVATION_DATA_HOST_DIR:?set WANDORA_ACTIVATION_DATA_HOST_DIR}:/data
+      - ${WANDORA_STRIPE_WEBHOOK_SECRET_HOST_FILE:?set WANDORA_STRIPE_WEBHOOK_SECRET_HOST_FILE}:/run/secrets/stripe_webhook_secret:ro
+      - ${WANDORA_PAPERCLIP_AUTH_HOST_FILE:?set WANDORA_PAPERCLIP_AUTH_HOST_FILE}:/run/secrets/paperclip_operator_auth.json:ro
+      - ${WANDORA_SUPABASE_SECRET_KEY_HOST_FILE:?set WANDORA_SUPABASE_SECRET_KEY_HOST_FILE}:/run/secrets/supabase_secret_key:ro
+    networks:
+      - wandora-core
+      - wandora-edge
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+networks:
+  wandora-core:
+    name: wandora-core
+    external: true
+  wandora-edge:
+    name: wandora-edge
+    external: true

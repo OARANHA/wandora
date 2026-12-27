@@ -5,12 +5,17 @@ on:
     paths:
       - 'integrations/paperclip/plugins/elus360-v1/**'
       - 'integrations/paperclip/elus360-activation-v1/**'
+      - 'infra/stacks/elus360-activation/**'
+      - 'infra/stacks/traefik/dynamic/elus360-billing.yml'
       - '.github/workflows/elus360-plugin-ci.yml'
       - 'docs/decisions/0412-paperclip-elus360-company-plugin-v1.md'
   push:
     branches: [main]
     paths:
       - 'integrations/paperclip/plugins/elus360-v1/**'
+      - 'integrations/paperclip/elus360-activation-v1/**'
+      - 'infra/stacks/elus360-activation/**'
+      - 'infra/stacks/traefik/dynamic/elus360-billing.yml'
       - '.github/workflows/elus360-plugin-ci.yml'
   workflow_dispatch:
 
@@ -87,6 +92,36 @@ jobs:
           node --check integrations/paperclip/elus360-activation-v1/src/stripe.mjs
           node --check integrations/paperclip/elus360-activation-v1/src/paperclip.mjs
           node --check integrations/paperclip/elus360-activation-v1/src/handler.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/invite.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/state.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/config.mjs
           node --check integrations/paperclip/elus360-activation-v1/src/server.mjs
           node --check integrations/paperclip/elus360-activation-v1/scripts/process-event.mjs
           node --test integrations/paperclip/elus360-activation-v1/test/*.test.mjs
+
+      - name: Validate activation stack boundaries
+        env:
+          WANDORA_ACTIVATION_DATA_HOST_DIR: /tmp/elus-activation-data
+          WANDORA_STRIPE_WEBHOOK_SECRET_HOST_FILE: /tmp/elus-stripe-webhook-secret
+          WANDORA_PAPERCLIP_AUTH_HOST_FILE: /tmp/elus-paperclip-auth.json
+          WANDORA_SUPABASE_SECRET_KEY_HOST_FILE: /tmp/elus-supabase-secret-key
+        run: |
+          mkdir -p /tmp/elus-activation-data
+          echo 'whsec_ci_placeholder' > /tmp/elus-stripe-webhook-secret
+          echo '{"credentials":{"http://wandora-paperclip:3100":{"token":"ci-placeholder"}}}' > /tmp/elus-paperclip-auth.json
+          echo 'sb_secret_ci_placeholder' > /tmp/elus-supabase-secret-key
+          rendered="$(docker compose -f infra/stacks/elus360-activation/compose.yaml config)"
+          ! grep -q '^ *ports:' <<<"$rendered"
+          grep -q 'read_only: true' <<<"$rendered"
+          grep -q 'no-new-privileges:true' <<<"$rendered"
+          grep -q 'cap_drop:' <<<"$rendered"
+          grep -q 'STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret' <<<"$rendered"
+          grep -q 'SUPABASE_SECRET_KEY_FILE: /run/secrets/supabase_secret_key' <<<"$rendered"
+          grep -q 'PAPERCLIP_OPERATOR_AUTH_FILE: /run/secrets/paperclip_operator_auth.json' <<<"$rendered"
+          grep -q 'ACTIVATION_STATE_FILE: /data/activation-state.json' <<<"$rendered"
+          grep -q 'wandora-core' <<<"$rendered"
+          grep -q 'wandora-edge' <<<"$rendered"
+          ! grep -q 'STRIPE_SECRET_KEY' <<<"$rendered"
+          ! grep -q 'sk_live_' <<<"$rendered"
+          grep -q 'Host(`billing.wandora.com.br`)' infra/stacks/traefik/dynamic/elus360-billing.yml
+          grep -q 'Path(`/internal/stripe/elus360-activation`)' infra/stacks/traefik/dynamic/elus360-billing.yml

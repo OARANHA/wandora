@@ -1,0 +1,33 @@
+http:
+  routers:
+    wandora-elus360-billing:
+      rule: "Host(`billing.wandora.com.br`) && Path(`/internal/stripe/elus360-activation`)"
+      entryPoints:
+        - websecure
+      service: wandora-elus360-activation
+      middlewares:
+        - wandora-elus360-billing-security
+        - wandora-elus360-billing-rate-limit
+      tls:
+        certResolver: letsencrypt
+
+  middlewares:
+    wandora-elus360-billing-security:
+      headers:
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: "no-referrer"
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        customResponseHeaders:
+          X-Robots-Tag: "noindex, nofollow, noarchive"
+    wandora-elus360-billing-rate-limit:
+      rateLimit:
+        average: 60
+        burst: 120
+
+  services:
+    wandora-elus360-activation:
+      loadBalancer:
+        servers:
+          - url: "http://wandora-elus360-activation:8787"

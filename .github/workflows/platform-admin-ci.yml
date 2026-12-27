@@ -63,6 +63,7 @@ jobs:
           WANDORA_OFFICE_DATA_HOST_DIR: /tmp/platform-office-data
           WANDORA_PAPERCLIP_AUTH_HOST_FILE: /tmp/platform-paperclip-auth.json
           WANDORA_STRIPE_KEY_HOST_FILE: /tmp/platform-stripe-test-key
+          WANDORA_STRIPE_ELUS360_PRICE_ID: price_ci_elus360
         run: |
           echo '{"generatedAt":"2026-12-27T00:00:00.000Z","clients":[]}' > /tmp/platform-clients-snapshot.json
           echo 'sb_publishable_ci_placeholder_key' > /tmp/platform-publishable-key
@@ -94,6 +95,9 @@ jobs:
           grep -q 'WANDORA_HOST_DATA_PATH: /data' <<<"$auth"
           grep -q 'WANDORA_OFFICE_REFRESH_MS: "60000"' <<<"$auth"
           grep -q 'WANDORA_STRIPE_TEST_SECRET_KEY_FILE: /run/secrets/stripe_test_secret_key' <<<"$auth"
+          grep -q 'WANDORA_STRIPE_ELUS360_PRICE_ID: price_ci_elus360' <<<"$auth"
+          grep -q 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL:' <<<"$auth"
+          grep -q 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL:' <<<"$auth"
           grep -q 'source: /tmp/platform-office-data' <<<"$auth"
           grep -q 'target: /data' <<<"$auth"
           grep -q 'source: /tmp/platform-paperclip-auth.json' <<<"$auth"

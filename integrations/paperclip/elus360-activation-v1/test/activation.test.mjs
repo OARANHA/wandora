@@ -60,8 +60,10 @@ function stripeEvent(overrides = {}) {
       object: {
         id: 'cs_test_1',
         mode: 'subscription',
+        payment_status: 'paid',
         client_reference_id: COMPANY,
-        metadata: { paperclip_company_id: COMPANY },
+        metadata: { paperclip_company_id: COMPANY, product: 'elus360' },
+        customer_details: { email: 'cliente.teste@example.com' },
       },
     },
     ...overrides,
@@ -309,4 +311,240 @@ test('empresa extraida de checkout, invoice e subscription', () => {
     data: { object: { parent: { subscription_details: { metadata: { paperclip_company_id: COMPANY } } } } },
   }), COMPANY);
   assert.equal(extractCompanyIdFromEvent({ data: { object: { metadata: { paperclip_company_id: 'not-a-uuid' } } } }), null);
+});
+
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createFileStateStore, createMemoryStateStore } from '../src/state.mjs';
+import { createSupabaseInviteClient, normalizeInviteEmail } from '../src/invite.mjs';
+import { createActivationHttpServer } from '../src/server.mjs';
+import { loadActivationConfig } from '../src/config.mjs';
+
+function withEmail(event, email = 'Cliente.Teste@Example.com') {
+  return { ...event, data: { ...event.data, object: { ...event.data.object, customer_details: { email } } } };
+}
+
+test('convite e enviado uma unica vez por empresa e estado duravel bloqueia reenvio', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'elus-activation-'));
+  const stateFile = join(dir, 'activation-state.json');
+  const invites = [];
+  const inviteClient = {
+    async invite({ email }) {
+      invites.push(email);
+      return { status: 'sent', httpStatus: 200, userId: 'user-1', invitedAt: '2026-12-27T10:00:00.000Z' };
+    },
+  };
+  const store = createFileStateStore(stateFile);
+  const fake = makeFakeApi();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient,
+    stateStore: store,
+    nowSeconds: () => NOW,
+  });
+  const first = await service.handleRawEvent(signed(withEmail(stripeEvent())));
+  assert.equal(first.status, 'processed');
+  assert.equal(first.invite.status, 'sent');
+  assert.equal(first.invite.emailHash.length, 16);
+  assert.equal(invites.length, 1);
+  assert.equal(invites[0], 'cliente.teste@example.com');
+
+  const replay = await service.handleRawEvent(signed(withEmail(stripeEvent())));
+  assert.equal(replay.status, 'duplicate-event');
+  assert.equal(invites.length, 1);
+
+  // New event for the same company: activation is idempotent and invite is not resent.
+  const second = await service2Replay(stateFile, inviteClient);
+  assert.equal(second.length, 1);
+
+  const raw = await readFile(stateFile, 'utf8');
+  assert.equal(raw.includes('cliente.teste@example.com'), false, 'state must not persist raw email');
+  const mode = (await stat(stateFile)).mode & 0o777;
+  assert.equal(mode, 0o600);
+});
+
+async function service2Replay(stateFile, inviteClient) {
+  const fake = makeFakeApi();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient,
+    stateStore: createFileStateStore(stateFile),
+    nowSeconds: () => NOW,
+  });
+  const event = stripeEvent({ id: 'evt_test_activation_invoice_1', type: 'invoice.paid' });
+  event.data.object = {
+    id: 'in_1',
+    customer_details: { email: 'cliente.teste@example.com' },
+    metadata: { paperclip_company_id: COMPANY, product: 'elus360' },
+    parent: { subscription_details: { metadata: { paperclip_company_id: COMPANY, product: 'elus360' } } },
+  };
+  const result = await service.handleRawEvent(signed(event));
+  assert.equal(result.status, 'processed');
+  assert.equal(result.invite.status, 'already-sent');
+  return result.invite.emailHash ? [result.invite.emailHash] : [];
+}
+
+test('falha de convite e registrada sem reenvio automatico e ambiguidade nao repete', async () => {
+  for (const [errorFactory, expected] of [
+    [() => Object.assign(new Error('exists'), { code: 'invite-user-exists', status: 409, ambiguous: false }), 'failed'],
+    [() => Object.assign(new Error('timeout'), { code: 'invite-ambiguous', ambiguous: true }), 'ambiguous'],
+  ]) {
+    let calls = 0;
+    const fake = makeFakeApi();
+    const service = createStripeActivationService({
+      api: fake.api,
+      webhookSecret: WEBHOOK_SECRET,
+      inviteClient: { async invite() { calls += 1; throw errorFactory(); } },
+      stateStore: createMemoryStateStore(),
+      nowSeconds: () => NOW,
+    });
+    const first = await service.handleRawEvent(signed(withEmail(stripeEvent({ id: `evt_${expected}` }))));
+    assert.equal(first.invite.status, expected);
+    assert.equal(calls, 1);
+    const replay = await service.handleRawEvent(signed(withEmail(stripeEvent({ id: `evt_${expected}` }))));
+    assert.equal(replay.status, 'duplicate-event');
+    const next = await service.handleRawEvent(signed(withEmail(stripeEvent({ id: `evt_${expected}_2`, type: 'invoice.paid' }))));
+    assert.equal(next.status, 'processed');
+    assert.equal(next.invite.status, expected);
+    assert.equal(calls, 1, 'must not resend after a prior invite attempt');
+  }
+});
+
+test('checkout nao pago, produto errado e email ausente falham fechado sem ativacao indevida', async () => {
+  const unpaid = stripeEvent();
+  unpaid.data.object.payment_status = 'unpaid';
+  let fake = makeFakeApi();
+  let service = createStripeActivationService({ api: fake.api, webhookSecret: WEBHOOK_SECRET, nowSeconds: () => NOW });
+  const ignored = await service.handleRawEvent(signed(unpaid));
+  assert.equal(ignored.status, 'ignored');
+  assert.equal(ignored.reason, 'checkout-not-paid');
+  assert.equal(fake.calls.length, 0);
+
+  const wrongProduct = stripeEvent();
+  wrongProduct.data.object.metadata = { paperclip_company_id: COMPANY, product: 'funcionario-digital' };
+  await assert.rejects(
+    service.handleRawEvent(signed(wrongProduct)),
+    (error) => error instanceof ActivationError && error.code === 'product-not-eligible',
+  );
+  assert.equal(fake.calls.length, 0);
+
+  fake = makeFakeApi();
+  const invites = [];
+  service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite(args) { invites.push(args); return { status: 'sent', httpStatus: 200 }; } },
+    nowSeconds: () => NOW,
+  });
+  const noEmail = stripeEvent();
+  delete noEmail.data.object.customer_details;
+  const result = await service.handleRawEvent(signed(noEmail));
+  assert.equal(result.status, 'processed');
+  assert.equal(result.invite.status, 'skipped-no-email');
+  assert.equal(invites.length, 0);
+});
+
+test('cliente Supabase de convite envia redirect_to exato e trata erros sem vazar segredo', async () => {
+  assert.equal(normalizeInviteEmail(' A@B.COM '), 'a@b.com');
+  assert.equal(normalizeInviteEmail('not-an-email'), null);
+  const calls = [];
+  const client = createSupabaseInviteClient({
+    authUrl: 'https://supabase.example.test/',
+    secretKey: 'sb_secret_test_placeholder_key',
+    redirectTo: 'https://app.example.test/accept-invite',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ id: 'u1', invited_at: '2026-12-27T10:00:00Z' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const res = await client.invite({ email: 'Pessoa@Example.com' });
+  assert.equal(res.status, 'sent');
+  assert.equal(res.userId, 'u1');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://supabase.example.test/auth/v1/invite?redirect_to=https%3A%2F%2Fapp.example.test%2Faccept-invite');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.apikey, 'sb_secret_test_placeholder_key');
+  const sentBody = JSON.parse(calls[0].init.body);
+  assert.equal(sentBody.email, 'pessoa@example.com');
+
+  const unauthorized = createSupabaseInviteClient({
+    authUrl: 'https://supabase.example.test',
+    secretKey: 'sb_secret_test_placeholder_key',
+    redirectTo: 'https://app.example.test/accept-invite',
+    fetchImpl: async () => new Response(JSON.stringify({ msg: 'bad key' }), { status: 401 }),
+  });
+  await assert.rejects(
+    unauthorized.invite({ email: 'pessoa@example.com' }),
+    (error) => error.code === 'invite-unauthorized' && error.status === 401 && !error.message.includes('placeholder'),
+  );
+});
+
+test('servidor HTTP de ativacao expoe health, valida assinatura e sanitiza secretId', async () => {
+  const fake = makeFakeApi();
+  let invited = 0;
+  const server = createActivationHttpServer({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    stateStore: createMemoryStateStore(),
+    nowSeconds: () => NOW,
+    inviteClient: { async invite() { invited += 1; return { status: 'sent', httpStatus: 200, userId: 'u1' }; } },
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(health.status, 200);
+    const healthBody = await health.json();
+    assert.equal(healthBody.mode, 'stripe-test-only');
+    assert.equal(healthBody.inviteConfigured, true);
+
+    const bad = await fetch(`http://127.0.0.1:${port}/internal/stripe/elus360-activation`, { method: 'POST', body: '{}', headers: { 'stripe-signature': 't=1,v1=0' } });
+    assert.equal(bad.status, 400);
+
+    const signedEvent = signed(withEmail(stripeEvent({ id: 'evt_http_1' })));
+    const ok = await fetch(`http://127.0.0.1:${port}/internal/stripe/elus360-activation`, {
+      method: 'POST',
+      body: signedEvent.rawBody,
+      headers: { 'stripe-signature': signedEvent.signatureHeader, 'content-type': 'application/json' },
+    });
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.equal(body.status, 'processed');
+    assert.equal(body.invite.status, 'sent');
+    assert.equal(invited, 1);
+    assert.equal(JSON.stringify(body).includes(SECRET_ID), false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('config de ativacao exige arquivos de segredo e modo teste', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'elus-config-'));
+  const webhook = join(dir, 'webhook');
+  const supabaseKey = join(dir, 'supabase');
+  await writeFile(webhook, 'whsec_test_placeholder\n', { mode: 0o600 });
+  await writeFile(supabaseKey, 'sb_secret_test_placeholder_key\n', { mode: 0o600 });
+  const config = await loadActivationConfig({
+    PORT: '8787',
+    HOST: '0.0.0.0',
+    STRIPE_WEBHOOK_SECRET_FILE: webhook,
+    PAPERCLIP_API_BASE_URL: 'http://wandora-paperclip:3100',
+    PAPERCLIP_API_TOKEN: 'operator-token-placeholder',
+    SUPABASE_SECRET_KEY_FILE: supabaseKey,
+    SUPABASE_AUTH_URL: 'https://supabase.wandora.com.br',
+    INVITE_REDIRECT_TO: 'https://app.wandora.com.br/accept-invite',
+    ACTIVATION_STATE_FILE: join(dir, 'state.json'),
+  });
+  assert.equal(config.port, 8787);
+  assert.equal(config.host, '0.0.0.0');
+  assert.equal(config.paperclip.apiBase, 'http://wandora-paperclip:3100');
+  assert.equal(config.invite.redirectTo, 'https://app.wandora.com.br/accept-invite');
+
+  await assert.rejects(
+    loadActivationConfig({ STRIPE_MODE: 'production' }),
+    /STRIPE_MODE must be test/,
+  );
 });

@@ -67,6 +67,9 @@ export async function loadConfig(env = process.env) {
   const paperclipAuthFile = optionalFile(env, 'WANDORA_PAPERCLIP_AUTH_FILE');
   const stripeKeyFile = optionalFile(env, 'WANDORA_STRIPE_TEST_SECRET_KEY_FILE');
   const stripeApiBase = optionalString(env, 'WANDORA_STRIPE_API_BASE', /^https?:\/\/\S+$/, 512);
+  const elusPriceId = optionalString(env, 'WANDORA_STRIPE_ELUS360_PRICE_ID', /^price_[A-Za-z0-9]{8,}$/, 120);
+  const checkoutSuccessUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL', /^https?:\/\/\S+$/, 1024);
+  const checkoutCancelUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL', /^https?:\/\/\S+$/, 1024);
 
   const extras = {};
   if (officeDataDir) extras.dataDir = officeDataDir;
@@ -90,6 +93,9 @@ export async function loadConfig(env = process.env) {
     extras.stripe = {
       secretKey: stripeKey,
       apiBase: stripeApiBase ? safeUrl(stripeApiBase, 'WANDORA_STRIPE_API_BASE') : 'https://api.stripe.com',
+      ...(elusPriceId ? { elus360PriceId: elusPriceId } : {}),
+      successUrl: checkoutSuccessUrl ? safeUrl(checkoutSuccessUrl, 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL') : 'https://control.wandora.com.br/escritorio/?checkout=sucesso',
+      cancelUrl: checkoutCancelUrl ? safeUrl(checkoutCancelUrl, 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL') : 'https://control.wandora.com.br/escritorio/?checkout=cancelado',
     };
   }
   if (env.WANDORA_OFFICE_REFRESH_MS?.trim()) extras.refreshMs = refreshMs(env.WANDORA_OFFICE_REFRESH_MS);

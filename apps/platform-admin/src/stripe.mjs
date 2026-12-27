@@ -73,6 +73,147 @@ const assertAllTestMode = (items, label) => {
 
 const toIso = (seconds) => (Number.isInteger(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : null);
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+function stripeRequest({ fetchImpl, base, authorization, method = 'GET', path, formBody }) {
+  return (async () => {
+    let response;
+    try {
+      response = await fetchImpl(`${base}${path}`, {
+        method,
+        headers: {
+          authorization,
+          accept: 'application/json',
+          ...(formBody !== undefined ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
+        },
+        ...(formBody !== undefined ? { body: formBody } : {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new StripeSourceError('stripe-unavailable', 'Stripe não respondeu.');
+    }
+    let payload;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (!response.ok) {
+      if (response.status === 401) throw new StripeSourceError('stripe-unauthorized', 'Chave de teste do Stripe recusada.');
+      if (response.status === 400 || response.status === 404) {
+        throw new StripeSourceError('stripe-rejected', 'Stripe recusou a operação de teste.');
+      }
+      throw new StripeSourceError('stripe-error', `Stripe retornou HTTP ${response.status}.`);
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new StripeSourceError('stripe-invalid', 'Resposta do Stripe inválida.');
+    }
+    return payload;
+  })();
+}
+
+export function subscriptionCompanyId(subscription) {
+  const candidates = [
+    subscription?.metadata?.paperclip_company_id,
+    subscription?.subscription_details?.metadata?.paperclip_company_id,
+    subscription?.items?.data?.[0]?.metadata?.paperclip_company_id,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && UUID_RE.test(candidate)) return candidate;
+  }
+  return null;
+}
+
+export async function createElus360CheckoutSession({
+  secretKey,
+  apiBase = 'https://api.stripe.com',
+  priceId,
+  companyId,
+  customerEmail = null,
+  successUrl,
+  cancelUrl,
+  fetchImpl = fetch,
+}) {
+  const key = assertStripeTestKey(secretKey);
+  if (typeof priceId !== 'string' || !/^price_[A-Za-z0-9]{8,}$/.test(priceId)) {
+    throw new StripeSourceError('stripe-price-missing', 'Preço de teste do ELUS360 não configurado.');
+  }
+  if (typeof companyId !== 'string' || !UUID_RE.test(companyId)) {
+    throw new StripeSourceError('stripe-company-invalid', 'Empresa inválida para checkout.');
+  }
+  const email = typeof customerEmail === 'string' && customerEmail.trim()
+    ? customerEmail.trim().toLowerCase()
+    : null;
+  if (email !== null && (email.length > 320 || !EMAIL_RE.test(email))) {
+    throw new StripeSourceError('stripe-email-invalid', 'E-mail de cobrança inválido.');
+  }
+  for (const [label, value] of [['successUrl', successUrl], ['cancelUrl', cancelUrl]]) {
+    let url;
+    try { url = new URL(value); } catch { throw new StripeSourceError('stripe-url-invalid', `${label} inválida.`); }
+    if (url.protocol !== 'https:') throw new StripeSourceError('stripe-url-invalid', `${label} deve usar HTTPS.`);
+  }
+  const base = String(apiBase).replace(/\/+$/, '');
+  const authorization = `Basic ${Buffer.from(`${key}:`).toString('base64')}`;
+
+  const price = await stripeRequest({
+    fetchImpl, base, authorization, path: `/v1/prices/${encodeURIComponent(priceId)}?expand[]=product`,
+  });
+  if (price.livemode !== false) throw new StripeSourceError('stripe-live-data-rejected', 'Preço fora do modo teste.');
+  if (price.active !== true) throw new StripeSourceError('stripe-price-inactive', 'Preço de teste inativo.');
+  if (!price.recurring || typeof price.recurring !== 'object') {
+    throw new StripeSourceError('stripe-price-not-recurring', 'Preço do ELUS360 precisa ser recorrente.');
+  }
+  if (!Number.isInteger(price.unit_amount) || price.unit_amount <= 0) {
+    throw new StripeSourceError('stripe-price-invalid', 'Valor do preço de teste inválido.');
+  }
+  let product = price.product;
+  if (typeof product === 'string') {
+    product = await stripeRequest({ fetchImpl, base, authorization, path: `/v1/products/${encodeURIComponent(product)}` });
+  }
+  if (!product || typeof product !== 'object' || product.livemode !== false) {
+    throw new StripeSourceError('stripe-live-data-rejected', 'Produto fora do modo teste.');
+  }
+  if (typeof product.name !== 'string' || !/elus\s*360|elus360/i.test(product.name)) {
+    throw new StripeSourceError('stripe-product-mismatch', 'O preço configurado não pertence ao produto ELUS360.');
+  }
+
+  const params = new URLSearchParams();
+  params.set('mode', 'subscription');
+  params.set('line_items[0][price]', priceId);
+  params.set('line_items[0][quantity]', '1');
+  params.set('client_reference_id', companyId);
+  params.set('metadata[paperclip_company_id]', companyId);
+  params.set('metadata[product]', 'elus360');
+  params.set('subscription_data[metadata][paperclip_company_id]', companyId);
+  params.set('subscription_data[metadata][product]', 'elus360');
+  params.set('success_url', successUrl);
+  params.set('cancel_url', cancelUrl);
+  params.set('locale', 'pt-BR');
+  params.set('allow_promotion_codes', 'false');
+  if (email) params.set('customer_email', email);
+
+  const session = await stripeRequest({
+    fetchImpl, base, authorization, method: 'POST', path: '/v1/checkout/sessions', formBody: params.toString(),
+  });
+  if (session.livemode !== false || typeof session.id !== 'string' || !session.id.startsWith('cs_test_')) {
+    throw new StripeSourceError('stripe-live-data-rejected', 'Sessão de checkout fora do modo teste.');
+  }
+  if (typeof session.url !== 'string' || !/^https:\/\/checkout\.stripe\.com\//.test(session.url)) {
+    throw new StripeSourceError('stripe-checkout-url-invalid', 'Stripe não retornou URL de checkout válida.');
+  }
+  return {
+    sessionId: session.id,
+    url: session.url,
+    expiresAt: toIso(session.expires_at),
+    priceId,
+    productId: typeof product.id === 'string' ? product.id : null,
+    productName: product.name.trim(),
+    currency: typeof price.currency === 'string' ? price.currency.toLowerCase() : 'brl',
+    amountCents: price.unit_amount,
+    billingCycle: price.recurring.interval === 'year' ? 'annual' : 'monthly',
+    testMode: true,
+    companyId,
+  };
+}
+
 export async function fetchStripeBilling({ secretKey, apiBase = 'https://api.stripe.com', fetchImpl = fetch, now = () => new Date() }) {
   const key = assertStripeTestKey(secretKey);
   const base = String(apiBase).replace(/\/+$/, '');
@@ -221,6 +362,7 @@ export async function fetchStripeBilling({ secretKey, apiBase = 'https://api.str
       amountCents: Number.isInteger(price.unit_amount) ? price.unit_amount : null,
       currentPeriodEnd: toIso(periodEndOf(subscription)),
       externalRef: subscription.id ?? null,
+      companyId: subscriptionCompanyId(subscription),
     };
     if (!clientsByCustomer.has(customer.id)) {
       clientsByCustomer.set(customer.id, { id: customer.id, name: customer.name, subscriptions: [] });

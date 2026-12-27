@@ -15,6 +15,7 @@ const HEALTH_LABELS = { green: 'Saudável', yellow: 'Atenção', red: 'Crítico'
 const HEALTH_VALUES = new Set(Object.keys(HEALTH_LABELS));
 const IDENTITY = /^[A-Za-z0-9._-]{1,80}$/;
 const EXTERNAL_REF = /^[A-Za-z0-9._:-]{1,128}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class ClientsSourceError extends Error {
   constructor(code, message) {
@@ -80,6 +81,10 @@ function normalizeClient(value) {
       && !EXTERNAL_REF.test(subscription.externalRef)) {
       throw new ClientsSourceError('clients-source-invalid', 'Subscription external reference is invalid.');
     }
+    if (subscription.companyId !== undefined && subscription.companyId !== null
+      && !UUID_RE.test(subscription.companyId)) {
+      throw new ClientsSourceError('clients-source-invalid', 'Subscription company reference is invalid.');
+    }
     return {
       product: subscription.product,
       productLabel: PRODUCT_LABELS.get(subscription.product),
@@ -89,6 +94,7 @@ function normalizeClient(value) {
       amountCents: subscription.amountCents ?? null,
       currentPeriodEnd: subscription.currentPeriodEnd ?? null,
       externalRef: subscription.externalRef ?? null,
+      companyId: subscription.companyId ?? null,
     };
   });
   const health = deriveHealth(subscriptions, value.health);

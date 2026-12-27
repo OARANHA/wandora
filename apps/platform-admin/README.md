@@ -10,6 +10,8 @@ Runtime privado Node.js 22 sem dependências externas.
 - **Financeiro (Stripe modo teste)**: quem pagou, quem atrasou, próxima cobrança, receita do mês e clientes/assinaturas. A chave precisa ser `sk_test_` ou `rk_test_` lida de arquivo; qualquer objeto `livemode != false` é rejeitado. Sem chave, a tela fica em estado pendente e nenhum Stripe é chamado.
 - **Saúde ao vivo**: coletor automático periódico (padrão 60s) do Paperclip + disco do host, com alertas de empresa crítica, agente parado, conector quebrado, disco da VPS e cobrança atrasada.
 - **Ações de controle com auditoria append-only** (`audit.jsonl`): liberar/pausar empresa, trocar modelo do agente (allow-list do Core), ligar/desligar conector e aprovar escrita pendente. Escrita financeira exige confirmação explícita do Aranha (`aranhaConfirmed: true`) e é registrada como `approval.approve.financial`.
+- **Plugins & pacotes**: relação curada do catálogo Paperclip em 3 pacotes por segmento (elétrica/serviços, loja/comércio, clínica), com leitura, escrita opcional em Ask first, justificativa de cada Google/conector e exclusões por risco (financeiro, infraestrutura, agregadores amplos, dados clínicos). Na ficha da empresa: aplicar pacote (teste, auditado), ligar/desligar conectores existentes (auditado) e gerar checkout ELUS360 de teste por empresa.
+- **Checkout ELUS360 (Stripe teste)**: `POST /internal/v1/platform/actions/elus360-checkout` cria sessão `mode=subscription` com `client_reference_id=<companyId>` e metadados `product=elus360`; o preço configurado é validado contra o produto ELUS360 em `livemode=false`. A sessão é auditada; o pagamento de teste dispara o webhook real em `billing.wandora.com.br` que ativa o plugin e envia o convite de acesso.
 
 ## Rotas
 
@@ -25,6 +27,8 @@ Runtime privado Node.js 22 sem dependências externas.
 - `POST /internal/v1/platform/actions/agent-model`
 - `POST /internal/v1/platform/actions/connector-enabled`
 - `POST /internal/v1/platform/actions/approval-approve`
+- `POST /internal/v1/platform/actions/company-package`
+- `POST /internal/v1/platform/actions/elus360-checkout`
 
 Rotas de operador exigem JWT ES256 de subject na allow-list. Em standby (`WANDORA_PLATFORM_ADMIN_AUTH_ENABLED=false`) retornam 404.
 
@@ -42,6 +46,8 @@ Coletor/ações/estado:
 - `WANDORA_HOST_DATA_PATH`: caminho montado read-only no mesmo sistema de arquivos da VPS para leitura de disco (ex. `/host-data`).
 - `WANDORA_STRIPE_TEST_SECRET_KEY_FILE`: arquivo com chave secreta de teste do Stripe (opcional; sem ele o financeiro fica pendente).
 - `WANDORA_STRIPE_API_BASE`: padrão `https://api.stripe.com` (testes usam mock).
+- `WANDORA_STRIPE_ELUS360_PRICE_ID`: preço recorrente de teste do produto ELUS360; sem ele o botão de checkout fica indisponível.
+- `WANDORA_ELUS360_CHECKOUT_SUCCESS_URL` / `WANDORA_ELUS360_CHECKOUT_CANCEL_URL`: URLs HTTPS de retorno do Checkout (padrão no Escritório).
 
 ## Snapshot e custódia
 
