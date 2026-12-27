@@ -2,14 +2,18 @@ import type { ConnectorToolRunContext, PluginContext } from '@paperclipai/plugin
 import { definePlugin, runWorker } from '@paperclipai/plugin-sdk';
 import { Elus360AdapterError, TOOL_DEFINITIONS, executeElus360Tool } from './elus360.js';
 
-type SecretRef = { type: 'secret_ref'; secretId: string; version?: string | number };
+type SecretRef = { type: 'secret_ref'; secretId: string; version?: number | 'latest' };
 
 function isSecretRef(value: unknown): value is SecretRef {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
+  const versionValid = record.version === undefined
+    || record.version === 'latest'
+    || (typeof record.version === 'number' && Number.isInteger(record.version) && record.version > 0);
   return record.type === 'secret_ref'
     && typeof record.secretId === 'string'
-    && record.secretId.trim().length > 0;
+    && record.secretId.trim().length > 0
+    && versionValid;
 }
 
 async function resolveBridgeToken(ctx: PluginContext, runCtx: ConnectorToolRunContext): Promise<string> {
