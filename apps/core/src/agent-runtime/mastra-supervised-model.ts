@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Agent } from '@mastra/core/agent';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
@@ -24,6 +25,31 @@ const taskOutputSchema = z.object({
 });
 
 const MODEL_API_KEY_RE = /^[^\s]{20,4096}$/;
+const RUNTIME_TOOL_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+function runtimeToolName(rawName: string, used: Set<string>): string {
+  const unprefixed = rawName.includes(':') ? rawName.slice(rawName.lastIndexOf(':') + 1) : rawName;
+  const candidateSource = RUNTIME_TOOL_NAME_RE.test(unprefixed) && unprefixed.length <= 64
+    ? unprefixed
+    : rawName.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'tool';
+  let candidate = candidateSource;
+  if (candidate.length > 64) {
+    const digest = createHash('sha256').update(rawName).digest('hex').slice(0, 12);
+    candidate = `${candidateSource.slice(0, 51)}_${digest}`.slice(0, 64);
+  }
+  if (used.has(candidate)) {
+    const digest = createHash('sha256').update(rawName).digest('hex').slice(0, 12);
+    candidate = `${candidateSource.slice(0, 51)}_${digest}`.slice(0, 64);
+  }
+  let suffix = 0;
+  while (used.has(candidate)) {
+    suffix += 1;
+    const suffixText = `_${suffix}`;
+    candidate = `${candidate.slice(0, 64 - suffixText.length)}${suffixText}`;
+  }
+  used.add(candidate);
+  return candidate;
+}
 
 export type ApprovedModelRuntimeConfig = {
   providerId: string;
@@ -125,27 +151,31 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
     let readToolFailed = false;
     let firstReadToolError: unknown;
     let readToolCallCount = 0;
-    const runtimeTools = Object.fromEntries((input.readTools ?? []).map((tool) => [
-      tool.name,
-      createTool({
-        id: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema as any,
-        execute: async (parameters: unknown) => {
-          if (readToolFailed) throw firstReadToolError;
-          readToolCallCount += 1;
-          try {
-            return await tool.execute(parameters);
-          } catch (error) {
-            if (!readToolFailed) {
-              readToolFailed = true;
-              firstReadToolError = error;
+    const usedToolNames = new Set<string>();
+    const runtimeTools = Object.fromEntries((input.readTools ?? []).map((tool) => {
+      const exposedName = runtimeToolName(tool.name, usedToolNames);
+      return [
+        exposedName,
+        createTool({
+          id: exposedName,
+          description: tool.description,
+          inputSchema: tool.inputSchema as any,
+          execute: async (parameters: unknown) => {
+            if (readToolFailed) throw firstReadToolError;
+            readToolCallCount += 1;
+            try {
+              return await tool.execute(parameters);
+            } catch (error) {
+              if (!readToolFailed) {
+                readToolFailed = true;
+                firstReadToolError = error;
+              }
+              throw error;
             }
-            throw error;
-          }
-        },
-      }),
-    ]));
+          },
+        }),
+      ];
+    }));
 
     const executionAgent = this.createAgent(apiKey, runtimeTools);
 

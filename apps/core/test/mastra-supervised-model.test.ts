@@ -623,3 +623,107 @@ test('deepinfra supervised runtime uses per-execution key and disables DeepSeek 
     server.close();
   }
 });
+
+test('mastra supervised runtime aliases long namespaced read tools without collisions', async () => {
+  const requests: Array<Record<string, unknown>> = [];
+  let requestsCount = 0;
+  const { server, baseUrl } = await listen(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    requests.push(parsed);
+    requestsCount += 1;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (requestsCount === 1) {
+      const tools = parsed.tools as Array<{ function: { name: string } }>;
+      const names = tools.map((tool) => tool.function.name);
+      assert.deepEqual(names, ['stripe_api_details', 'stripe_api_read']);
+      assert.equal(names.every((name) => /^[A-Za-z0-9_-]{1,64}$/.test(name)), true);
+      res.end(JSON.stringify({
+        id: 'chatcmpl-tool-alias',
+        object: 'chat.completion',
+        created: 1,
+        model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        choices: [{
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: 'call-alias',
+              type: 'function',
+              function: { name: 'stripe_api_read', arguments: '{}' },
+            }],
+          },
+          finish_reason: 'tool_calls',
+        }],
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      }));
+      return;
+    }
+    res.end(JSON.stringify({
+      id: 'chatcmpl-tool-alias-final',
+      object: 'chat.completion',
+      created: 2,
+      model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: '{"summary":"Leitura concluída pelo alias."}' },
+        finish_reason: 'stop',
+      }],
+      usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+    }));
+  });
+
+  try {
+    const called: string[] = [];
+    const runtime = new MastraSupervisedModelAgentRuntime({
+      providerId: 'deepinfra',
+      modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      baseUrl,
+      maxOutputTokens: 256,
+      requestTimeoutMs: 2_000,
+      logicalModel: 'wandora-supervised-v1',
+    });
+    const prefix = 'mcp.app-gallery-stripe-919e758c-305d-4a7c-af02-2cea2577aeb4-c86944f4';
+    const result = await runtime.executeAssignedTask({
+      organizationId: ORG,
+      employee: plannerInput().employee,
+      task: { title: 'Consultar', description: 'Leia os dados.' },
+      grounding: {
+        officialFacts: [],
+        houseRules: [],
+        employeeGuidance: [],
+        workContext: { title: 'Consultar', description: 'Leia os dados.' },
+      },
+      modelApiKey: 'synthetic-deepinfra-execution-key-0123456789',
+      readTools: [
+        {
+          name: `${prefix}:stripe_api_details`,
+          title: 'Stripe API Details',
+          description: 'Detalhes read-only.',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          execute: async () => {
+            called.push('details');
+            return { details: true };
+          },
+        },
+        {
+          name: `${prefix}:stripe_api_read`,
+          title: 'Stripe API Read',
+          description: 'Leitura read-only.',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          execute: async () => {
+            called.push('read');
+            return { ok: true };
+          },
+        },
+      ],
+    });
+    assert.equal(result.summary, 'Leitura concluída pelo alias.');
+    assert.deepEqual(called, ['read']);
+    assert.equal(requestsCount, 2);
+  } finally {
+    server.close();
+  }
+});
