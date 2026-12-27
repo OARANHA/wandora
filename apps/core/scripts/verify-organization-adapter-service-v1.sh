@@ -124,6 +124,7 @@ docker exec "$DB" psql -v ON_ERROR_STOP=1 -U supabase_admin -d "$DB_NAME" -f "/t
 docker exec "$DB" psql -v ON_ERROR_STOP=1 -U supabase_admin -d "$DB_NAME" -c \
   "ALTER ROLE wandora_core_runtime CONNECTION LIMIT 4 PASSWORD '${CORE_PASSWORD}';
    CREATE ROLE wandora_fixture_admin_test LOGIN BYPASSRLS PASSWORD '${FIXTURE_PASSWORD}';
+   CREATE ROLE wandora_readiness_admin_test LOGIN SUPERUSER PASSWORD '${FIXTURE_PASSWORD}';
    GRANT USAGE ON SCHEMA wandora, wandora_private TO wandora_fixture_admin_test;
    GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA wandora, wandora_private TO wandora_fixture_admin_test;
    GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA wandora TO wandora_fixture_admin_test;" >/dev/null
@@ -131,6 +132,7 @@ docker exec "$DB" psql -v ON_ERROR_STOP=1 -U supabase_admin -d "$DB_NAME" -c \
 docker run --rm --network "$NET" -v "$CORE:/app" -w /app \
   -e DATABASE_URL="postgresql://wandora_core_runtime:${CORE_PASSWORD}@${DB}:5432/${DB_NAME}" \
   -e FIXTURE_DATABASE_URL="postgresql://wandora_fixture_admin_test:${FIXTURE_PASSWORD}@${DB}:5432/${DB_NAME}" \
+  -e READINESS_ADMIN_DATABASE_URL="postgresql://wandora_readiness_admin_test:${FIXTURE_PASSWORD}@${DB}:5432/${DB_NAME}" \
   "$NODE_IMAGE" sh -lc \
   'npm ci --ignore-scripts >/dev/null && npm run typecheck && node --import tsx --test --test-concurrency=1 test/organization-adapter-service.integration.test.ts test/organization-adapter-runtime-e2e.integration.test.ts test/organization-adapter-activation.integration.test.ts test/organization-adapter-work.integration.test.ts test/human-digital-employee-activation-read.integration.test.ts test/paperclip-execution-service.integration.test.ts test/elus360-provisioning.integration.test.ts'
 

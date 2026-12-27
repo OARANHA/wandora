@@ -146,3 +146,66 @@ test('Customer work readiness becomes green when migration 016 boundary is acces
   assert.deepEqual(ready, { ready: true });
   assert.equal(call, 2);
 });
+
+test('ELUS360 provisioning readiness checks contracts and execute grants without selecting the revoked journal table', async () => {
+  const calls: string[] = [];
+  const pool = {
+    query: async (sql: string) => {
+      calls.push(sql);
+      if (calls.length === 1) {
+        return { rows: [{ current_user: 'wandora_core_runtime', organization_scope: null }] };
+      }
+      assert.match(sql, /to_regclass\('wandora_private\.elus360_provisioning_requests'\)/);
+      assert.match(sql, /to_regprocedure\(\s*'wandora_private\.prepare_elus360_provisioning_v1\(text,text,uuid,uuid,text\)'\s*\)/);
+      assert.match(sql, /to_regprocedure\(\s*'wandora_private\.finalize_elus360_provisioning_v1\(text,uuid\)'\s*\)/);
+      assert.match(sql, /has_function_privilege\(\s*current_user,\s*to_regprocedure/);
+      assert.doesNotMatch(sql, /SELECT 1\s+FROM\s+wandora_private\.elus360_provisioning_requests/i);
+      return {
+        rows: [{
+          journal_present: true,
+          prepare_contract: true,
+          finalize_contract: true,
+          prepare_execute: true,
+          finalize_execute: true,
+        }],
+      };
+    },
+  } as unknown as Pool;
+
+  const ready = await createRuntimeReadinessChecker(pool, { elus360ProvisioningEnabled: true })();
+  assert.deepEqual(ready, { ready: true });
+  assert.equal(calls.length, 2);
+});
+
+test('ELUS360 provisioning readiness fails closed when a contract or execute grant is missing', async () => {
+  const base = {
+    journal_present: true,
+    prepare_contract: true,
+    finalize_contract: true,
+    prepare_execute: true,
+    finalize_execute: true,
+  };
+  for (const [label, patch] of [
+    ['missing journal', { journal_present: false }],
+    ['missing prepare function', { prepare_contract: false, prepare_execute: false }],
+    ['missing finalize function', { finalize_contract: false, finalize_execute: false }],
+    ['denied prepare execute', { prepare_execute: false }],
+    ['denied finalize execute', { finalize_execute: false }],
+  ] as const) {
+    let calls = 0;
+    const pool = {
+      query: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { rows: [{ current_user: 'wandora_core_runtime', organization_scope: null }] };
+        }
+        return { rows: [{ ...base, ...patch }] };
+      },
+    } as unknown as Pool;
+    const ready = await createRuntimeReadinessChecker(pool, { elus360ProvisioningEnabled: true })();
+    assert.deepEqual(ready, {
+      ready: false,
+      reason: 'elus360-provisioning-database-boundary-unavailable',
+    }, label);
+  }
+});
