@@ -299,5 +299,14 @@ export async function loadOfficeSnapshot(filePath) {
     summary.health[company.health.status] += 1;
     for (const pkg of company.packages) summary.packages[pkg.key] += 1;
   }
-  return { generatedAt: parsed.generatedAt, companies, summary };
+  const plugins = Array.isArray(parsed.plugins)
+    ? parsed.plugins
+      .filter((plugin) => typeof plugin?.pluginKey === 'string' && /^[A-Za-z0-9._:-]{1,120}$/.test(plugin.pluginKey))
+      .map((plugin) => ({
+        pluginKey: plugin.pluginKey,
+        status: typeof plugin.status === 'string' ? plugin.status.trim().slice(0, 40) : null,
+        version: typeof plugin.version === 'string' ? plugin.version.trim().slice(0, 40) : null,
+      }))
+    : [];
+  return { generatedAt: parsed.generatedAt, plugins, companies, summary };
 }

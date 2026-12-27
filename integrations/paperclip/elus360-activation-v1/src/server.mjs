@@ -1,7 +1,10 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createStripeActivationService } from './handler.mjs';
+import { createSupabaseInviteClient } from './invite.mjs';
 import { ActivationError, PaperclipApi, PaperclipApiError } from './paperclip.mjs';
+import { createFileStateStore, createMemoryStateStore } from './state.mjs';
+import { loadActivationConfig } from './config.mjs';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -23,17 +26,36 @@ function readBody(request) {
   });
 }
 
+function sanitizeResponse(value) {
+  if (Array.isArray(value)) return value.map(sanitizeResponse);
+  if (!value || typeof value !== 'object') return value;
+  const clean = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'secretId') continue;
+    clean[key] = sanitizeResponse(child);
+  }
+  return clean;
+}
+
 export function createActivationHttpServer(options) {
   const service = createStripeActivationService(options);
 
   return createServer(async (request, response) => {
     const write = (status, payload) => {
-      response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      response.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
       response.end(JSON.stringify(payload));
     };
 
     if (request.method === 'GET' && request.url === '/health') {
-      write(200, { status: 'ok', mode: 'stripe-test-only' });
+      write(200, {
+        status: 'ok',
+        mode: 'stripe-test-only',
+        inviteConfigured: Boolean(options.inviteClient),
+        durableState: Boolean(options.stateStore?.durable),
+      });
       return;
     }
     if (request.method !== 'POST' || request.url !== '/internal/stripe/elus360-activation') {
@@ -46,7 +68,7 @@ export function createActivationHttpServer(options) {
         rawBody,
         signatureHeader: request.headers['stripe-signature'],
       });
-      write(200, result);
+      write(200, sanitizeResponse(result));
     } catch (error) {
       if (error instanceof ActivationError) {
         write(error.status, { error: error.code, message: error.message });
@@ -62,17 +84,26 @@ export function createActivationHttpServer(options) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const port = Number(process.env.PORT ?? '8787');
-  const host = process.env.HOST ?? '127.0.0.1';
+  const config = await loadActivationConfig(process.env);
   const api = new PaperclipApi({
-    baseUrl: process.env.PAPERCLIP_API_BASE_URL,
-    token: process.env.PAPERCLIP_API_TOKEN,
+    baseUrl: config.paperclip.apiBase,
+    token: config.paperclip.token,
   });
+  const inviteClient = createSupabaseInviteClient({
+    authUrl: config.invite.authUrl,
+    secretKey: config.invite.secretKey,
+    redirectTo: config.invite.redirectTo,
+  });
+  const stateStore = createFileStateStore(config.stateFile);
   const server = createActivationHttpServer({
     api,
-    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+    webhookSecret: config.webhookSecret,
+    inviteClient,
+    stateStore,
   });
-  server.listen(port, host, () => {
-    process.stdout.write(`elus360-activation listening on http://${host}:${port}\n`);
+  server.listen(config.port, config.host, () => {
+    process.stdout.write(`elus360-activation listening on http://${config.host}:${config.port}\n`);
   });
 }
+
+export { createMemoryStateStore };

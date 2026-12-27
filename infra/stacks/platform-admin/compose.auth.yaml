@@ -14,6 +14,9 @@ services:
       WANDORA_HOST_DATA_PATH: /data
       WANDORA_OFFICE_REFRESH_MS: "60000"
       WANDORA_STRIPE_TEST_SECRET_KEY_FILE: /run/secrets/stripe_test_secret_key
+      WANDORA_STRIPE_ELUS360_PRICE_ID: ${WANDORA_STRIPE_ELUS360_PRICE_ID:-}
+      WANDORA_ELUS360_CHECKOUT_SUCCESS_URL: "${WANDORA_ELUS360_CHECKOUT_SUCCESS_URL:-https://control.wandora.com.br/escritorio/?checkout=sucesso}"
+      WANDORA_ELUS360_CHECKOUT_CANCEL_URL: "${WANDORA_ELUS360_CHECKOUT_CANCEL_URL:-https://control.wandora.com.br/escritorio/?checkout=cancelado}"
     volumes:
       - ${WANDORA_AUTH_PUBLISHABLE_KEY_FILE:?set WANDORA_AUTH_PUBLISHABLE_KEY_FILE}:/run/secrets/supabase_publishable_key:ro
       - ${WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE:?set WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE}:/run/secrets/platform_operator_subjects:ro

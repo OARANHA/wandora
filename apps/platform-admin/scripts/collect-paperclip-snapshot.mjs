@@ -188,7 +188,19 @@ export async function collectPaperclipSnapshot({
     return response.json();
   };
 
-  const companiesPayload = await get('/api/companies');
+  const [companiesPayload, pluginsPayload] = await Promise.all([
+    get('/api/companies'),
+    get('/api/plugins', { optional: true }),
+  ]);
+  const pluginList = Array.isArray(pluginsPayload) ? pluginsPayload : Array.isArray(pluginsPayload?.plugins) ? pluginsPayload.plugins : [];
+  const plugins = pluginList
+    .filter((plugin) => typeof plugin?.pluginKey === 'string' && /^[A-Za-z0-9._:-]{1,120}$/.test(plugin.pluginKey))
+    .slice(0, 100)
+    .map((plugin) => ({
+      pluginKey: plugin.pluginKey,
+      status: typeof plugin.status === 'string' ? plugin.status.slice(0, 40) : null,
+      version: typeof plugin.version === 'string' ? plugin.version.slice(0, 40) : null,
+    }));
   const companiesList = Array.isArray(companiesPayload)
     ? companiesPayload
     : Array.isArray(companiesPayload?.companies) ? companiesPayload.companies : [];
@@ -238,6 +250,7 @@ export async function collectPaperclipSnapshot({
   return {
     generatedAt: now().toISOString(),
     clients,
+    plugins,
     companies,
   };
 }

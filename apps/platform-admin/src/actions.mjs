@@ -1,4 +1,7 @@
 import { appendAudit, buildAuditEntry } from './audit.mjs';
+import { findPackage, PACKAGE_IDS } from './packages.mjs';
+import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
+import { createElus360CheckoutSession, StripeSourceError } from './stripe.mjs';
 
 export const ALLOWED_MODELS = [
   { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' },
@@ -31,7 +34,7 @@ export function isFinancialApproval(approval) {
   return approval?.financial === true || FINANCIAL_PATTERN.test(text);
 }
 
-export function createActionService({ apiBase, getToken, auditFile, fetchImpl = fetch, now = () => new Date() }) {
+export function createActionService({ apiBase, getToken, auditFile, stripe = null, dataDir = null, fetchImpl = fetch, now = () => new Date() }) {
   const base = String(apiBase).replace(/\/+$/, '');
 
   const request = async (method, path, body, { allowNotFound = false } = {}) => {
@@ -192,6 +195,116 @@ export function createActionService({ apiBase, getToken, auditFile, fetchImpl = 
           after: { status: updated?.status ?? 'approved', financial },
         });
         return { result: { approvalId, status: updated?.status ?? 'approved', financial }, audit: record };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async createElus360Checkout({ actor, companyId, customerEmail = null }) {
+      if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
+      if (!stripe?.secretKey || !stripe?.elus360PriceId) {
+        throw new ActionError('stripe-checkout-unavailable', 503, 'Checkout de teste do ELUS360 não configurado.');
+      }
+      const auditBase = {
+        actor, action: 'company.checkout.elus360', target: { type: 'company', id: companyId },
+        summary: 'Gerar checkout ELUS360 (Stripe modo teste)',
+      };
+      try {
+        const current = await request('GET', `/api/companies/${companyId}`);
+        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Empresa não encontrada.');
+        if (current.status === 'archived') {
+          throw new ActionError('company-archived', 409, 'Empresa arquivada não pode receber checkout.');
+        }
+        let checkout;
+        try {
+          checkout = await createElus360CheckoutSession({
+            secretKey: stripe.secretKey,
+            apiBase: stripe.apiBase,
+            priceId: stripe.elus360PriceId,
+            companyId,
+            customerEmail,
+            successUrl: stripe.successUrl,
+            cancelUrl: stripe.cancelUrl,
+            fetchImpl,
+          });
+        } catch (error) {
+          if (error instanceof StripeSourceError) {
+            const status = error.code === 'stripe-email-invalid' || error.code === 'stripe-company-invalid' || error.code === 'stripe-url-invalid'
+              ? 400
+              : error.code === 'stripe-price-missing' || error.code === 'stripe-unavailable'
+                ? 503
+                : error.code === 'stripe-live-data-rejected' || error.code === 'stripe-product-mismatch' || error.code === 'stripe-price-inactive' || error.code === 'stripe-price-not-recurring'
+                  ? 409
+                  : 502;
+            throw new ActionError(error.code, status, 'Checkout ELUS360 recusado pela salvaguarda de teste.');
+          }
+          throw error;
+        }
+        const record = await writeAudit({
+          ...auditBase,
+          before: { status: current.status ?? null },
+          after: {
+            sessionId: checkout.sessionId,
+            priceId: checkout.priceId,
+            productName: checkout.productName,
+            amountCents: checkout.amountCents,
+            currency: checkout.currency,
+            billingCycle: checkout.billingCycle,
+            livemode: false,
+            expiresAt: checkout.expiresAt,
+          },
+        });
+        return {
+          result: {
+            companyId,
+            checkout: {
+              sessionId: checkout.sessionId,
+              url: checkout.url,
+              expiresAt: checkout.expiresAt,
+              priceId: checkout.priceId,
+              productName: checkout.productName,
+              amountCents: checkout.amountCents,
+              currency: checkout.currency,
+              billingCycle: checkout.billingCycle,
+              testMode: true,
+            },
+          },
+          audit: record,
+        };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async setCompanyPackage({ actor, companyId, segment }) {
+      if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
+      if (!PACKAGE_IDS.includes(segment)) throw new ActionError('invalid-package', 400, 'Pacote de plugins inválido.');
+      if (!dataDir) throw new ActionError('package-store-unavailable', 503, 'Armazenamento de pacotes indisponível.');
+      const pkg = findPackage(segment);
+      const auditBase = {
+        actor, action: 'company.package', target: { type: 'company', id: companyId },
+        summary: `Aplicar pacote ${pkg.label} (teste)`,
+      };
+      try {
+        const current = await request('GET', `/api/companies/${companyId}`);
+        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Empresa não encontrada.');
+        if (current.status === 'archived') throw new ActionError('company-archived', 409, 'Empresa arquivada.');
+        const before = await readPackageAssignments(dataDir);
+        const previous = before[companyId]?.segment ?? null;
+        const updatedAt = now().toISOString();
+        const updatedBy = {
+          subject: actor?.subject ?? null,
+          ...(actor?.email ? { email: actor.email } : {}),
+        };
+        await writePackageAssignment(dataDir, companyId, { segment, updatedAt, updatedBy });
+        const record = await writeAudit({
+          ...auditBase,
+          before: { segment: previous },
+          after: { segment, label: pkg.label, testMode: true },
+        });
+        return { result: { companyId, segment, label: pkg.label, updatedAt }, audit: record };
       } catch (error) {
         await failAudit(auditBase, error);
         throw error;

@@ -7,6 +7,8 @@ import { computeAlerts } from './health.mjs';
 import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
 import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
 import { readAudit } from './audit.mjs';
+import { PACKAGES } from './packages.mjs';
+import { readPackageAssignments } from './package-store.mjs';
 
 const json = (response, status, body) => {
   const payload = JSON.stringify(body);
@@ -314,6 +316,7 @@ const ADMIN_PAGE = `<!doctype html>
     <nav class="nav" id="nav" aria-label="Navegação principal">
       <button class="nav-item active" data-page="overview" type="button">Visão geral</button>
       <button class="nav-item" data-page="companies" type="button">Empresas <span class="nav-badge" id="nav-companies">0</span></button>
+      <button class="nav-item" data-page="plugins" type="button">Plugins &amp; pacotes</button>
       <button class="nav-item" data-page="finance" type="button">Financeiro</button>
       <button class="nav-item" data-page="health" type="button">Saúde &amp; alertas <span class="nav-badge" id="nav-alerts">0</span></button>
       <button class="nav-item" data-page="audit" type="button">Auditoria</button>
@@ -342,6 +345,7 @@ const ADMIN_PAGE = `<!doctype html>
       <section id="page-overview" class="page"></section>
       <section id="page-companies" class="page" hidden></section>
       <section id="page-company" class="page" hidden></section>
+      <section id="page-plugins" class="page" hidden></section>
       <section id="page-finance" class="page" hidden></section>
       <section id="page-health" class="page" hidden></section>
       <section id="page-audit" class="page" hidden></section>
@@ -375,6 +379,7 @@ const ADMIN_PAGE = `<!doctype html>
   };
   var state = {
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
+    plugins: [], packages: [], packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
     allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null,
     query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
     busy: false, accessToken: null, operatorEmail: null, pollTimer: null
@@ -383,6 +388,7 @@ const ADMIN_PAGE = `<!doctype html>
     overview: ['Visão geral', 'Saúde do escritório, empresas e alertas em tempo quase real.'],
     companies: ['Empresas', 'Busque, filtre e ordene as empresas do escritório.'],
     company: ['Ficha da empresa', 'Organograma, funcionários, conectores, histórico e custos.'],
+    plugins: ['Plugins & pacotes', 'Relação curada do catálogo Paperclip por segmento: leitura, escrita em aprovação e exclusões por risco.'],
     finance: ['Financeiro', 'Stripe em modo teste: pagamentos, atrasos, próxima cobrança e receita do mês.'],
     health: ['Saúde & alertas', 'Empresas críticas, agentes parados, conectores quebrados e disco da VPS.'],
     audit: ['Auditoria', 'Quem fez, o quê, quando e em qual recurso.']
@@ -464,7 +470,7 @@ const ADMIN_PAGE = `<!doctype html>
 
   function showPage(page) {
     state.page = page;
-    var pages = ['overview', 'companies', 'company', 'finance', 'health', 'audit'];
+    var pages = ['overview', 'companies', 'company', 'plugins', 'finance', 'health', 'audit'];
     for (var i = 0; i < pages.length; i++) {
       var section = $('page-' + pages[i]);
       if (section) section.hidden = pages[i] !== page;
@@ -484,6 +490,7 @@ const ADMIN_PAGE = `<!doctype html>
     if (state.page === 'overview') renderOverview();
     else if (state.page === 'companies') renderCompanies();
     else if (state.page === 'company') renderCompanyDetail();
+    else if (state.page === 'plugins') renderPlugins();
     else if (state.page === 'finance') renderFinance();
     else if (state.page === 'health') renderHealth();
     else if (state.page === 'audit') renderAudit();
@@ -547,6 +554,10 @@ const ADMIN_PAGE = `<!doctype html>
       state.refresh = results[0].refresh || null;
       state.allowedModels = results[0].allowedModels || [];
       state.actionsEnabled = results[0].actionsEnabled === true;
+      state.plugins = results[0].plugins || [];
+      state.packages = results[0].packages || [];
+      state.packageAssignments = results[0].packageAssignments || {};
+      state.stripeCheckoutEnabled = results[0].stripeCheckoutEnabled === true;
       state.audit = results[2].entries || [];
       if (!silent) {
         var refreshError = state.refresh && state.refresh.lastError;
@@ -893,6 +904,258 @@ const ADMIN_PAGE = `<!doctype html>
     return '—';
   }
 
+  function packageBadge(app) {
+    if (app.kind === 'plugin') return el('span', 'badge acid', 'Plugin ELUS360 · leitura + escrita em aprovação');
+    if (app.access === 'read') return el('span', 'badge green', 'Leitura' + (app.optionalWriteMethod ? ' · escrita opcional em aprovação' : ''));
+    return el('span', 'badge outline', app.access || 'conector');
+  }
+
+  function findCompanyConnector(company, app) {
+    var slug = String(app.slug || '').toLowerCase();
+    var name = String(app.name || '').toLowerCase();
+    return (company.connectors || []).find(function (c) {
+      var src = String(c.source || '').toLowerCase();
+      var cname = String(c.name || '').toLowerCase();
+      return (src && (src === slug || src.indexOf(slug) >= 0)) || (name && cname.indexOf(name) >= 0);
+    }) || null;
+  }
+
+  function renderPluginAppLine(company, app) {
+    var row = el('div', 'connector-row');
+    var info = el('div', '');
+    var title = el('div', 'cell-main');
+    title.appendChild(document.createTextNode(app.name));
+    info.appendChild(title);
+    var meta = [];
+    if (app.methods && app.methods.length) meta.push('método: ' + app.methods.join(', '));
+    if (app.optionalWriteMethod) meta.push('opcional: ' + app.optionalWriteMethod);
+    if (app.kind === 'plugin') meta.push('8 leituras · 4 escritas em Ask first');
+    info.appendChild(el('div', 'cell-sub', meta.join(' · ') || 'conector do catálogo Paperclip'));
+    if (app.note) info.appendChild(el('div', 'small muted', app.note));
+    info.appendChild(el('div', 'small', app.justification || ''));
+    row.appendChild(info);
+    var right = el('div', '');
+    right.appendChild(packageBadge(app));
+    if (app.kind === 'plugin') {
+      var conn = findCompanyConnector(company, app);
+      if (conn) {
+        right.appendChild(el('span', 'badge ' + (conn.enabled && conn.status === 'active' ? 'green' : 'yellow'), conn.enabled && conn.status === 'active' ? 'ELUS360 ativo' : 'ELUS360 ' + (labels[conn.status] || conn.status)));
+        if (state.actionsEnabled) {
+          var toggle = el('button', 'btn ghost small', conn.enabled ? 'Desligar' : 'Ligar');
+          toggle.type = 'button';
+          toggle.onclick = function () { toggleConnector(company, conn); };
+          right.appendChild(toggle);
+        }
+      } else {
+        right.appendChild(el('span', 'badge outline', 'sem conexão ELUS360'));
+      }
+    } else {
+      var existing = findCompanyConnector(company, app);
+      if (existing) {
+        right.appendChild(el('span', 'badge ' + (existing.enabled ? 'dark' : 'outline'), existing.enabled ? 'ligado' : 'desligado'));
+        if (state.actionsEnabled) {
+          var btn = el('button', 'btn ghost small', existing.enabled ? 'Desligar' : 'Ligar');
+          btn.type = 'button';
+          btn.onclick = function () { toggleConnector(company, existing); };
+          right.appendChild(btn);
+        }
+      } else {
+        right.appendChild(el('span', 'badge outline', 'requer conexão OAuth/API key no Paperclip'));
+      }
+    }
+    row.appendChild(right);
+    return row;
+  }
+
+  function renderExcludedList(excluded) {
+    if (!excluded || !excluded.length) return null;
+    var details = document.createElement('details');
+    details.style.marginTop = '10px';
+    var summary = document.createElement('summary');
+    summary.className = 'small muted';
+    summary.textContent = 'Fora do pacote por risco (' + excluded.length + ')';
+    details.appendChild(summary);
+    excluded.forEach(function (item) {
+      var row = el('div', 'connector-row');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', (item.name || item.slug) + (item.method ? ' · ' + item.method : '')));
+      info.appendChild(el('div', 'cell-sub', item.reason || ''));
+      row.appendChild(info);
+      row.appendChild(el('span', 'badge red', 'fora'));
+      details.appendChild(row);
+    });
+    return details;
+  }
+
+  function renderPlugins() {
+    var root = $('page-plugins');
+    root.innerHTML = '';
+    var installed = state.plugins || [];
+    var banner = el('div', 'banner ok');
+    banner.appendChild(el('div', '', 'Relação curada a partir do catálogo vivo do Paperclip: 102 apps analisados, 3 pacotes por segmento. Leitura é o padrão; escrita só em Ask first; risco financeiro, infraestrutura e agregadores amplos ficam fora.'));
+    root.appendChild(banner);
+    var instPanel = el('section', 'panel');
+    var ih = el('div', 'panel-head');
+    var it = el('div'); it.appendChild(el('h2', '', 'Plugins instalados no Paperclip')); it.appendChild(el('p', '', 'Registro do host. Plugins internos da Wandora não entram no pacote do cliente.'));
+    ih.appendChild(it); instPanel.appendChild(ih);
+    if (!installed.length) instPanel.appendChild(el('div', 'empty', 'Nenhum plugin instalado no snapshot.'));
+    installed.forEach(function (plugin) {
+      var row = el('div', 'connector-row');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', plugin.pluginKey));
+      info.appendChild(el('div', 'cell-sub', 'versão ' + (plugin.version || '—') + (plugin.pluginKey === 'wandora.organization-adapter-v1' ? ' · interno Wandora (fora do cliente)' : ' · conectável por empresa via custódia Paperclip')));
+      row.appendChild(info);
+      row.appendChild(el('span', 'badge ' + (plugin.status === 'ready' ? 'green' : 'yellow'), plugin.status || '—'));
+      instPanel.appendChild(row);
+    });
+    root.appendChild(instPanel);
+    (state.packages || []).forEach(function (pkg) {
+      var panel = el('section', 'panel');
+      var head = el('div', 'panel-head');
+      var title = el('div');
+      title.appendChild(el('h2', '', pkg.label));
+      title.appendChild(el('p', '', pkg.summary));
+      head.appendChild(title);
+      head.appendChild(el('span', 'badge acid', pkg.apps.length + ' itens'));
+      panel.appendChild(head);
+      pkg.apps.forEach(function (app) { panel.appendChild(renderPluginAppLine({ connectors: [] }, app)); });
+      var excl = renderExcludedList(pkg.excluded);
+      if (excl) panel.appendChild(excl);
+      root.appendChild(panel);
+    });
+  }
+
+  function renderCompanyPlugins(company) {
+    var panel = el('section', 'panel');
+    var head = el('div', 'panel-head');
+    var title = el('div');
+    title.appendChild(el('h2', '', 'Plugins & pacotes desta empresa'));
+    title.appendChild(el('p', '', 'Aplicar pacote em teste, ligar/desligar conectores existentes e gerar checkout ELUS360 (Stripe modo teste). Tudo auditado.'));
+    head.appendChild(title);
+    panel.appendChild(head);
+
+    var assignment = state.packageAssignments && state.packageAssignments[company.id];
+    var packages = state.packages || [];
+    if (!packages.length) {
+      panel.appendChild(el('div', 'empty', 'Catálogo de pacotes indisponível neste snapshot.'));
+      return panel;
+    }
+    var assigned = assignment ? assignment.segment : null;
+    var currentSegment = assigned || state.pluginSegment || packages[0].id;
+    var pkg = packages.find(function (p) { return p.id === currentSegment; }) || packages[0];
+    currentSegment = pkg.id;
+
+    var controls = el('div', 'connector-row');
+    var left = el('div', '');
+    left.appendChild(el('div', 'cell-main', 'Pacote do segmento'));
+    left.appendChild(el('div', 'cell-sub', assigned ? ('Aplicado em teste: ' + pkg.label + ' · ' + fmtDate(assignment.updatedAt)) : 'Prévia do pacote; ainda não aplicado a esta empresa.'));
+    controls.appendChild(left);
+    var right = el('div', '');
+    var select = el('select');
+    packages.forEach(function (p) {
+      var opt = el('option', '', p.label);
+      opt.value = p.id;
+      if (p.id === currentSegment) opt.selected = true;
+      select.appendChild(opt);
+    });
+    select.onchange = function () { state.pluginSegment = select.value; renderCompanyDetail(); };
+    right.appendChild(select);
+    if (state.actionsEnabled) {
+      var apply = el('button', 'btn acid small', 'Aplicar pacote (teste)');
+      apply.type = 'button';
+      apply.onclick = function () {
+        var body = el('div', '');
+        body.appendChild(el('p', '', 'Aplicar o pacote "' + pkg.label + '" à empresa ' + company.name + ' em modo teste? A escolha fica registrada na auditoria; não cria cobrança real.'));
+        openModal('Aplicar pacote em teste', body, 'Aplicar pacote', false, function () {
+          return postAction('internal/v1/platform/actions/company-package', { companyId: company.id, segment: pkg.id }, 'Pacote aplicado em teste e auditado.');
+        });
+      };
+      right.appendChild(apply);
+    }
+    controls.appendChild(right);
+    panel.appendChild(controls);
+
+    var paid = null;
+    var clients = state.clients && state.clients.clients ? state.clients.clients : [];
+    clients.forEach(function (client) {
+      (client.subscriptions || []).forEach(function (sub) {
+        if (sub.product === 'elus360' && sub.companyId === company.id && ['active', 'trialing'].indexOf(sub.status) >= 0) paid = sub;
+      });
+    });
+    if (paid) panel.appendChild(el('p', 'small', 'Pagamento de teste identificado para esta empresa: ELUS360 ' + (paid.status || '') + ' · ' + (paid.currentPeriodEnd ? 'próximo ciclo ' + fmtDay(paid.currentPeriodEnd) : 'assinatura ativa')));
+    else if (pkg.id === 'clinica') panel.appendChild(el('p', 'small muted', 'Clínica: somente dados comerciais/agenda; prontuários e dados clínicos ficam isolados do CRM e dos agentes.'));
+
+    pkg.apps.forEach(function (app) {
+      panel.appendChild(renderPluginAppLine(company, app));
+      if (app.kind === 'plugin') {
+        var checkoutRow = el('div', 'connector-row');
+        var cLeft = el('div', '');
+        cLeft.appendChild(el('div', 'cell-main', 'Checkout ELUS360 por empresa (Stripe teste)'));
+        cLeft.appendChild(el('div', 'cell-sub', state.stripeCheckoutEnabled ? 'Gera uma sessão de Checkout com client_reference_id desta empresa; o webhook real de teste ativa o plugin e envia o convite de acesso.' : 'Checkout de teste não configurado neste ambiente.'));
+        checkoutRow.appendChild(cLeft);
+        var cRight = el('div', '');
+        if (state.actionsEnabled && state.stripeCheckoutEnabled) {
+          var email = document.createElement('input');
+          email.type = 'email';
+          email.placeholder = 'E-mail do convite (opcional)';
+          email.setAttribute('aria-label', 'E-mail do convite');
+          email.style.maxWidth = '220px';
+          cRight.appendChild(email);
+          var go = el('button', 'btn acid small', 'Gerar checkout (teste)');
+          go.type = 'button';
+          go.onclick = function () { createCheckout(company, email, resultBox); };
+          cRight.appendChild(go);
+          var resultBox = el('div', '');
+          resultBox.style.marginTop = '8px';
+          cRight.appendChild(resultBox);
+        } else {
+          cRight.appendChild(el('span', 'badge outline', 'checkout indisponível'));
+        }
+        checkoutRow.appendChild(cRight);
+        panel.appendChild(checkoutRow);
+      }
+    });
+    var excl = renderExcludedList(pkg.excluded);
+    if (excl) panel.appendChild(excl);
+    return panel;
+  }
+
+  async function createCheckout(company, emailInput, resultBox) {
+    if (state.busy) return;
+    state.busy = true;
+    resultBox.innerHTML = '';
+    resultBox.appendChild(el('span', 'small muted', 'Gerando checkout de teste...'));
+    try {
+      var res = await apiFetch('internal/v1/platform/actions/elus360-checkout', {
+        method: 'POST',
+        body: { companyId: company.id, customerEmail: emailInput && emailInput.value.trim() ? emailInput.value.trim() : null }
+      });
+      resultBox.innerHTML = '';
+      var checkout = res.result && res.result.checkout;
+      if (checkout && checkout.url) {
+        var line = el('div', '');
+        line.appendChild(el('span', 'badge acid', 'Stripe modo teste'));
+        var link = document.createElement('a');
+        link.href = checkout.url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = ' Abrir checkout de teste';
+        line.appendChild(link);
+        resultBox.appendChild(line);
+        resultBox.appendChild(el('div', 'small muted', (checkout.productName || 'ELUS360') + ' · ' + money(checkout.amountCents, checkout.currency) + (checkout.billingCycle === 'annual' ? ' /ano' : ' /mês') + ' · sessão ' + checkout.sessionId));
+        resultBox.appendChild(el('div', 'small muted', 'Use o cartão de teste 4242 4242 4242 4242. O webhook real de teste ativa o plugin e envia o convite de acesso.'));
+      }
+      toast('Checkout de teste gerado e auditado.', 'ok');
+      await loadData(true);
+    } catch (error) {
+      resultBox.innerHTML = '';
+      resultBox.appendChild(el('span', 'small', 'Erro: ' + (error && error.message ? error.message : 'falha')));
+      toast(error && error.message ? error.message : 'Falha ao gerar checkout.', 'error');
+    } finally {
+      state.busy = false;
+    }
+  }
+
   function renderCompanyDetail() {
     var root = $('page-company');
     root.innerHTML = '';
@@ -1076,6 +1339,8 @@ const ADMIN_PAGE = `<!doctype html>
       approvalsPanel.appendChild(card);
     });
     root.appendChild(approvalsPanel);
+
+    root.appendChild(renderCompanyPlugins(company));
 
     var historyPanel = el('section', 'panel');
     var hh = el('div', 'panel-head');
@@ -1502,6 +1767,8 @@ export function createPlatformAdminServer(config, options = {}) {
       apiBase: config.paperclip.apiBase,
       getToken: () => readOperatorToken(config.paperclip.authFile, config.paperclip.apiBase),
       auditFile,
+      stripe: config.stripe ?? null,
+      dataDir: config.dataDir ?? null,
       fetchImpl: options.fetchImpl ?? fetch,
       now: options.now ?? (() => new Date()),
     })
@@ -1684,14 +1951,24 @@ export function createPlatformAdminServer(config, options = {}) {
       const alerts = refresher.state.refresh.lastSuccessAt
         ? refresher.state.alerts
         : computeAlerts(data, { disk, billing });
+      let packageAssignments = {};
+      try {
+        packageAssignments = await readPackageAssignments(config.dataDir);
+      } catch {
+        packageAssignments = {};
+      }
       json(response, 200, {
         ...data,
+        plugins: data.plugins ?? [],
+        packages: PACKAGES,
+        packageAssignments,
         billing,
         disk: disk ?? null,
         alerts,
         refresh: refresher.state.refresh,
         actionsEnabled: Boolean(actionService),
         allowedModels: ALLOWED_MODELS,
+        stripeCheckoutEnabled: Boolean(config.stripe?.secretKey && config.stripe?.elus360PriceId),
       });
     } catch (error) {
       if (error instanceof OfficeSourceError) {
@@ -1725,6 +2002,14 @@ export function createPlatformAdminServer(config, options = {}) {
           decisionNote: body.decisionNote ?? null,
           aranhaConfirmed: body.aranhaConfirmed === true,
         });
+      } else if (actionName === 'elus360-checkout') {
+        outcome = await actionService.createElus360Checkout({
+          actor,
+          companyId: body.companyId,
+          customerEmail: typeof body.customerEmail === 'string' && body.customerEmail.trim() ? body.customerEmail : null,
+        });
+      } else if (actionName === 'company-package') {
+        outcome = await actionService.setCompanyPackage({ actor, companyId: body.companyId, segment: body.segment });
       } else {
         json(response, 404, { error: 'not-found' });
         return;
@@ -1870,7 +2155,7 @@ export function createPlatformAdminServer(config, options = {}) {
       const actor = await authorize(request, response);
       if (!actor) return;
       const actionName = url.pathname.slice('/internal/v1/platform/actions/'.length);
-      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve'].includes(actionName)) {
+      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'elus360-checkout', 'company-package'].includes(actionName)) {
         json(response, 404, { error: 'not-found' });
         return;
       }

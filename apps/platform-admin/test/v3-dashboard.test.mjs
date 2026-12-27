@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { computeAlerts, collectDiskUsage } from '../src/health.mjs';
-import { fetchStripeBilling, assertStripeTestKey } from '../src/stripe.mjs';
+import { fetchStripeBilling, assertStripeTestKey, createElus360CheckoutSession } from '../src/stripe.mjs';
 import { createActionService, isFinancialApproval } from '../src/actions.mjs';
 import { readAudit, appendAudit, buildAuditEntry } from '../src/audit.mjs';
 import { loadConfig } from '../src/config.mjs';
@@ -36,7 +36,7 @@ const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), 
 test('alerts cover critical company, stopped agent, broken connector and VPS disk', () => {
   const snapshot = {
     companies: [{
-      id: 'c1', name: 'Wandora', health: { status: 'red', reasons: ['1 agente(s) com erro'] },
+      id: 'b98e1128-54df-42ce-ac38-823162af3741', name: 'Wandora', health: { status: 'red', reasons: ['1 agente(s) com erro'] },
       agents: [
         { id: 'a1', name: 'Ana', status: 'paused' },
         { id: 'a2', name: 'Vendas', status: 'error' },
@@ -147,8 +147,8 @@ test('control actions validate, call Paperclip, preserve secret refs and write a
     const path = new URL(String(url)).pathname;
     const body = init.body ? JSON.parse(init.body) : null;
     calls.push({ method: init.method, path, body, authorization: init.headers.authorization });
-    if (path === '/api/companies/c1') {
-      return jsonResponse({ id: 'c1', status: init.method === 'PATCH' ? body.status : 'paused' });
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741') {
+      return jsonResponse({ id: 'b98e1128-54df-42ce-ac38-823162af3741', status: init.method === 'PATCH' ? body.status : 'paused' });
     }
     if (path === '/api/agents/a1') {
       if (init.method === 'GET') {
@@ -183,7 +183,7 @@ test('control actions validate, call Paperclip, preserve secret refs and write a
   });
   const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
 
-  const company = await service.setCompanyStatus({ actor, companyId: 'c1', status: 'active' });
+  const company = await service.setCompanyStatus({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', status: 'active' });
   assert.equal(company.result.status, 'active');
   assert.equal(company.audit.actor.email, 'aranha@example.com');
   assert.equal(company.audit.action, 'company.status');
@@ -250,8 +250,17 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const mockPaperclip = async (url, init) => {
     const parsedUrl = new URL(String(url));
     const path = parsedUrl.pathname;
-    const body = init?.body ? JSON.parse(init.body) : null;
+    let body = null;
+    if (init?.body) {
+      try { body = JSON.parse(init.body); } catch { body = String(init.body); }
+    }
     if (parsedUrl.origin === 'https://stripe.test') {
+      if (path === '/v1/prices/price_elus360test') {
+        return jsonResponse({ id: 'price_elus360test', active: true, livemode: false, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_elus', name: 'ELUS360', livemode: false } });
+      }
+      if (path === '/v1/checkout/sessions') {
+        return jsonResponse({ id: 'cs_test_server_1', livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_server_1', expires_at: nowSeconds + 1800 });
+      }
       if (path === '/v1/subscriptions') {
         return jsonResponse({
           has_more: false,
@@ -272,9 +281,9 @@ test('server exposes live office snapshot, audited action route and new dashboar
       return jsonResponse({}, 404);
     }
     if (path === '/api/companies') {
-      return jsonResponse([{ id: 'c1', name: 'Wandora', issuePrefix: 'WANAA', status: 'active' }]);
+      return jsonResponse([{ id: 'b98e1128-54df-42ce-ac38-823162af3741', name: 'Wandora', issuePrefix: 'WANAA', status: 'active' }]);
     }
-    if (path === '/api/companies/c1/agents') {
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/agents') {
       return jsonResponse([
         {
           id: 'a1', name: 'Ana', title: 'Comercial Digital', role: 'ceo', status: 'idle', adapterType: 'wandora_mastra',
@@ -287,12 +296,12 @@ test('server exposes live office snapshot, audited action route and new dashboar
         { id: 'a2', name: 'Vendas', title: 'Especialista em Vendas', role: 'general', status: 'paused', adapterType: 'process', reportsTo: 'a1' },
       ]);
     }
-    if (path === '/api/companies/c1/tools/connections') {
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/tools/connections') {
       return jsonResponse({ connections: [{ id: 'k1', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: 'plugin-elus360' } }] });
     }
-    if (path === '/api/companies/c1/issues') return jsonResponse([]);
-    if (path === '/api/companies/c1/dashboard') return jsonResponse({ tasks: { open: 1, done: 2 }, costs: { monthSpendCents: 0, monthBudgetCents: 0 }, pendingApprovals: 0 });
-    if (path === '/api/companies/c1/approvals') return jsonResponse([]);
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/issues') return jsonResponse([]);
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/dashboard') return jsonResponse({ tasks: { open: 1, done: 2 }, costs: { monthSpendCents: 0, monthBudgetCents: 0 }, pendingApprovals: 0 });
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/approvals') return jsonResponse([]);
     if (path === '/api/agents/a1/runtime-state') return jsonResponse({ totalInputTokens: 100, totalOutputTokens: 20, totalCachedInputTokens: 0, totalCostCents: 0, lastRunStatus: 'succeeded' });
     if (path === '/api/agents/a2/runtime-state') return jsonResponse({});
     if (path === '/api/agents/a1') {
@@ -307,8 +316,8 @@ test('server exposes live office snapshot, audited action route and new dashboar
       }
       return jsonResponse({ id: 'a1', adapterType: 'wandora_mastra', adapterConfig: body.adapterConfig });
     }
-    if (path === '/api/companies/c1') {
-      return jsonResponse({ id: 'c1', status: init.method === 'PATCH' ? body.status : 'active' });
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741') {
+      return jsonResponse({ id: 'b98e1128-54df-42ce-ac38-823162af3741', status: init.method === 'PATCH' ? body.status : 'active' });
     }
     return jsonResponse({}, 404);
   };
@@ -320,7 +329,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const config = {
     port: 8790, dataDir, hostDataPath: dir,
     paperclip: { apiBase: 'http://paperclip.test', authFile },
-    stripe: { secretKey: stripeKey, apiBase: 'https://stripe.test' },
+    stripe: { secretKey: stripeKey, apiBase: 'https://stripe.test', elus360PriceId: 'price_elus360test', successUrl: 'https://control.wandora.test/escritorio/?ok=1', cancelUrl: 'https://control.wandora.test/escritorio/?cancel=1' },
     auth,
   };
   const server = createPlatformAdminServer(config, { fetchImpl: mockPaperclip, now: () => new Date(nowMs), logger: { error() {} } });
@@ -328,7 +337,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Pausar empresa']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'Aplicar pacote', 'Stripe modo teste']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     assert.equal(page.includes('id="token"'), false);
@@ -347,6 +356,9 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(office.billing.revenueMonthCents, 29700);
     assert.equal(office.actionsEnabled, true);
     assert.equal(office.allowedModels.length, 3);
+    assert.equal(office.packages.length, 3);
+    assert.ok(office.packages.some((pkg) => pkg.id === 'clinica' && pkg.apps.some((app) => app.slug === 'google-calendar')));
+    assert.equal(office.stripeCheckoutEnabled, true);
     assert.ok(Array.isArray(office.alerts) && office.alerts.some((alert) => alert.code === 'agent-stopped'));
     assert.ok(office.refresh.lastSuccessAt);
     assert.equal(JSON.stringify(office).includes('secret-id-xyz'), false);
@@ -377,6 +389,38 @@ test('server exposes live office snapshot, audited action route and new dashboar
       body: JSON.stringify({ approvalId: 'missing' }),
     });
     assert.equal(badApprove.status, 404);
+
+    const packageResponse = await fetch(`${base}/internal/v1/platform/actions/company-package`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', segment: 'eletrica-servicos' }),
+    });
+    assert.equal(packageResponse.status, 200);
+    const packageBody = await packageResponse.json();
+    assert.equal(packageBody.audit.action, 'company.package');
+    assert.equal(packageBody.result.segment, 'eletrica-servicos');
+    const packageFile = JSON.parse(await readFile(join(dataDir, 'plugin-packages.json'), 'utf8'));
+    assert.equal(packageFile.assignments['b98e1128-54df-42ce-ac38-823162af3741'].segment, 'eletrica-servicos');
+    assert.equal((await fetch(`${base}/internal/v1/platform/actions/company-package`, {
+      method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', segment: 'inexistente' }),
+    })).status, 400);
+
+    const checkoutResponse = await fetch(`${base}/internal/v1/platform/actions/elus360-checkout`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: 'cliente.teste@example.com' }),
+    });
+    assert.equal(checkoutResponse.status, 200);
+    const checkoutBody = await checkoutResponse.json();
+    assert.equal(checkoutBody.result.checkout.sessionId, 'cs_test_server_1');
+    assert.equal(checkoutBody.result.checkout.url, 'https://checkout.stripe.com/c/pay/cs_test_server_1');
+    assert.equal(checkoutBody.result.checkout.livemode, undefined);
+    assert.equal(checkoutBody.audit.action, 'company.checkout.elus360');
+    assert.equal(JSON.stringify(checkoutBody).includes(stripeKey), false);
+    const auditAfter = await (await fetch(`${base}/internal/v1/platform/audit`, { headers: { authorization: `Bearer ${operator}` } })).json();
+    assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.checkout.elus360'));
+    assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.package'));
   } finally {
     await close(server);
   }
@@ -387,4 +431,92 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal((await fetch(`${standbyBase}/internal/v1/platform/actions/agent-model`, { method: 'POST' })).status, 404);
     assert.equal((await fetch(`${standbyBase}/internal/v1/platform/audit`)).status, 404);
   } finally { await close(standby); }
+});
+
+test('checkout ELUS360 por empresa usa modo teste, client_reference_id e metadados do produto', async () => {
+  const key = 'sk_test_1234567890abcdef';
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  let sentForm = null;
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v1/prices/price_elus360test') {
+      return jsonResponse({ id: 'price_elus360test', active: true, livemode: false, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_elus', name: 'ELUS360', livemode: false } });
+    }
+    if (path === '/v1/checkout/sessions') {
+      sentForm = String(init.body);
+      return jsonResponse({ id: 'cs_test_abc123', livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_abc123', expires_at: nowSeconds + 1800 });
+    }
+    return jsonResponse({}, 404);
+  };
+  const checkout = await createElus360CheckoutSession({
+    secretKey: key,
+    apiBase: 'https://stripe.test',
+    priceId: 'price_elus360test',
+    companyId,
+    customerEmail: 'Cliente.Teste@Example.com',
+    successUrl: 'https://control.wandora.test/ok',
+    cancelUrl: 'https://control.wandora.test/cancel',
+    fetchImpl: mockFetch,
+  });
+  assert.equal(checkout.sessionId, 'cs_test_abc123');
+  assert.equal(checkout.testMode, true);
+  assert.equal(checkout.amountCents, 21900);
+  assert.equal(checkout.productName, 'ELUS360');
+  const params = new URLSearchParams(sentForm);
+  assert.equal(params.get('mode'), 'subscription');
+  assert.equal(params.get('client_reference_id'), companyId);
+  assert.equal(params.get('metadata[paperclip_company_id]'), companyId);
+  assert.equal(params.get('metadata[product]'), 'elus360');
+  assert.equal(params.get('subscription_data[metadata][paperclip_company_id]'), companyId);
+  assert.equal(params.get('subscription_data[metadata][product]'), 'elus360');
+  assert.equal(params.get('customer_email'), 'cliente.teste@example.com');
+  assert.equal(params.get('line_items[0][price]'), 'price_elus360test');
+
+  const mismatch = async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v1/prices/price_elus360test') {
+      return jsonResponse({ id: 'price_elus360test', active: true, livemode: false, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_other', name: 'Outro produto', livemode: false } });
+    }
+    return jsonResponse({}, 404);
+  };
+  await assert.rejects(
+    () => createElus360CheckoutSession({
+      secretKey: key, apiBase: 'https://stripe.test', priceId: 'price_elus360test', companyId,
+      successUrl: 'https://control.wandora.test/ok', cancelUrl: 'https://control.wandora.test/cancel', fetchImpl: mismatch,
+    }),
+    (error) => error.code === 'stripe-product-mismatch',
+  );
+  const live = async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v1/prices/price_elus360test') {
+      return jsonResponse({ id: 'price_elus360test', active: true, livemode: true, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_elus', name: 'ELUS360', livemode: true } });
+    }
+    return jsonResponse({}, 404);
+  };
+  await assert.rejects(
+    () => createElus360CheckoutSession({
+      secretKey: key, apiBase: 'https://stripe.test', priceId: 'price_elus360test', companyId,
+      successUrl: 'https://control.wandora.test/ok', cancelUrl: 'https://control.wandora.test/cancel', fetchImpl: live,
+    }),
+    (error) => error.code === 'stripe-live-data-rejected',
+  );
+});
+
+test('pacotes curados cobrem os tres segmentos, incluem ELUS360 e excluem financeiro e agregadores', async () => {
+  const { PACKAGES, ELUS360_TOOLS } = await import('../src/packages.mjs');
+  assert.deepEqual(PACKAGES.map((pkg) => pkg.id), ['eletrica-servicos', 'loja-comercio', 'clinica']);
+  assert.equal(ELUS360_TOOLS.read.length, 8);
+  assert.equal(ELUS360_TOOLS.approval.length, 4);
+  for (const pkg of PACKAGES) {
+    assert.ok(pkg.apps.some((app) => app.kind === 'plugin' && app.slug.includes('elus360')));
+    assert.ok(pkg.excluded.some((item) => item.slug === 'stripe'));
+    assert.ok(pkg.apps.every((app) => app.justification && app.justification.length > 20));
+  }
+  const clinica = PACKAGES.find((pkg) => pkg.id === 'clinica');
+  assert.equal(clinica.apps.some((app) => app.slug === 'google-calendar'), true);
+  assert.equal(clinica.apps.some((app) => app.slug === 'gmail'), false);
+  assert.equal(clinica.excluded.some((item) => item.slug === 'google-drive'), true);
+  const loja = PACKAGES.find((pkg) => pkg.id === 'loja-comercio');
+  assert.equal(loja.apps.some((app) => app.slug === 'shopify' && app.methods.includes('storefront-mcp')), true);
+  assert.equal(loja.excluded.some((item) => item.slug === 'shopify' && item.method === 'ucp-commerce'), true);
 });

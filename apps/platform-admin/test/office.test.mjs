@@ -214,7 +214,7 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
     fetchImpl: mockFetch,
     now: () => new Date('2026-12-27T08:10:00.000Z'),
   });
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 8);
   assert.equal(calls.every((call) => call.authorization === `Bearer ${token}`), true);
   assert.equal(snapshot.generatedAt, '2026-12-27T08:10:00.000Z');
   assert.equal(snapshot.companies[0].name, 'Wandora');
