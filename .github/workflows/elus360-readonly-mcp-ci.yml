@@ -1,0 +1,48 @@
+name: ELUS360 Read-Only MCP CI
+
+on:
+  pull_request:
+    paths:
+      - 'integrations/paperclip/mcp-elus360-readonly-v1/**'
+      - '.github/workflows/elus360-readonly-mcp-ci.yml'
+      - 'docs/decisions/0406-paperclip-elus360-readonly-mcp-adapter-candidate-v1.md'
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/paperclip/mcp-elus360-readonly-v1/**'
+      - '.github/workflows/elus360-readonly-mcp-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elus360-readonly-mcp-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Wandora
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Paperclip source
+        uses: actions/checkout@v4
+        with:
+          repository: paperclipai/paperclip
+          ref: dffc2b3ca1b9e88fa21cb17493083e682dffd1ca
+          path: .paperclip
+
+      - name: Set up Node 24.21.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+
+      - name: Verify ELUS360 read-only MCP candidate
+        working-directory: integrations/paperclip/mcp-elus360-readonly-v1
+        run: |
+          npm test
+          node verify-static.mjs
+          node verify-paperclip-v916.mjs "$GITHUB_WORKSPACE/.paperclip"

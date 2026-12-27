@@ -1,0 +1,53 @@
+{
+  "templateKey": "wandora.elus360-readonly-v1",
+  "tools": [
+    {
+      "name": "elus360_count_conversations",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    },
+    {
+      "name": "elus360_list_conversations",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    },
+    {
+      "name": "elus360_get_conversation",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    },
+    {
+      "name": "elus360_get_conversation_history",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    },
+    {
+      "name": "elus360_count_leads",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    },
+    {
+      "name": "elus360_list_leads",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    },
+    {
+      "name": "elus360_list_human_cases",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    },
+    {
+      "name": "elus360_get_human_case",
+      "riskLevel": "read",
+      "isWrite": false,
+      "isDestructive": false
+    }
+  ]
+}
