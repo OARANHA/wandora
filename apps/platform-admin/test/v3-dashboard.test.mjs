@@ -634,6 +634,79 @@ test('plugin por empresa exige pacote aplicado, conexão existente e Ask first n
   }
 });
 
+test('plugin por empresa falha fechado com conexão ambígua e catálogo sem nome de ferramenta', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-plugin-hardening-'));
+  const dataDir = join(dir, 'data');
+  const auditFile = join(dir, 'audit.jsonl');
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  const baseCatalog = () => {
+    const names = [...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval];
+    return names.map((name, index) => ({
+      id: `cat-${index}`, toolName: name, name,
+      riskLevel: ELUS360_TOOLS.read.includes(name) ? 'read' : 'write',
+    }));
+  };
+  const policies = ELUS360_TOOLS.approval.map((name, index) => ({
+    enabled: true, policyType: 'require_approval', selectors: { catalogEntryId: `cat-${ELUS360_TOOLS.read.length + index}` },
+  }));
+  let connections = [
+    { id: 'conn-a', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } },
+    { id: 'conn-b', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } },
+  ];
+  let catalogEntries = baseCatalog();
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method: init.method, path, body });
+    if (path === `/api/companies/${companyId}`) return jsonResponse({ id: companyId, status: 'active' });
+    if (path === `/api/companies/${companyId}/tools/connections`) return jsonResponse({ connections });
+    if ((path === '/api/tool-connections/conn-a' || path === '/api/tool-connections/conn-b') && init.method === 'PATCH') {
+      const id = path.split('/').pop();
+      connections = connections.map((item) => (item.id === id ? { ...item, enabled: body.enabled } : item));
+      return jsonResponse({ id, enabled: body.enabled, status: 'active' });
+    }
+    if (path === '/api/tool-connections/conn-a/catalog') return jsonResponse({ catalog: catalogEntries });
+    if (path === `/api/companies/${companyId}/tools/policies`) return jsonResponse({ policies });
+    return jsonResponse({}, 404);
+  };
+  const service = createActionService({
+    apiBase: 'http://paperclip.test', getToken: () => 'operator-token-test', auditFile, dataDir,
+    fetchImpl: mockFetch, now: () => new Date(nowMs),
+  });
+  const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
+  await writePackageAssignment(dataDir, companyId, { segment: 'eletrica-servicos', updatedAt: new Date(nowMs).toISOString(), updatedBy: actor });
+
+  await assert.rejects(
+    () => service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: false }),
+    (error) => error.code === 'plugin-connection-ambiguous' && error.status === 409,
+  );
+  assert.equal(calls.some((call) => call.method === 'PATCH'), false);
+
+  connections = [connections[0], { ...connections[1], status: 'archived' }];
+  const disabled = await service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: false });
+  assert.equal(disabled.result.connectionId, 'conn-a');
+  assert.equal(disabled.result.enabled, false);
+  assert.equal(calls.filter((call) => call.method === 'PATCH').length, 1);
+  assert.equal(calls.find((call) => call.method === 'PATCH').path, '/api/tool-connections/conn-a');
+
+  connections = [connections[0]];
+  catalogEntries = [...baseCatalog(), { id: 'cat-malformed', riskLevel: 'read' }];
+  const patchesBefore = calls.filter((call) => call.method === 'PATCH').length;
+  await assert.rejects(
+    () => service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: true }),
+    (error) => error.code === 'plugin-catalog-invalid' && error.status === 409,
+  );
+  assert.equal(calls.filter((call) => call.method === 'PATCH').length, patchesBefore);
+  assert.equal(connections[0].enabled, false);
+
+  const entries = await readAudit(auditFile);
+  assert.ok(entries.some((entry) => entry.action === 'company.plugin' && entry.result === 'error' && entry.error === 'plugin-connection-ambiguous'));
+  assert.ok(entries.some((entry) => entry.action === 'company.plugin' && entry.result === 'error' && entry.error === 'plugin-catalog-invalid'));
+  assert.ok(entries.some((entry) => entry.action === 'company.plugin' && entry.result === 'ok' && entry.before.enabled === true && entry.after.enabled === false));
+  assert.equal((await readFile(auditFile, 'utf8')).includes('operator-token-test'), false);
+});
+
 test('pacotes curados cobrem os tres segmentos, incluem ELUS360 e excluem financeiro e agregadores', async () => {
   const { PACKAGES, ELUS360_TOOLS } = await import('../src/packages.mjs');
   assert.deepEqual(PACKAGES.map((pkg) => pkg.id), ['eletrica-servicos', 'loja-comercio', 'clinica']);
