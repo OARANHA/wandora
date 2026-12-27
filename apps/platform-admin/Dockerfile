@@ -4,6 +4,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node src ./src
+COPY --chown=node:node scripts ./scripts
 USER node
 EXPOSE 8790
 CMD ["node", "src/main.mjs"]

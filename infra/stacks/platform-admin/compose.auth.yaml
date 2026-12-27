@@ -8,17 +8,30 @@ services:
       WANDORA_AUTH_PUBLISHABLE_KEY_FILE: /run/secrets/supabase_publishable_key
       WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /run/secrets/platform_operator_subjects
       WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /run/secrets/platform_clients_snapshot
+      WANDORA_OFFICE_DATA_DIR: /data
+      WANDORA_PAPERCLIP_API_BASE: http://wandora-paperclip:3100
+      WANDORA_PAPERCLIP_AUTH_FILE: /run/secrets/paperclip_operator_auth.json
+      WANDORA_HOST_DATA_PATH: /data
+      WANDORA_OFFICE_REFRESH_MS: "60000"
+      WANDORA_STRIPE_TEST_SECRET_KEY_FILE: /run/secrets/stripe_test_secret_key
     volumes:
       - ${WANDORA_AUTH_PUBLISHABLE_KEY_FILE:?set WANDORA_AUTH_PUBLISHABLE_KEY_FILE}:/run/secrets/supabase_publishable_key:ro
       - ${WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE:?set WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE}:/run/secrets/platform_operator_subjects:ro
       - ${WANDORA_PLATFORM_ADMIN_CLIENTS_FILE:?set WANDORA_PLATFORM_ADMIN_CLIENTS_FILE}:/run/secrets/platform_clients_snapshot:ro
+      - ${WANDORA_OFFICE_DATA_HOST_DIR:?set WANDORA_OFFICE_DATA_HOST_DIR}:/data
+      - ${WANDORA_PAPERCLIP_AUTH_HOST_FILE:?set WANDORA_PAPERCLIP_AUTH_HOST_FILE}:/run/secrets/paperclip_operator_auth.json:ro
+      - ${WANDORA_STRIPE_KEY_HOST_FILE:?set WANDORA_STRIPE_KEY_HOST_FILE}:/run/secrets/stripe_test_secret_key:ro
     networks:
       - wandora-platform-auth-egress
       - wandora-operator
+      - wandora-core
 
 networks:
   wandora-platform-auth-egress:
     name: wandora-platform-auth-egress
   wandora-operator:
     name: wandora-operator
+    external: true
+  wandora-core:
+    name: wandora-core
     external: true

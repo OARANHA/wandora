@@ -1,0 +1,201 @@
+import { appendAudit, buildAuditEntry } from './audit.mjs';
+
+export const ALLOWED_MODELS = [
+  { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' },
+  { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+  { providerId: 'mistral', modelId: 'mistral-small-2603' },
+];
+
+const MODEL_ALLOWLIST = new Set(ALLOWED_MODELS.map((model) => `${model.providerId}/${model.modelId}`));
+const IDENTITY = /^[A-Za-z0-9._-]{1,80}$/;
+const FINANCIAL_PATTERN = /stripe|pagamento|payment|invoice|fatura|charge|cobran|refund|reembol|billing|finance|pre[cç]o|price|subscription|assinatura|transfer|pix|cart[aã]o|bank/i;
+
+export class ActionError extends Error {
+  constructor(code, status, message) {
+    super(message);
+    this.name = 'ActionError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const isAllowedModel = (providerId, modelId) => MODEL_ALLOWLIST.has(`${providerId}/${modelId}`);
+
+export function isFinancialApproval(approval) {
+  const text = JSON.stringify({
+    type: approval?.type,
+    title: approval?.title,
+    summary: approval?.summary,
+    payload: approval?.payload,
+  });
+  return approval?.financial === true || FINANCIAL_PATTERN.test(text);
+}
+
+export function createActionService({ apiBase, getToken, auditFile, fetchImpl = fetch, now = () => new Date() }) {
+  const base = String(apiBase).replace(/\/+$/, '');
+
+  const request = async (method, path, body, { allowNotFound = false } = {}) => {
+    const token = typeof getToken === 'function' ? await getToken() : null;
+    if (!token) throw new ActionError('paperclip-auth-unavailable', 503, 'Token de operador do Paperclip indisponível.');
+    let response;
+    try {
+      response = await fetchImpl(`${base}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/json',
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new ActionError('paperclip-unavailable', 502, 'Paperclip não respondeu.');
+    }
+    if (allowNotFound && response.status === 404) return null;
+    let payload = null;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new ActionError('paperclip-auth-failed', 502, 'Paperclip recusou a identidade de operador.');
+      }
+      if (response.status === 404) throw new ActionError('not-found', 404, 'Recurso não encontrado no Paperclip.');
+      const message = typeof payload?.error === 'string' ? payload.error.slice(0, 200) : `HTTP ${response.status}`;
+      throw new ActionError('paperclip-rejected', response.status >= 400 && response.status < 500 ? 409 : 502, message);
+    }
+    return payload;
+  };
+
+  const writeAudit = async (entry) => {
+    const record = buildAuditEntry({ ...entry, now });
+    await appendAudit(auditFile, record);
+    return record;
+  };
+
+  const failAudit = async (entry, error) => {
+    const record = buildAuditEntry({ ...entry, result: 'error', error: error?.code ?? 'error', now });
+    try { await appendAudit(auditFile, record); } catch { /* keep original failure */ }
+  };
+
+  return {
+    async setCompanyStatus({ actor, companyId, status }) {
+      if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
+      if (!['active', 'paused'].includes(status)) throw new ActionError('invalid-request', 400, 'Status deve ser active ou paused.');
+      const auditBase = {
+        actor, action: 'company.status', target: { type: 'company', id: companyId },
+        summary: status === 'active' ? 'Liberar empresa' : 'Pausar empresa',
+      };
+      try {
+        const current = await request('GET', `/api/companies/${companyId}`);
+        const updated = await request('PATCH', `/api/companies/${companyId}`, { status });
+        const record = await writeAudit({
+          ...auditBase,
+          before: { status: current?.status ?? null },
+          after: { status: updated?.status ?? status },
+        });
+        return { result: { companyId, status: updated?.status ?? status }, audit: record };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async setAgentModel({ actor, agentId, providerId, modelId }) {
+      if (!IDENTITY.test(agentId ?? '')) throw new ActionError('invalid-request', 400, 'Agente inválido.');
+      if (typeof providerId !== 'string' || typeof modelId !== 'string' || !isAllowedModel(providerId, modelId)) {
+        throw new ActionError('model-not-allowed', 400, 'Modelo fora da allow-list aprovada.');
+      }
+      const auditBase = {
+        actor, action: 'agent.model', target: { type: 'agent', id: agentId },
+        summary: `Trocar modelo para ${providerId}/${modelId}`,
+      };
+      try {
+        const current = await request('GET', `/api/agents/${agentId}`);
+        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Agente não encontrado.');
+        const adapterConfig = current.adapterConfig && typeof current.adapterConfig === 'object' && !Array.isArray(current.adapterConfig)
+          ? current.adapterConfig
+          : {};
+        const nextConfig = { ...adapterConfig, model: { providerId, modelId } };
+        const updated = await request('PATCH', `/api/agents/${agentId}`, { adapterConfig: nextConfig });
+        const custodyOf = (agent) => (agent?.adapterConfig?.env?.WANDORA_MODEL_API_KEY?.type === 'secret_ref'
+          ? 'paperclip_secret_ref'
+          : (agent?.adapterType === 'wandora_mastra' ? 'missing' : 'not_applicable'));
+        const beforeCustody = custodyOf(current);
+        const afterCustody = custodyOf(updated ?? current);
+        const record = await writeAudit({
+          ...auditBase,
+          before: { model: current.adapterConfig?.model ?? null, keyCustody: beforeCustody },
+          after: { model: updated?.adapterConfig?.model ?? { providerId, modelId }, keyCustody: afterCustody },
+        });
+        return { result: { agentId, model: updated?.adapterConfig?.model ?? { providerId, modelId }, keyCustody: afterCustody }, audit: record };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async setConnectorEnabled({ actor, connectionId, enabled }) {
+      if (!IDENTITY.test(connectionId ?? '')) throw new ActionError('invalid-request', 400, 'Conector inválido.');
+      if (typeof enabled !== 'boolean') throw new ActionError('invalid-request', 400, 'Estado do conector inválido.');
+      const auditBase = {
+        actor, action: 'connector.enabled', target: { type: 'connector', id: connectionId },
+        summary: enabled ? 'Ligar conector' : 'Desligar conector',
+      };
+      try {
+        const current = await request('GET', `/api/tool-connections/${connectionId}`);
+        const updated = await request('PATCH', `/api/tool-connections/${connectionId}`, { enabled });
+        const record = await writeAudit({
+          ...auditBase,
+          before: { enabled: current?.enabled ?? null, status: current?.status ?? null },
+          after: { enabled: updated?.enabled ?? enabled, status: updated?.status ?? null },
+        });
+        return { result: { connectionId, enabled: updated?.enabled ?? enabled, status: updated?.status ?? null }, audit: record };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async approveApproval({ actor, approvalId, decisionNote = null, aranhaConfirmed = false }) {
+      if (!IDENTITY.test(approvalId ?? '')) throw new ActionError('invalid-request', 400, 'Aprovação inválida.');
+      if (decisionNote !== null && (typeof decisionNote !== 'string' || decisionNote.length > 4000)) {
+        throw new ActionError('invalid-request', 400, 'Nota de decisão inválida.');
+      }
+      let current;
+      try {
+        current = await request('GET', `/api/approvals/${approvalId}`);
+      } catch (error) {
+        throw error;
+      }
+      if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Aprovação não encontrada.');
+      if (current.status && current.status !== 'pending') {
+        throw new ActionError('approval-not-pending', 409, 'Esta aprovação não está mais pendente.');
+      }
+      const financial = isFinancialApproval(current);
+      const auditBase = {
+        actor, action: financial ? 'approval.approve.financial' : 'approval.approve',
+        target: { type: 'approval', id: approvalId },
+        summary: `${financial ? 'Aprovar escrita financeira (confirmação do Aranha)' : 'Aprovar escrita pendente'} · ${typeof current.type === 'string' ? current.type : 'approval'}`,
+      };
+      if (financial && aranhaConfirmed !== true) {
+        await failAudit(auditBase, { code: 'aranha-confirmation-required' });
+        throw new ActionError('aranha-confirmation-required', 409, 'Escrita financeira exige confirmação explícita do Aranha.');
+      }
+      try {
+        const updated = await request('POST', `/api/approvals/${approvalId}/approve`, {
+          ...(typeof decisionNote === 'string' && decisionNote.trim() ? { decisionNote: decisionNote.trim() } : {}),
+        });
+        const record = await writeAudit({
+          ...auditBase,
+          before: { status: current.status ?? 'pending', financial },
+          after: { status: updated?.status ?? 'approved', financial },
+        });
+        return { result: { approvalId, status: updated?.status ?? 'approved', financial }, audit: record };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+  };
+}

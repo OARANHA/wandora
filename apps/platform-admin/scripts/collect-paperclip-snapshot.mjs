@@ -6,6 +6,8 @@ const SAFE_MODEL_PROVIDER = /^[a-z][a-z0-9_-]{1,40}$/;
 const SAFE_MODEL_ID = /^[A-Za-z0-9._/-]{1,160}$/;
 const SAFE_IDENTITY = /^[A-Za-z0-9._-]{1,80}$/;
 const SAFE_SOURCE = /^[A-Za-z0-9._:-]{1,120}$/;
+const FORBIDDEN_KEYS = new Set(['secretId', 'accessToken', 'refreshToken', 'refresh_token', 'access_token', 'apiKey', 'password', 'authorization', 'secret']);
+const FINANCIAL_PATTERN = /stripe|pagamento|payment|invoice|fatura|charge|cobran|refund|reembol|billing|finance|pre[cç]o|price|subscription|assinatura|transfer|pix|cart[aã]o|bank/i;
 
 function agentModel(agent) {
   const raw = agent?.adapterConfig?.model;
@@ -25,6 +27,13 @@ function agentKeyCustody(agent) {
     : 'missing';
 }
 
+function agentInstructions(agent) {
+  if (typeof agent?.capabilities === 'string' && agent.capabilities.trim()) return agent.capabilities.trim().slice(0, 4000);
+  const managed = agent?.metadata?.pluginManagedAgent?.instructions;
+  if (typeof managed === 'string' && managed.trim()) return managed.trim().slice(0, 4000);
+  return null;
+}
+
 function normalizeAgents(value) {
   const list = Array.isArray(value) ? value : Array.isArray(value?.agents) ? value.agents : [];
   return list
@@ -39,6 +48,10 @@ function normalizeAgents(value) {
       reportsTo: typeof agent.reportsTo === 'string' ? agent.reportsTo : null,
       model: agentModel(agent),
       keyCustody: agentKeyCustody(agent),
+      instructions: agentInstructions(agent),
+      lastHeartbeatAt: typeof agent.lastHeartbeatAt === 'string' && !Number.isNaN(Date.parse(agent.lastHeartbeatAt))
+        ? agent.lastHeartbeatAt
+        : null,
     }));
 }
 
@@ -73,6 +86,80 @@ function companyPackages(companyStatus, connections) {
   return packages;
 }
 
+function stripSecrets(value, depth = 0) {
+  if (depth > 8 || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.slice(0, 20).map((item) => stripSecrets(item, depth + 1));
+  const result = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (FORBIDDEN_KEYS.has(key)) continue;
+    result[key] = stripSecrets(child, depth + 1);
+  }
+  return result;
+}
+
+function normalizeWorkHistory(payload, agents) {
+  const list = Array.isArray(payload) ? payload : Array.isArray(payload?.issues) ? payload.issues : [];
+  const names = new Map(agents.map((agent) => [agent.id, agent.name]));
+  return list
+    .filter((issue) => SAFE_IDENTITY.test(issue?.id ?? '') && typeof issue?.title === 'string' && issue.title.trim())
+    .slice(0, 25)
+    .map((issue) => ({
+      id: issue.id,
+      identifier: typeof issue.identifier === 'string' ? issue.identifier.slice(0, 40) : null,
+      title: issue.title.trim().slice(0, 300),
+      status: typeof issue.status === 'string' ? issue.status.slice(0, 40) : null,
+      assigneeAgentId: typeof issue.assigneeAgentId === 'string' ? issue.assigneeAgentId : null,
+      assigneeName: typeof issue.assigneeAgentId === 'string' ? names.get(issue.assigneeAgentId) ?? null : null,
+      createdAt: typeof issue.createdAt === 'string' ? issue.createdAt : null,
+      startedAt: typeof issue.startedAt === 'string' ? issue.startedAt : null,
+      completedAt: typeof issue.completedAt === 'string' ? issue.completedAt : null,
+      updatedAt: typeof issue.updatedAt === 'string' ? issue.updatedAt : null,
+    }));
+}
+
+function normalizeApprovals(payload) {
+  const list = Array.isArray(payload) ? payload : Array.isArray(payload?.approvals) ? payload.approvals : [];
+  return list
+    .filter((approval) => SAFE_IDENTITY.test(approval?.id ?? ''))
+    .slice(0, 25)
+    .map((approval) => {
+      const payloadText = approval.payload ? JSON.stringify(stripSecrets(approval.payload)).slice(0, 560) : '';
+      const title = typeof approval.payload?.title === 'string'
+        ? approval.payload.title.slice(0, 300)
+        : typeof approval.payload?.toolName === 'string'
+          ? `Escrita pendente: ${approval.payload.toolName}`.slice(0, 300)
+          : `Aprovação pendente (${typeof approval.type === 'string' ? approval.type : 'approval'})`;
+      const summary = payloadText || null;
+      const text = `${title} ${summary ?? ''} ${approval.type ?? ''}`;
+      return {
+        id: approval.id,
+        type: typeof approval.type === 'string' ? approval.type.slice(0, 60) : null,
+        status: typeof approval.status === 'string' ? approval.status : 'pending',
+        title,
+        summary,
+        requestedByAgentId: typeof approval.requestedByAgentId === 'string' ? approval.requestedByAgentId : null,
+        createdAt: typeof approval.createdAt === 'string' ? approval.createdAt : null,
+        financial: FINANCIAL_PATTERN.test(text),
+      };
+    });
+}
+
+function costSummary(dashboard, agents, approvals) {
+  const tokensTotal = agents.reduce((total, agent) => total + (agent.tokens?.total ?? 0), 0);
+  const costTotalCents = agents.reduce((total, agent) => total + (agent.costCents ?? 0), 0);
+  const unpricedAgents = agents.filter((agent) => (agent.tokens?.total ?? 0) > 0 && (agent.costCents ?? 0) === 0).length;
+  return {
+    monthSpendCents: Number.isInteger(dashboard?.costs?.monthSpendCents) ? dashboard.costs.monthSpendCents : 0,
+    monthBudgetCents: Number.isInteger(dashboard?.costs?.monthBudgetCents) ? dashboard.costs.monthBudgetCents : 0,
+    tokensTotal,
+    costTotalCents,
+    unpricedAgents,
+    openTasks: Number.isInteger(dashboard?.tasks?.open) ? dashboard.tasks.open : 0,
+    doneTasks: Number.isInteger(dashboard?.tasks?.done) ? dashboard.tasks.done : 0,
+    pendingApprovals: Number.isInteger(dashboard?.pendingApprovals) ? dashboard.pendingApprovals : approvals.length,
+  };
+}
+
 export async function collectPaperclipSnapshot({
   apiBase,
   token,
@@ -84,12 +171,19 @@ export async function collectPaperclipSnapshot({
   if (typeof token !== 'string' || token.trim().length < 8) throw new Error('Paperclip operator token is required.');
   const base = apiBase.replace(/\/+$/, '');
 
-  const get = async (path) => {
-    const response = await fetchImpl(`${base}${path}`, {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
-    });
+  const get = async (path, { optional = false } = {}) => {
+    let response;
+    try {
+      response = await fetchImpl(`${base}${path}`, {
+        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (error) {
+      if (optional) return null;
+      throw error;
+    }
+    if (optional && response.status === 404) return null;
     if (!response.ok) throw new Error(`Paperclip API ${path} returned HTTP ${response.status}.`);
     return response.json();
   };
@@ -101,12 +195,31 @@ export async function collectPaperclipSnapshot({
   const companies = [];
   for (const company of companiesList) {
     if (!SAFE_IDENTITY.test(company?.id ?? '') || typeof company?.name !== 'string' || !company.name.trim()) continue;
-    const [agentsPayload, connectionsPayload] = await Promise.all([
-      get(`/api/companies/${encodeURIComponent(company.id)}/agents`),
-      get(`/api/companies/${encodeURIComponent(company.id)}/tools/connections`),
+    const companyId = encodeURIComponent(company.id);
+    const [agentsPayload, connectionsPayload, issuesPayload, dashboardPayload, approvalsPayload] = await Promise.all([
+      get(`/api/companies/${companyId}/agents`),
+      get(`/api/companies/${companyId}/tools/connections`),
+      get(`/api/companies/${companyId}/issues?limit=25`, { optional: true }),
+      get(`/api/companies/${companyId}/dashboard`, { optional: true }),
+      get(`/api/companies/${companyId}/approvals?status=pending`, { optional: true }),
     ]);
     const agents = normalizeAgents(agentsPayload);
+    const runtimeStates = await Promise.all(agents.map((agent) => (
+      get(`/api/agents/${encodeURIComponent(agent.id)}/runtime-state`, { optional: true })
+    )));
+    for (let index = 0; index < agents.length; index += 1) {
+      const state = runtimeStates[index];
+      if (!state || typeof state !== 'object') continue;
+      const input = Number.isInteger(state.totalInputTokens) && state.totalInputTokens > 0 ? state.totalInputTokens : 0;
+      const output = Number.isInteger(state.totalOutputTokens) && state.totalOutputTokens > 0 ? state.totalOutputTokens : 0;
+      const cached = Number.isInteger(state.totalCachedInputTokens) && state.totalCachedInputTokens > 0 ? state.totalCachedInputTokens : 0;
+      agents[index].tokens = { input, output, cached, total: input + output };
+      agents[index].costCents = Number.isInteger(state.totalCostCents) && state.totalCostCents >= 0 ? state.totalCostCents : null;
+      agents[index].lastRunStatus = typeof state.lastRunStatus === 'string' ? state.lastRunStatus : null;
+    }
     const connectors = normalizeConnections(connectionsPayload);
+    const workHistory = normalizeWorkHistory(issuesPayload, agents);
+    const approvals = normalizeApprovals(approvalsPayload);
     const status = typeof company.status === 'string' ? company.status : 'active';
     companies.push({
       id: company.id,
@@ -116,6 +229,9 @@ export async function collectPaperclipSnapshot({
       packages: companyPackages(status, connectors),
       agents,
       connectors,
+      workHistory,
+      approvals,
+      costSummary: costSummary(dashboardPayload, agents, approvals),
     });
   }
   companies.sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));

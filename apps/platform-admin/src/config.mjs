@@ -20,10 +20,35 @@ const optionalFile = (env, name) => {
   return value;
 };
 
+const optionalString = (env, name, pattern, max = 1024) => {
+  const value = env[name]?.trim();
+  if (!value) return undefined;
+  if (value.length > max || value.includes('\0') || (pattern && !pattern.test(value))) {
+    throw new Error(`${name} is invalid.`);
+  }
+  return value;
+};
+
 const port = (value) => {
   const parsed = Number(value ?? 8790);
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) throw new Error('PORT is invalid.');
   return parsed;
+};
+
+const refreshMs = (value) => {
+  if (value === undefined || value === null || String(value).trim() === '') return 60_000;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 10_000 || parsed > 3_600_000) {
+    throw new Error('WANDORA_OFFICE_REFRESH_MS must be between 10000 and 3600000.');
+  }
+  return parsed;
+};
+
+const safeUrl = (value, name) => {
+  let url;
+  try { url = new URL(value); } catch { throw new Error(`${name} is invalid.`); }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`${name} must use HTTP or HTTPS.`);
+  return url.toString().replace(/\/+$/, '');
 };
 
 export async function loadConfig(env = process.env) {
@@ -36,9 +61,42 @@ export async function loadConfig(env = process.env) {
   }
 
   const clientsFile = optionalFile(env, 'WANDORA_PLATFORM_ADMIN_CLIENTS_FILE');
+  const officeDataDir = optionalFile(env, 'WANDORA_OFFICE_DATA_DIR');
+  const hostDataPath = optionalFile(env, 'WANDORA_HOST_DATA_PATH');
+  const paperclipApiBase = optionalString(env, 'WANDORA_PAPERCLIP_API_BASE', /^https?:\/\/\S+$/, 512);
+  const paperclipAuthFile = optionalFile(env, 'WANDORA_PAPERCLIP_AUTH_FILE');
+  const stripeKeyFile = optionalFile(env, 'WANDORA_STRIPE_TEST_SECRET_KEY_FILE');
+  const stripeApiBase = optionalString(env, 'WANDORA_STRIPE_API_BASE', /^https?:\/\/\S+$/, 512);
+
+  const extras = {};
+  if (officeDataDir) extras.dataDir = officeDataDir;
+  if (hostDataPath) extras.hostDataPath = hostDataPath;
+  if (paperclipApiBase || paperclipAuthFile) {
+    if (!paperclipApiBase || !paperclipAuthFile) {
+      throw new Error('WANDORA_PAPERCLIP_API_BASE and WANDORA_PAPERCLIP_AUTH_FILE must be set together.');
+    }
+    extras.paperclip = { apiBase: safeUrl(paperclipApiBase, 'WANDORA_PAPERCLIP_API_BASE'), authFile: paperclipAuthFile };
+  }
+  if (stripeKeyFile) {
+    let stripeKey;
+    try {
+      stripeKey = (await readFile(stripeKeyFile, 'utf8')).trim();
+    } catch {
+      throw new Error('Stripe test secret key file could not be read.');
+    }
+    if (!/^(sk|rk)_test_[A-Za-z0-9_]{8,}$/.test(stripeKey)) {
+      throw new Error('Stripe key must be a test-mode secret key (sk_test_ or rk_test_).');
+    }
+    extras.stripe = {
+      secretKey: stripeKey,
+      apiBase: stripeApiBase ? safeUrl(stripeApiBase, 'WANDORA_STRIPE_API_BASE') : 'https://api.stripe.com',
+    };
+  }
+  if (env.WANDORA_OFFICE_REFRESH_MS?.trim()) extras.refreshMs = refreshMs(env.WANDORA_OFFICE_REFRESH_MS);
+
   const authEnabled = enabled(env.WANDORA_PLATFORM_ADMIN_AUTH_ENABLED, 'WANDORA_PLATFORM_ADMIN_AUTH_ENABLED');
   if (!authEnabled) {
-    return { port: port(env.PORT), ...(clientsFile ? { clientsFile } : {}), auth: undefined };
+    return { port: port(env.PORT), ...(clientsFile ? { clientsFile } : {}), ...extras, auth: undefined };
   }
 
   const jwksUrl = required(env, 'WANDORA_AUTH_JWKS_URL');
@@ -74,6 +132,7 @@ export async function loadConfig(env = process.env) {
   return {
     port: port(env.PORT),
     ...(clientsFile ? { clientsFile } : {}),
+    ...extras,
     auth: {
       jwksUrl,
       issuer,
