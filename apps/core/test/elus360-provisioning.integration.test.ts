@@ -3,6 +3,7 @@ import test, { after } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import type { OrganizationAdapterProvider } from '../src/organization-adapter/contracts.js';
+import { paperclipManagedAgentRef } from '../src/organization-adapter/paperclip-provider.js';
 import { OrganizationAdapterService } from '../src/organization-adapter/service.js';
 import { Elus360ProvisioningError, Elus360ProvisioningService } from '../src/provisioning/elus360-provisioning.js';
 
@@ -24,7 +25,7 @@ class MemoryProvider implements OrganizationAdapterProvider {
     const key = `${input.providerCompanyRef}:${input.catalogKey}`;
     let ref = this.resources.get(key);
     if (!ref) {
-      ref = `managed:${input.providerCompanyRef}:${input.catalogKey}`;
+      ref = paperclipManagedAgentRef(input.providerCompanyRef, input.catalogKey);
       this.resources.set(key, ref);
     }
     return { providerAgentRef: ref };
@@ -33,7 +34,7 @@ class MemoryProvider implements OrganizationAdapterProvider {
   async activateCatalogEmployee(input: { providerCompanyRef: string; catalogKey: string }) {
     this.activateCalls += 1;
     const key = `${input.providerCompanyRef}:${input.catalogKey}`;
-    const ref = this.resources.get(key) ?? `managed:${input.providerCompanyRef}:${input.catalogKey}`;
+    const ref = this.resources.get(key) ?? paperclipManagedAgentRef(input.providerCompanyRef, input.catalogKey);
     this.resources.set(key, ref);
     return { providerAgentRef: ref };
   }
