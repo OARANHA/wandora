@@ -95,6 +95,9 @@ export class PlatformOperatorVerifier {
       throw new PlatformAuthError('unauthorized', 'JWT signature is invalid.');
     }
     if (!this.options.subjects.has(payload.sub)) throw new PlatformAuthError('forbidden', 'Identity is not a Platform Operator.');
-    return { subject: payload.sub };
+    return {
+      subject: payload.sub,
+      ...(typeof payload.email === 'string' && payload.email.length > 0 && payload.email.length <= 320 ? { email: payload.email } : {}),
+    };
   }
 }

@@ -60,9 +60,15 @@ jobs:
           WANDORA_AUTH_PUBLISHABLE_KEY_FILE: /tmp/platform-publishable-key
           WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /tmp/platform-operators
           WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /tmp/platform-clients-snapshot.json
+          WANDORA_OFFICE_DATA_HOST_DIR: /tmp/platform-office-data
+          WANDORA_PAPERCLIP_AUTH_HOST_FILE: /tmp/platform-paperclip-auth.json
+          WANDORA_STRIPE_KEY_HOST_FILE: /tmp/platform-stripe-test-key
         run: |
           echo '{"generatedAt":"2026-12-27T00:00:00.000Z","clients":[]}' > /tmp/platform-clients-snapshot.json
           echo 'sb_publishable_ci_placeholder_key' > /tmp/platform-publishable-key
+          mkdir -p /tmp/platform-office-data
+          echo '{"token":"ci-placeholder"}' > /tmp/platform-paperclip-auth.json
+          echo 'sk_test_ci_placeholder_key' > /tmp/platform-stripe-test-key
           base="$(docker compose -f infra/stacks/platform-admin/compose.yaml config)"
           auth="$(docker compose -f infra/stacks/platform-admin/compose.yaml -f infra/stacks/platform-admin/compose.auth.yaml config)"
           ! grep -q '^ *ports:' <<<"$base"
@@ -82,9 +88,24 @@ jobs:
           grep -q 'WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /run/secrets/platform_clients_snapshot' <<<"$auth"
           grep -q 'source: /tmp/platform-clients-snapshot.json' <<<"$auth"
           grep -q 'target: /run/secrets/platform_clients_snapshot' <<<"$auth"
+          grep -q 'WANDORA_OFFICE_DATA_DIR: /data' <<<"$auth"
+          grep -q 'WANDORA_PAPERCLIP_API_BASE: http://wandora-paperclip:3100' <<<"$auth"
+          grep -q 'WANDORA_PAPERCLIP_AUTH_FILE: /run/secrets/paperclip_operator_auth.json' <<<"$auth"
+          grep -q 'WANDORA_HOST_DATA_PATH: /data' <<<"$auth"
+          grep -q 'WANDORA_OFFICE_REFRESH_MS: "60000"' <<<"$auth"
+          grep -q 'WANDORA_STRIPE_TEST_SECRET_KEY_FILE: /run/secrets/stripe_test_secret_key' <<<"$auth"
+          grep -q 'source: /tmp/platform-office-data' <<<"$auth"
+          grep -q 'target: /data' <<<"$auth"
+          grep -q 'source: /tmp/platform-paperclip-auth.json' <<<"$auth"
+          grep -q 'target: /run/secrets/paperclip_operator_auth.json' <<<"$auth"
+          grep -q 'source: /tmp/platform-stripe-test-key' <<<"$auth"
+          grep -q 'target: /run/secrets/stripe_test_secret_key' <<<"$auth"
           grep -q 'read_only: true' <<<"$auth"
           grep -q 'wandora-platform-auth-egress' <<<"$auth"
           grep -q 'wandora-operator' <<<"$auth"
+          grep -q 'wandora-core' <<<"$auth"
           ! grep -q 'wandora-edge' <<<"$auth"
+          ! grep -q 'WANDORA_STRIPE_TEST_SECRET_KEY:' <<<"$auth"
+          ! grep -q 'sk_test_ci_placeholder_key' <<<"$auth"
           ! grep -q 'WANDORA_PLATFORM_ADMIN_DB_' <<<"$auth"
           ! grep -q 'DATABASE_URL' <<<"$auth"

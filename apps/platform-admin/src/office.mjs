@@ -13,6 +13,9 @@ const COMPANY_STATUSES = new Set(['active', 'paused', 'archived']);
 const AGENT_STATUSES = new Set(['idle', 'paused', 'running', 'error', 'pending', 'archived']);
 const CONNECTOR_STATUSES = new Set(['active', 'draft', 'paused', 'disabled', 'error']);
 const KEY_CUSTODY = new Set(['paperclip_secret_ref', 'missing', 'not_applicable']);
+const APPROVAL_STATUSES = new Set(['pending', 'revision_requested', 'approved', 'rejected', 'cancelled']);
+const FINANCIAL_PATTERN = /stripe|pagamento|payment|invoice|fatura|charge|cobran|refund|reembol|billing|finance|pre[cç]o|price|subscription|assinatura|transfer|pix|cart[aã]o|bank/i;
+const FORBIDDEN_KEYS = new Set(['secretId', 'accessToken', 'refreshToken', 'refresh_token', 'access_token', 'apiKey', 'password', 'authorization', 'secret']);
 
 export class OfficeSourceError extends Error {
   constructor(code, message) {
@@ -28,8 +31,23 @@ const nonEmpty = (value, max = 200) => typeof value === 'string' && value.trim()
 const optionalString = (value, max, pattern) => value === undefined || value === null
   || (typeof value === 'string' && value.trim().length <= max && (!pattern || pattern.test(value.trim())));
 const isoDate = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value));
+const optionalIso = (value) => value === undefined || value === null || isoDate(value);
 const safeInteger = (value, min, max) => value === undefined || value === null
   || (Number.isInteger(value) && value >= min && value <= max);
+const optionalCount = (value, max = 1_000_000_000) => value === undefined || value === null
+  || (Number.isInteger(value) && value >= 0 && value <= max);
+
+function assertSecretless(value, depth = 0) {
+  if (depth > 12 || value === null || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const item of value) assertSecretless(item, depth + 1);
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) throw invalid('Office snapshot contains a forbidden secret field.');
+    assertSecretless(value[key], depth + 1);
+  }
+}
 
 function normalizeModel(value) {
   if (value === undefined || value === null) return null;
@@ -46,6 +64,20 @@ function normalizeModel(value) {
   return { providerId, modelId, source: 'agent' };
 }
 
+function normalizeTokens(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid('Agent tokens must be an object.');
+  const fields = ['input', 'output', 'cached', 'total'];
+  if (Object.keys(value).some((key) => !fields.includes(key))) throw invalid('Agent tokens contains unsupported fields.');
+  const tokens = {};
+  for (const field of fields) {
+    const raw = value[field] ?? 0;
+    if (!Number.isInteger(raw) || raw < 0 || raw > 1_000_000_000_000) throw invalid('Agent token count is invalid.');
+    tokens[field] = raw;
+  }
+  return tokens;
+}
+
 function normalizeAgent(value) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid('Agent entry must be an object.');
   if (!IDENTITY.test(value.id ?? '') || !nonEmpty(value.name)) throw invalid('Agent id or name is invalid.');
@@ -54,6 +86,12 @@ function normalizeAgent(value) {
   if (!optionalString(value.title, 120)) throw invalid('Agent title is invalid.');
   if (!optionalString(value.adapterType, 80, SOURCE_KEY)) throw invalid('Agent adapter type is invalid.');
   if (!optionalString(value.reportsTo, 80, IDENTITY)) throw invalid('Agent manager reference is invalid.');
+  if (!optionalString(value.instructions, 4000)) throw invalid('Agent instructions are invalid.');
+  if (!optionalString(value.lastRunStatus, 40, SOURCE_KEY)) throw invalid('Agent last run status is invalid.');
+  if (value.lastHeartbeatAt !== undefined && value.lastHeartbeatAt !== null && !isoDate(value.lastHeartbeatAt)) {
+    throw invalid('Agent last heartbeat is invalid.');
+  }
+  if (!optionalCount(value.costCents)) throw invalid('Agent cost is invalid.');
   const keyCustody = value.keyCustody ?? 'not_applicable';
   if (!KEY_CUSTODY.has(keyCustody)) throw invalid('Agent key custody is invalid.');
   return {
@@ -66,6 +104,11 @@ function normalizeAgent(value) {
     reportsTo: value.reportsTo ?? null,
     model: normalizeModel(value.model),
     keyCustody,
+    instructions: value.instructions?.trim() || null,
+    lastHeartbeatAt: value.lastHeartbeatAt ?? null,
+    lastRunStatus: value.lastRunStatus?.trim() || null,
+    tokens: normalizeTokens(value.tokens),
+    costCents: value.costCents ?? null,
   };
 }
 
@@ -87,6 +130,65 @@ function normalizeConnector(value) {
     installedAgents: value.installedAgents ?? null,
     askFirstTools: value.askFirstTools ?? null,
   };
+}
+
+function normalizeWorkItem(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid('Work history entry must be an object.');
+  if (!IDENTITY.test(value.id ?? '') || !optionalString(value.identifier, 40, SOURCE_KEY)) throw invalid('Work history id is invalid.');
+  if (!nonEmpty(value.title, 300)) throw invalid('Work history title is invalid.');
+  if (!optionalString(value.status, 40, SOURCE_KEY)) throw invalid('Work history status is invalid.');
+  if (!optionalString(value.assigneeAgentId, 80, IDENTITY)) throw invalid('Work history assignee is invalid.');
+  if (!optionalString(value.assigneeName, 120)) throw invalid('Work history assignee name is invalid.');
+  for (const field of ['createdAt', 'startedAt', 'completedAt', 'updatedAt']) {
+    if (value[field] !== undefined && value[field] !== null && !isoDate(value[field])) throw invalid('Work history date is invalid.');
+  }
+  return {
+    id: value.id,
+    identifier: value.identifier?.trim() || null,
+    title: value.title.trim(),
+    status: value.status?.trim() || null,
+    assigneeAgentId: value.assigneeAgentId ?? null,
+    assigneeName: value.assigneeName?.trim() || null,
+    createdAt: value.createdAt ?? null,
+    startedAt: value.startedAt ?? null,
+    completedAt: value.completedAt ?? null,
+    updatedAt: value.updatedAt ?? null,
+  };
+}
+
+function normalizeApproval(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid('Approval entry must be an object.');
+  if (!IDENTITY.test(value.id ?? '')) throw invalid('Approval id is invalid.');
+  if (!optionalString(value.type, 60, SOURCE_KEY)) throw invalid('Approval type is invalid.');
+  if (!optionalString(value.status, 40) || (value.status && !APPROVAL_STATUSES.has(value.status))) throw invalid('Approval status is invalid.');
+  if (!optionalString(value.title, 300)) throw invalid('Approval title is invalid.');
+  if (!optionalString(value.summary, 600)) throw invalid('Approval summary is invalid.');
+  if (!optionalString(value.requestedByAgentId, 80, IDENTITY)) throw invalid('Approval requester is invalid.');
+  if (!optionalIso(value.createdAt)) throw invalid('Approval date is invalid.');
+  const text = `${value.title ?? ''} ${value.summary ?? ''} ${value.type ?? ''}`;
+  return {
+    id: value.id,
+    type: value.type?.trim() || null,
+    status: value.status?.trim() || 'pending',
+    title: value.title?.trim() || null,
+    summary: value.summary?.trim() || null,
+    requestedByAgentId: value.requestedByAgentId ?? null,
+    createdAt: value.createdAt ?? null,
+    financial: value.financial === true || FINANCIAL_PATTERN.test(text),
+  };
+}
+
+function normalizeCostSummary(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid('Company cost summary is invalid.');
+  const allowed = ['monthSpendCents', 'monthBudgetCents', 'tokensTotal', 'costTotalCents', 'unpricedAgents', 'openTasks', 'doneTasks', 'pendingApprovals'];
+  if (Object.keys(value).some((key) => !allowed.includes(key))) throw invalid('Company cost summary contains unsupported fields.');
+  const result = {};
+  for (const key of allowed) {
+    if (!optionalCount(value[key])) throw invalid('Company cost summary value is invalid.');
+    result[key] = value[key] ?? 0;
+  }
+  return result;
 }
 
 function deriveHealth(company) {
@@ -139,6 +241,10 @@ function normalizeCompany(value) {
   }
   const agents = value.agents.map(normalizeAgent);
   const connectors = value.connectors.map(normalizeConnector);
+  const workHistory = value.workHistory === undefined || value.workHistory === null ? [] : value.workHistory;
+  if (!Array.isArray(workHistory) || workHistory.length > 50) throw invalid('Company work history is invalid.');
+  const approvals = value.approvals === undefined || value.approvals === null ? [] : value.approvals;
+  if (!Array.isArray(approvals) || approvals.length > 50) throw invalid('Company approvals are invalid.');
   const company = {
     id: value.id,
     name: value.name.trim(),
@@ -147,6 +253,9 @@ function normalizeCompany(value) {
     packages: value.packages.map((key) => ({ key, label: PRODUCT_LABELS.get(key) })),
     agents,
     connectors,
+    workHistory: workHistory.map(normalizeWorkItem),
+    approvals: approvals.map(normalizeApproval),
+    costSummary: normalizeCostSummary(value.costSummary),
   };
   company.health = normalizeHealth(value.health, company);
   return company;
@@ -168,6 +277,7 @@ export async function loadOfficeSnapshot(filePath) {
   } catch {
     throw new OfficeSourceError('office-source-invalid', 'Office snapshot is not valid JSON.');
   }
+  assertSecretless(parsed);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)
     || !isoDate(parsed.generatedAt) || !Array.isArray(parsed.companies) || parsed.companies.length > 1000) {
     throw new OfficeSourceError('office-source-invalid', 'Office snapshot header is invalid.');

@@ -175,7 +175,7 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
       return new Response(JSON.stringify([
         {
           id: '96aa56f8-2b85-4585-92ce-540d5e890daf', name: 'Ana', title: 'Comercial Digital', role: 'ceo', status: 'idle',
-          adapterType: 'wandora_mastra', reportsTo: null,
+          adapterType: 'wandora_mastra', reportsTo: null, capabilities: 'Atendimento comercial supervisionado pela Wandora.',
           adapterConfig: {
             model: { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
             env: { WANDORA_MODEL_API_KEY: { type: 'secret_ref', secretId, version: 'latest' } },
@@ -190,6 +190,22 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
         ],
       }), { status: 200 });
     }
+    if (path.endsWith('/issues')) {
+      return new Response(JSON.stringify([
+        { id: 'a8fffd06-8df0-48a6-8e52-24cd49519cea', identifier: 'WANAA-9', title: 'Prova ELUS360', status: 'done', assigneeAgentId: '96aa56f8-2b85-4585-92ce-540d5e890daf', createdAt: '2026-12-27T08:00:00.000Z', completedAt: '2026-12-27T08:01:00.000Z' },
+      ]), { status: 200 });
+    }
+    if (path.endsWith('/dashboard')) {
+      return new Response(JSON.stringify({ tasks: { open: 1, done: 6 }, costs: { monthSpendCents: 0, monthBudgetCents: 0 }, pendingApprovals: 1 }), { status: 200 });
+    }
+    if (path.endsWith('/approvals')) {
+      return new Response(JSON.stringify([
+        { id: 'approval-1', type: 'request_board_approval', status: 'pending', requestedByAgentId: '96aa56f8-2b85-4585-92ce-540d5e890daf', createdAt: '2026-12-27T08:02:00.000Z', payload: { toolName: 'stripe_refund', secretId: 'must-not-leak' } },
+      ]), { status: 200 });
+    }
+    if (path.includes('/runtime-state')) {
+      return new Response(JSON.stringify({ totalInputTokens: 100, totalOutputTokens: 20, totalCachedInputTokens: 10, totalCostCents: 0, lastRunStatus: 'succeeded' }), { status: 200 });
+    }
     return new Response('{}', { status: 404 });
   };
   const snapshot = await collectPaperclipSnapshot({
@@ -198,7 +214,7 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
     fetchImpl: mockFetch,
     now: () => new Date('2026-12-27T08:10:00.000Z'),
   });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 7);
   assert.equal(calls.every((call) => call.authorization === `Bearer ${token}`), true);
   assert.equal(snapshot.generatedAt, '2026-12-27T08:10:00.000Z');
   assert.equal(snapshot.companies[0].name, 'Wandora');
@@ -209,10 +225,19 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
     source: 'agent',
   });
   assert.equal(snapshot.companies[0].agents[0].keyCustody, 'paperclip_secret_ref');
+  assert.equal(snapshot.companies[0].agents[0].instructions, 'Atendimento comercial supervisionado pela Wandora.');
+  assert.deepEqual(snapshot.companies[0].agents[0].tokens, { input: 100, output: 20, cached: 10, total: 120 });
+  assert.equal(snapshot.companies[0].agents[0].lastRunStatus, 'succeeded');
   assert.equal(snapshot.companies[0].connectors[0].source, 'plugin-elus360');
+  assert.equal(snapshot.companies[0].workHistory.length, 1);
+  assert.equal(snapshot.companies[0].workHistory[0].identifier, 'WANAA-9');
+  assert.equal(snapshot.companies[0].approvals.length, 1);
+  assert.equal(snapshot.companies[0].approvals[0].financial, true);
+  assert.equal(snapshot.companies[0].costSummary.pendingApprovals, 1);
   const serialized = JSON.stringify(snapshot);
   assert.equal(serialized.includes(secretId), false);
   assert.equal(serialized.includes(token), false);
+  assert.equal(serialized.includes('must-not-leak'), false);
   await assert.rejects(
     () => collectPaperclipSnapshot({ apiBase: 'http://x', token: 'short', fetchImpl: mockFetch }),
     /token is required/,

@@ -1,7 +1,12 @@
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { PlatformAuthError, PlatformOperatorVerifier } from './auth.mjs';
 import { ClientsSourceError, loadClientsSnapshot } from './clients.mjs';
 import { OfficeSourceError, loadOfficeSnapshot } from './office.mjs';
+import { computeAlerts } from './health.mjs';
+import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
+import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
+import { readAudit } from './audit.mjs';
 
 const json = (response, status, body) => {
   const payload = JSON.stringify(body);
@@ -33,288 +38,1390 @@ const ADMIN_PAGE = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wandora · Escritório do Aranha</title>
 <style>
-  :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; }
-  body { margin: 0; background: #f6f3e9; color: #121212; }
-  main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 64px; }
-  h1 { margin: 0 0 4px; font-size: 1.7rem; }
-  h2 { margin: 0 0 12px; font-size: 1.15rem; }
-  .sub { color: #666; margin: 0 0 22px; font-size: .95rem; }
-  .panel { background: #fff; border: 1px solid #d9d4c6; border-radius: 12px; padding: 18px; margin-bottom: 18px; }
-  .auth { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  input[type=email], input[type=password] { flex: 1 1 220px; padding: 10px 12px; border: 1px solid #bdb7a6; border-radius: 8px; font: inherit; }
-  button:disabled { opacity: .55; cursor: not-allowed; }
-  button { padding: 10px 14px; border: 0; border-radius: 8px; background: #121212; color: #fff; font-weight: 700; cursor: pointer; }
-  button.secondary { background: transparent; color: #121212; border: 1px solid #bdb7a6; }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
-  table { width: 100%; border-collapse: collapse; font-size: .93rem; }
-  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #ece8dc; vertical-align: top; }
-  th { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: #666; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
-  .green { background: #1f9d55; } .yellow { background: #e0a100; } .red { background: #d8342f; }
-  .muted { color: #777; } .error { color: #b42318; white-space: pre-wrap; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
-  .card { background: #fff; border: 1px solid #d9d4c6; border-radius: 10px; padding: 12px 14px; }
-  .card b { display: block; font-size: 1.5rem; margin-top: 4px; }
-  .small { font-size: .8rem; color: #666; }
-  .company { border-top: 1px solid #ece8dc; padding: 16px 0; }
-  .company:first-child { border-top: 0; padding-top: 0; }
-  .company-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 10px; }
-  .company-name { font-weight: 800; font-size: 1.05rem; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .74rem; background: #f0ede3; color: #333; margin: 0 4px 4px 0; }
-  .badge.warn { background: #fff3d6; color: #7a5600; }
-  .badge.bad { background: #fde7e5; color: #971b14; }
-  .badge.ok { background: #e3f6eb; color: #126437; }
-  .company-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
-  @media (max-width: 800px) { .company-grid { grid-template-columns: 1fr; } }
-  .list-title { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: #666; margin: 0 0 6px; }
-  .row { padding: 8px 0; border-bottom: 1px solid #f0ede3; font-size: .9rem; }
-  .row:last-child { border-bottom: 0; }
-  .row-main { font-weight: 600; }
-  .row-meta { color: #555; font-size: .82rem; margin-top: 2px; }
-  .chip { display: inline-block; background: #f6f3e9; border: 1px solid #e1dbcd; border-radius: 8px; padding: 5px 8px; margin: 0 6px 6px 0; font-size: .82rem; }
-  .reasons { color: #7a5600; font-size: .82rem; margin-top: 6px; }
+  :root {
+    color-scheme: light;
+    --paper: #F8F4E8;
+    --paper-2: #F1ECDC;
+    --ink: #09090B;
+    --ink-2: #17171B;
+    --ink-60: rgba(9, 9, 11, .62);
+    --ink-40: rgba(9, 9, 11, .38);
+    --acid: #D2E823;
+    --acid-dark: #A9BE1B;
+    --card: #FFFFFF;
+    --line: #DDD6C2;
+    --green: #15803D;
+    --green-bg: #E4F6EA;
+    --yellow: #A16207;
+    --yellow-bg: #FDF1D2;
+    --red: #B42318;
+    --red-bg: #FBE7E4;
+    --blue-bg: #E7EEF9;
+    --blue: #1E4E8C;
+    --radius: 14px;
+    --shadow: 0 12px 32px rgba(9, 9, 11, .08);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; }
+  button { cursor: pointer; }
+  [hidden] { display: none !important; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  /* Login */
+  .login-view { min-height: 100vh; display: grid; place-items: center; padding: 28px; background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(210, 232, 35, .22), transparent 60%),
+    radial-gradient(800px 500px at 0% 110%, rgba(9, 9, 11, .08), transparent 60%), var(--paper); }
+  .login-card { width: min(440px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 32px; box-shadow: var(--shadow); }
+  .brand-big { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
+  .brand-mark { width: 42px; height: 42px; display: grid; place-items: center; background: var(--ink); color: var(--acid); font-weight: 900; font-size: 1.25rem; border-radius: 11px; letter-spacing: -.04em; }
+  .brand-big strong { display: block; letter-spacing: .18em; font-size: .9rem; }
+  .brand-big span { display: block; color: var(--ink-60); font-size: .78rem; margin-top: 2px; }
+  .login-card h1 { margin: 0 0 6px; font-size: 1.55rem; letter-spacing: -.02em; }
+  .login-sub { margin: 0 0 22px; color: var(--ink-60); font-size: .93rem; line-height: 1.45; }
+  .field { display: block; margin-bottom: 14px; }
+  .field span { display: block; font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-60); margin-bottom: 6px; }
+  .field input, .field select, .field textarea { width: 100%; padding: 11px 12px; border: 1px solid #C9C2AE; border-radius: 10px; background: #fff; color: var(--ink); outline: none; }
+  .field input:focus, .field select:focus, .field textarea:focus, .toolbar input:focus, .toolbar select:focus { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(210, 232, 35, .55); }
+  .btn { border: 1px solid transparent; border-radius: 10px; padding: 10px 14px; font-weight: 700; font-size: .88rem; background: var(--ink); color: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background .12s ease, border-color .12s ease, transform .12s ease; }
+  .btn:hover { background: #232329; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+  .btn.acid { background: var(--acid); color: var(--ink); }
+  .btn.acid:hover { background: var(--acid-dark); }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn.ghost:hover { background: var(--paper-2); }
+  .btn.danger { background: var(--red); color: #fff; }
+  .btn.danger:hover { background: #951b12; }
+  .btn.small { padding: 6px 10px; font-size: .78rem; border-radius: 8px; }
+  .btn.block { width: 100%; }
+  .login-card .btn.block { padding: 12px 14px; }
+  .login-message { min-height: 20px; margin: 14px 0 0; font-size: .85rem; color: var(--ink-60); }
+  .login-message.error { color: var(--red); }
+  .login-foot { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); font-size: .76rem; color: var(--ink-60); line-height: 1.5; }
+
+  /* Shell */
+  .app-shell { min-height: 100vh; display: grid; grid-template-columns: 244px minmax(0, 1fr); }
+  .sidebar { background: var(--ink); color: #fff; display: flex; flex-direction: column; padding: 22px 14px 18px; position: sticky; top: 0; height: 100vh; }
+  .sidebar-brand { display: flex; gap: 10px; align-items: center; padding: 0 8px 22px; }
+  .sidebar-brand .brand-mark { width: 36px; height: 36px; font-size: 1rem; border-radius: 9px; background: var(--acid); color: var(--ink); }
+  .sidebar-brand strong { display: block; letter-spacing: .18em; font-size: .82rem; }
+  .sidebar-brand span { display: block; font-size: .72rem; color: rgba(255, 255, 255, .56); margin-top: 2px; }
+  .nav { display: flex; flex-direction: column; gap: 4px; }
+  .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 10px 11px; border: 0; border-radius: 10px; background: transparent; color: rgba(255, 255, 255, .72); font-weight: 600; font-size: .88rem; text-align: left; }
+  .nav-item:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+  .nav-item.active { background: var(--acid); color: var(--ink); }
+  .nav-badge { display: inline-block; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 999px; font-size: .7rem; background: rgba(255, 255, 255, .14); color: inherit; }
+  .nav-item.active .nav-badge { background: rgba(9, 9, 11, .14); }
+  .nav-badge.red { background: var(--red); color: #fff; }
+  .sidebar-foot { margin-top: auto; padding: 14px 8px 0; border-top: 1px solid rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .5); font-size: .72rem; line-height: 1.55; }
+  .sidebar-foot b { color: rgba(255, 255, 255, .82); }
+  .main-wrap { min-width: 0; display: flex; flex-direction: column; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 28px 16px; border-bottom: 1px solid var(--line); background: rgba(248, 244, 232, .88); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 5; }
+  .topbar h1 { margin: 0; font-size: 1.4rem; letter-spacing: -.02em; }
+  .topbar p { margin: 3px 0 0; font-size: .82rem; color: var(--ink-60); }
+  .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .live-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-size: .76rem; color: var(--ink-60); white-space: nowrap; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .live-dot.error { background: var(--red); }
+  .account-chip { display: flex; align-items: center; gap: 9px; padding: 6px 8px 6px 6px; border: 1px solid var(--line); background: #fff; border-radius: 12px; }
+  .avatar { width: 34px; height: 34px; border-radius: 9px; background: var(--ink); color: var(--acid); display: grid; place-items: center; font-weight: 800; font-size: .75rem; }
+  .account-chip strong { display: block; font-size: .8rem; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .account-chip span { display: block; font-size: .7rem; color: var(--ink-60); }
+  .content { padding: 24px 28px 48px; max-width: 1440px; width: 100%; }
+
+  /* Generic */
+  .grid { display: grid; gap: 14px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 16px; position: relative; overflow: hidden; }
+  .kpi::after { content: ""; position: absolute; right: -18px; top: -18px; width: 56px; height: 56px; border-radius: 50%; background: var(--paper-2); }
+  .kpi .k { font-size: .72rem; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-60); font-weight: 700; }
+  .kpi .v { font-size: 1.65rem; font-weight: 850; letter-spacing: -.04em; margin-top: 6px; }
+  .kpi .s { font-size: .76rem; color: var(--ink-60); margin-top: 4px; }
+  .kpi.acid { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .kpi.acid .k, .kpi.acid .s { color: rgba(255, 255, 255, .62); }
+  .kpi.acid .v { color: var(--acid); }
+  .kpi.acid::after { background: rgba(210, 232, 35, .12); }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 16px; margin-bottom: 16px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .panel-head h2 { margin: 0; font-size: 1.02rem; letter-spacing: -.01em; }
+  .panel-head p { margin: 3px 0 0; font-size: .78rem; color: var(--ink-60); }
+  .split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .split.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 1080px) { .split, .split.even { grid-template-columns: 1fr; } }
+  .muted { color: var(--ink-60); }
+  .small { font-size: .8rem; }
+  .error { color: var(--red); }
+  .empty { padding: 18px; text-align: center; color: var(--ink-60); font-size: .86rem; border: 1px dashed var(--line); border-radius: 12px; background: var(--paper); }
+
+  /* Pills & badges */
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; background: var(--paper-2); color: var(--ink); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--ink-40); }
+  .dot.green, .pill.green .dot { background: var(--green); }
+  .dot.yellow, .pill.yellow .dot { background: var(--yellow); }
+  .dot.red, .pill.red .dot { background: var(--red); }
+  .dot.gray { background: var(--ink-40); }
+  .pill.green { background: var(--green-bg); color: var(--green); }
+  .pill.yellow { background: var(--yellow-bg); color: var(--yellow); }
+  .pill.red { background: var(--red-bg); color: var(--red); }
+  .pill.blue { background: var(--blue-bg); color: var(--blue); }
+  .pill.dark { background: var(--ink); color: var(--acid); }
+  .pill.outline { background: transparent; border: 1px solid var(--line); color: var(--ink-60); }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 7px; font-size: .71rem; font-weight: 700; background: var(--paper-2); color: var(--ink-60); margin: 0 4px 4px 0; }
+  .badge.acid { background: var(--acid); color: var(--ink); }
+  .badge.dark { background: var(--ink); color: #fff; }
+  .badge.red { background: var(--red-bg); color: var(--red); }
+  .badge.yellow { background: var(--yellow-bg); color: var(--yellow); }
+  .badge.green { background: var(--green-bg); color: var(--green); }
+  .badge.blue { background: var(--blue-bg); color: var(--blue); }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: .69rem; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-60); padding: 0 10px 9px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 11px 10px; border-bottom: 1px solid #EFEADB; font-size: .86rem; vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: #FBFAF4; }
+  .table-wrap { overflow-x: auto; }
+  .cell-main { font-weight: 700; }
+  .cell-sub { font-size: .75rem; color: var(--ink-60); margin-top: 2px; }
+  .reasons { font-size: .75rem; color: var(--yellow); margin-top: 4px; max-width: 280px; }
+
+  /* Toolbar */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  .toolbar input[type=search], .toolbar select { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font-size: .84rem; color: var(--ink); outline: none; }
+  .toolbar input[type=search] { min-width: 220px; flex: 1 1 220px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: #fff; }
+  .seg button { border: 0; background: transparent; padding: 8px 11px; font-size: .8rem; font-weight: 700; color: var(--ink-60); }
+  .seg button.active { background: var(--ink); color: #fff; }
+  .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .company-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 15px; cursor: pointer; transition: box-shadow .12s ease, transform .12s ease, border-color .12s ease; }
+  .company-card:hover { border-color: var(--ink); box-shadow: var(--shadow); transform: translateY(-1px); }
+  .company-card h3 { margin: 0 0 2px; font-size: .98rem; }
+  .company-card .card-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+  .company-card .meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: .78rem; color: var(--ink-60); }
+
+  /* Company detail */
+  .detail-head { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 14px; }
+  .detail-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .detail-title h2 { margin: 0; font-size: 1.5rem; letter-spacing: -.03em; }
+  .detail-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .org-tree { padding-left: 4px; }
+  .org-node { position: relative; margin: 6px 0 6px 0; padding-left: 22px; }
+  .org-node::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .org-node:last-child::before { bottom: auto; height: 20px; }
+  .org-node::after { content: ""; position: absolute; left: 7px; top: 20px; width: 12px; height: 1px; background: var(--line); }
+  .org-node.root { padding-left: 0; }
+  .org-node.root::before, .org-node.root::after { display: none; }
+  .org-card { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: #fff; padding: 9px 12px; border-radius: 11px; min-width: 230px; }
+  .org-card .org-name { font-weight: 800; font-size: .88rem; }
+  .org-card .org-role { font-size: .73rem; color: var(--ink-60); }
+  .org-children { margin-left: 16px; }
+  .employee-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .employee { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fff; }
+  .employee-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
+  .employee h3 { margin: 0; font-size: .95rem; }
+  .soul { background: var(--paper); border: 1px solid #E9E3D1; border-radius: 9px; padding: 9px 10px; font-size: .78rem; color: var(--ink-60); line-height: 1.45; margin: 8px 0 10px; }
+  .soul b { color: var(--ink); display: block; font-size: .66rem; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 3px; }
+  .kv { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .77rem; color: var(--ink-60); }
+  .kv b { color: var(--ink); font-weight: 700; }
+  .employee-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .connector-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #EFEADB; flex-wrap: wrap; }
+  .connector-row:last-child { border-bottom: 0; }
+  .approval-card { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; background: #fff; }
+  .approval-card.financial { border-color: #E7B4AE; background: #FFF9F8; }
+  .approval-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .74rem; background: var(--paper); border: 1px solid #E9E3D1; border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; color: #333; }
+  .bar-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) 120px; gap: 10px; align-items: center; padding: 7px 0; font-size: .8rem; }
+  .bar-track { height: 9px; background: var(--paper-2); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--ink); border-radius: 999px; }
+  .bar-fill.acid { background: var(--acid-dark); }
+
+  /* Alerts & finance */
+  .alert-item { display: flex; gap: 10px; align-items: flex-start; padding: 12px 13px; border: 1px solid var(--line); border-radius: 12px; background: #fff; margin-bottom: 8px; }
+  .alert-item.red { border-left: 4px solid var(--red); }
+  .alert-item.yellow { border-left: 4px solid var(--yellow); }
+  .alert-item .a-title { font-weight: 750; font-size: .87rem; }
+  .alert-item .a-detail { font-size: .78rem; color: var(--ink-60); margin-top: 2px; }
+  .alert-item .a-cat { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-60); font-weight: 700; }
+  .banner { border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: .84rem; border: 1px solid var(--line); background: #fff; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .banner.ok { background: var(--green-bg); border-color: #BFE5CC; color: #0F5C2E; }
+  .banner.warn { background: var(--yellow-bg); border-color: #EEDBAA; color: #7A4B05; }
+  .banner.bad { background: var(--red-bg); border-color: #EBC0BA; color: #8F1C13; }
+  .banner b { font-weight: 800; }
+  .disk-bar { height: 12px; background: var(--paper-2); border-radius: 999px; overflow: hidden; margin: 8px 0 4px; }
+  .disk-fill { height: 100%; border-radius: 999px; background: var(--green); }
+  .disk-fill.yellow { background: var(--yellow); }
+  .disk-fill.red { background: var(--red); }
+  .finance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .finance-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .finance-card .k { font-size: .7rem; text-transform: uppercase; letter-spacing: .09em; color: var(--ink-60); font-weight: 700; }
+  .finance-card .v { font-size: 1.4rem; font-weight: 850; letter-spacing: -.03em; margin-top: 5px; }
+  .finance-card .s { font-size: .76rem; color: var(--ink-60); margin-top: 3px; }
+
+  /* Modal & toast */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(9, 9, 11, .52); display: grid; place-items: center; z-index: 50; padding: 20px; }
+  .modal { width: min(520px, 100%); background: #fff; border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(0, 0, 0, .28); padding: 22px; max-height: 90vh; overflow: auto; }
+  .modal h2 { margin: 0 0 6px; font-size: 1.1rem; }
+  .modal p { margin: 0 0 14px; font-size: .85rem; color: var(--ink-60); line-height: 1.5; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .check { display: flex; gap: 9px; align-items: flex-start; font-size: .83rem; background: var(--yellow-bg); border: 1px solid #EEDBAA; border-radius: 10px; padding: 10px; margin: 10px 0 4px; color: #6D4304; }
+  .check input { margin-top: 2px; }
+  .toast { position: fixed; right: 20px; bottom: 20px; z-index: 60; background: var(--ink); color: #fff; padding: 12px 15px; border-radius: 11px; font-size: .84rem; box-shadow: var(--shadow); max-width: min(360px, calc(100vw - 40px)); }
+  .toast.error { background: var(--red); }
+  .toast.ok { background: #0E5C2D; }
+
+  @media (max-width: 860px) {
+    .app-shell { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; padding: 14px; }
+    .sidebar-brand { padding-bottom: 10px; }
+    .nav { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+    .nav-item { white-space: nowrap; }
+    .sidebar-foot { display: none; }
+    .topbar { position: static; padding: 14px 16px; align-items: flex-start; flex-direction: column; }
+    .content { padding: 16px 14px 40px; }
+    .account-chip strong { max-width: 130px; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>Wandora · Escritório do Aranha</h1>
-  <p class="sub">Somente leitura · empresas, pacotes, modelo por agente, conectores e saúde em semáforo</p>
-  <section class="panel">
-    <div class="auth" id="login-form">
-      <input id="email" type="email" autocomplete="username" placeholder="E-mail do superadmin" aria-label="E-mail do superadmin">
-      <input id="password" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha">
-      <button id="login" type="button">Entrar</button>
+<div id="login-view" class="login-view">
+  <div class="login-card">
+    <div class="brand-big">
+      <span class="brand-mark">W</span>
+      <div><strong>WANDORA</strong><span>Escritório do Aranha</span></div>
     </div>
-    <div class="auth" id="session-bar" hidden>
-      <span id="operator" class="small"></span>
-      <button id="logout" type="button" class="secondary">Sair</button>
+    <h1>Painel de super admin</h1>
+    <p class="login-sub">Controle de empresas, agentes, conectores, saúde e cobrança em um só lugar.</p>
+    <form id="login-form" novalidate>
+      <label class="field"><span>E-mail do superadmin</span><input id="email" type="email" autocomplete="username" placeholder="voce@wandora.com.br" aria-label="E-mail do superadmin"></label>
+      <label class="field"><span>Senha</span><input id="password" type="password" autocomplete="current-password" placeholder="Sua senha" aria-label="Senha"></label>
+      <button id="login" class="btn acid block" type="submit">Entrar no escritório</button>
+    </form>
+    <p id="login-message" class="login-message">Acesso restrito ao superadmin da Wandora.</p>
+    <div class="login-foot">Sessão mantida apenas na memória desta aba · nenhuma chave é exibida na tela · ações de controle registradas com auditoria.</div>
+  </div>
+</div>
+
+<div id="app" class="app-shell" hidden>
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <span class="brand-mark">W</span>
+      <div><strong>WANDORA</strong><span>Escritório do Aranha</span></div>
     </div>
-    <p id="message" class="small muted">Acesso restrito ao superadmin da Wandora. A sessão fica apenas na memória desta aba; nenhuma ação de escrita existe nesta tela, e ações futuras de dinheiro ou acesso exigem auditoria e aprovação.</p>
-  </section>
-  <section id="content" hidden>
-    <div class="cards" id="summary"></div>
-    <section class="panel">
-      <h2>Empresas, pacotes, agentes e conectores</h2>
-      <p id="generated" class="small muted"></p>
-      <div id="companies"></div>
-    </section>
-    <section class="panel" style="overflow-x:auto">
-      <h2>Clientes e assinaturas</h2>
-      <div class="filters" id="filters"></div>
-      <table>
-        <thead><tr><th>Cliente</th><th>Produto</th><th>Assinatura</th><th>Status</th><th>Próxima cobrança / fim</th><th>Saúde</th></tr></thead>
-        <tbody id="client-rows"></tbody>
-      </table>
-    </section>
-  </section>
-</main>
+    <nav class="nav" id="nav" aria-label="Navegação principal">
+      <button class="nav-item active" data-page="overview" type="button">Visão geral</button>
+      <button class="nav-item" data-page="companies" type="button">Empresas <span class="nav-badge" id="nav-companies">0</span></button>
+      <button class="nav-item" data-page="finance" type="button">Financeiro</button>
+      <button class="nav-item" data-page="health" type="button">Saúde &amp; alertas <span class="nav-badge" id="nav-alerts">0</span></button>
+      <button class="nav-item" data-page="audit" type="button">Auditoria</button>
+    </nav>
+    <div class="sidebar-foot">
+      <b>Wandora Platform</b><br>Painel privado de super admin.<br>Dados do Paperclip, Stripe (teste) e VPS.
+    </div>
+  </aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div>
+        <h1 id="page-title">Visão geral</h1>
+        <p id="page-subtitle">Saúde do escritório, empresas e alertas em tempo quase real.</p>
+      </div>
+      <div class="topbar-right">
+        <span class="live-pill" id="live-pill"><span class="live-dot" id="live-dot"></span><span id="live-text">conectando...</span></span>
+        <button id="refresh-btn" class="btn ghost small" type="button">Atualizar</button>
+        <div class="account-chip">
+          <span class="avatar" id="avatar">SA</span>
+          <div><strong id="account-email">superadmin</strong><span>Superadmin conectado · conta do Aranha</span></div>
+          <button id="logout" class="btn ghost small" type="button">Sair</button>
+        </div>
+      </div>
+    </header>
+    <main class="content">
+      <section id="page-overview" class="page"></section>
+      <section id="page-companies" class="page" hidden></section>
+      <section id="page-company" class="page" hidden></section>
+      <section id="page-finance" class="page" hidden></section>
+      <section id="page-health" class="page" hidden></section>
+      <section id="page-audit" class="page" hidden></section>
+    </main>
+  </div>
+</div>
+
+<div id="modal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title"></h2>
+    <div id="modal-body"></div>
+    <div class="modal-actions">
+      <button id="modal-cancel" class="btn ghost" type="button">Cancelar</button>
+      <button id="modal-confirm" class="btn" type="button">Confirmar</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
 <script>
-(() => {
-  const $ = (id) => document.getElementById(id);
-  const labels = { green: 'Saudável', yellow: 'Atenção', red: 'Crítico', active: 'Ativa', trialing: 'Em teste', past_due: 'Em atraso', unpaid: 'Não paga', canceled: 'Cancelada', incomplete: 'Incompleta', incomplete_expired: 'Incompleta expirada', paused: 'Pausada', idle: 'Ociosa', running: 'Executando', error: 'Erro', pending: 'Pendente', draft: 'Rascunho', disabled: 'Desligado', archived: 'Arquivada' };
-  const money = (cents) => cents === null || cents === undefined ? '—' : (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  const el = (tag, className, text) => {
-    const node = document.createElement(tag);
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var labels = {
+    green: 'Saudável', yellow: 'Atenção', red: 'Crítico',
+    active: 'Ativa', paused: 'Pausada', archived: 'Arquivada',
+    idle: 'Ocioso', running: 'Executando', error: 'Erro', pending: 'Pendente', draft: 'Rascunho', disabled: 'Desligado',
+    trialing: 'Em teste', past_due: 'Em atraso', unpaid: 'Não paga', canceled: 'Cancelada', incomplete: 'Incompleta',
+    incomplete_expired: 'Incompleta expirada', done: 'Concluída', backlog: 'Backlog', in_progress: 'Em andamento',
+    in_review: 'Em revisão', blocked: 'Bloqueada', cancelled: 'Cancelada'
+  };
+  var state = {
+    office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
+    allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null,
+    query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
+    busy: false, accessToken: null, operatorEmail: null, pollTimer: null
+  };
+  var pageMeta = {
+    overview: ['Visão geral', 'Saúde do escritório, empresas e alertas em tempo quase real.'],
+    companies: ['Empresas', 'Busque, filtre e ordene as empresas do escritório.'],
+    company: ['Ficha da empresa', 'Organograma, funcionários, conectores, histórico e custos.'],
+    finance: ['Financeiro', 'Stripe em modo teste: pagamentos, atrasos, próxima cobrança e receita do mês.'],
+    health: ['Saúde & alertas', 'Empresas críticas, agentes parados, conectores quebrados e disco da VPS.'],
+    audit: ['Auditoria', 'Quem fez, o quê, quando e em qual recurso.']
+  };
+
+  var el = function (tag, className, text) {
+    var node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
   };
-  let office = null;
-  let clients = null;
-  let filter = 'all';
-  let accessToken = null;
-  let operatorEmail = null;
-  const apiUrl = (path) => new URL(path, new URL('.', location.href)).toString();
+  var apiUrl = function (path) { return new URL(path, new URL('.', location.href)).toString(); };
+  var money = function (cents, currency) {
+    if (cents === null || cents === undefined) return '—';
+    try { return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: String(currency || 'brl').toUpperCase() }); }
+    catch (e) { return (cents / 100).toFixed(2) + ' ' + String(currency || '').toUpperCase(); }
+  };
+  var usd = function (cents) { return money(cents, 'usd'); };
+  var fmtDate = function (value) {
+    if (!value) return '—';
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+  var fmtDay = function (value) {
+    if (!value) return '—';
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('pt-BR');
+  };
+  var fmtAgo = function (value) {
+    if (!value) return '—';
+    var ms = Date.now() - new Date(value).getTime();
+    if (isNaN(ms) || ms < 0) return 'agora';
+    var min = Math.floor(ms / 60000);
+    if (min < 1) return 'agora';
+    if (min < 60) return 'há ' + min + ' min';
+    var h = Math.floor(min / 60);
+    if (h < 24) return 'há ' + h + ' h';
+    return 'há ' + Math.floor(h / 24) + ' d';
+  };
+  var fmtTokens = function (n) { return typeof n === 'number' ? n.toLocaleString('pt-BR') : '—'; };
+  var healthPill = function (health) {
+    var pill = el('span', 'pill ' + (health && health.status ? health.status : ''));
+    pill.appendChild(el('span', 'dot'));
+    pill.appendChild(document.createTextNode(health && health.label ? health.label : (labels[health && health.status] || '—')));
+    return pill;
+  };
+  var statusPill = function (status, text) {
+    var cls = status === 'active' || status === 'idle' || status === 'done' ? 'green' : status === 'paused' || status === 'error' || status === 'past_due' || status === 'unpaid' ? (status === 'error' ? 'red' : 'yellow') : status === 'archived' || status === 'canceled' ? 'red' : '';
+    var pill = el('span', 'pill ' + cls);
+    pill.appendChild(el('span', 'dot'));
+    pill.appendChild(document.createTextNode(text || labels[status] || status || '—'));
+    return pill;
+  };
+  var toast = function (message, kind) {
+    var node = $('toast');
+    node.textContent = message;
+    node.className = 'toast ' + (kind || '');
+    node.hidden = false;
+    clearTimeout(node._timer);
+    node._timer = setTimeout(function () { node.hidden = true; }, 4200);
+  };
 
-  function addSummary(label, value) {
-    const card = el('div', 'card');
-    card.appendChild(el('span', 'small', label));
-    card.appendChild(el('b', '', Number(value) || 0));
-    $('summary').appendChild(card);
-  }
-
-  function renderOffice() {
-    $('summary').innerHTML = '';
-    if (office) {
-      addSummary('Empresas', office.summary.companies);
-      addSummary('Agentes', office.summary.agents);
-      addSummary('Conectores', office.summary.connectors);
-      addSummary('Saudável', office.summary.health.green);
-      addSummary('Atenção', office.summary.health.yellow);
-      addSummary('Crítico', office.summary.health.red);
-      addSummary('Pacote Funcionário Digital', office.summary.packages['funcionario-digital']);
-      addSummary('Pacote ELUS360', office.summary.packages.elus360);
-      $('generated').textContent = 'Snapshot gerado em ' + new Date(office.generatedAt).toLocaleString('pt-BR') + ' · empresas sincronizadas do Paperclip · somente leitura';
-    }
-    const root = $('companies');
-    root.innerHTML = '';
-    if (!office || !office.companies.length) {
-      root.appendChild(el('p', 'muted', 'Nenhuma empresa no snapshot.'));
-      return;
-    }
-    for (const company of office.companies) {
-      const box = el('div', 'company');
-      const head = el('div', 'company-head');
-      head.appendChild(el('span', 'company-name', company.name));
-      if (company.prefix) head.appendChild(el('span', 'small', company.prefix));
-      const dot = el('span', 'dot ' + company.health.status);
-      const health = el('span', 'small', company.health.label);
-      health.prepend(dot);
-      head.appendChild(health);
-      head.appendChild(el('span', 'badge ' + (company.status === 'active' ? 'ok' : 'warn'), labels[company.status] || company.status));
-      for (const pkg of company.packages) head.appendChild(el('span', 'badge', pkg.label));
-      box.appendChild(head);
-      if (company.health.reasons && company.health.reasons.length) {
-        box.appendChild(el('div', 'reasons', 'Atenção: ' + company.health.reasons.join(' · ')));
-      }
-      const grid = el('div', 'company-grid');
-
-      const agentsCol = el('div');
-      agentsCol.appendChild(el('p', 'list-title', 'Agentes e modelo'));
-      if (!company.agents.length) agentsCol.appendChild(el('p', 'muted small', 'Sem agentes.'));
-      for (const agent of company.agents) {
-        const row = el('div', 'row');
-        const main = el('div', 'row-main');
-        main.textContent = agent.name + (agent.title ? ' · ' + agent.title : '') + (agent.role ? ' (' + agent.role + ')' : '');
-        row.appendChild(main);
-        const modelText = agent.model
-          ? 'Modelo: ' + agent.model.providerId + ' / ' + agent.model.modelId
-          : agent.adapterType === 'wandora_mastra' ? 'Modelo: padrão global do Core' : 'Modelo: —';
-        const custody = agent.keyCustody === 'paperclip_secret_ref'
-          ? 'chave: custódia Paperclip (entregue só na execução)'
-          : agent.keyCustody === 'missing' ? 'chave: ausente na custódia Paperclip' : '';
-        row.appendChild(el('div', 'row-meta', [labels[agent.status] || agent.status, agent.adapterType || 'sem adapter', modelText, custody].filter(Boolean).join(' · ')));
-        agentsCol.appendChild(row);
-      }
-      grid.appendChild(agentsCol);
-
-      const connCol = el('div');
-      connCol.appendChild(el('p', 'list-title', 'Conectores liberados por empresa'));
-      if (!company.connectors.length) connCol.appendChild(el('p', 'muted small', 'Sem conectores.'));
-      for (const connector of company.connectors) {
-        const chip = el('span', 'chip');
-        const flags = [labels[connector.status] || connector.status, connector.enabled ? 'habilitado' : 'desabilitado'];
-        if (connector.installedAgents !== null) flags.push(connector.installedAgents + ' agente(s)');
-        if (connector.askFirstTools !== null && connector.askFirstTools > 0) flags.push(connector.askFirstTools + ' em aprovação');
-        chip.textContent = connector.name + ' · ' + flags.join(' · ');
-        connCol.appendChild(chip);
-      }
-      grid.appendChild(connCol);
-      box.appendChild(grid);
-      root.appendChild(box);
-    }
-  }
-
-  function renderClients() {
-    if (!clients) return;
-    const filters = $('filters');
-    filters.innerHTML = '';
-    const products = [{ key: 'all', label: 'Todos' }, ...clients.products];
-    for (const product of products) {
-      const button = el('button', 'secondary', product.label);
-      button.type = 'button';
-      button.setAttribute('aria-pressed', String(filter === product.key));
-      button.style.outline = filter === product.key ? '2px solid #121212' : '';
-      button.onclick = () => { filter = product.key; renderClients(); };
-      filters.appendChild(button);
-    }
-    const rows = $('client-rows');
-    rows.innerHTML = '';
-    const visible = clients.clients.filter((client) => filter === 'all' || client.subscriptions.some((sub) => sub.product === filter));
-    if (!visible.length) {
-      const tr = el('tr');
-      const td = el('td', 'muted', 'Nenhum cliente para este filtro.');
-      td.colSpan = 6;
-      tr.appendChild(td);
-      rows.appendChild(tr);
-      return;
-    }
-    for (const client of visible) {
-      const subs = client.subscriptions.filter((sub) => filter === 'all' || sub.product === filter);
-      if (!subs.length) continue;
-      subs.forEach((sub, index) => {
-        const tr = el('tr');
-        const cells = [
-          index === 0 ? client.name : '',
-          sub.productLabel,
-          [sub.plan, sub.billingCycle === 'annual' ? 'Anual' : sub.billingCycle === 'monthly' ? 'Mensal' : null, money(sub.amountCents)].filter(Boolean).join(' · ') || '—',
-          labels[sub.status] || sub.status,
-          sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd).toLocaleDateString('pt-BR') : '—',
-        ];
-        for (const value of cells) tr.appendChild(el('td', '', value));
-        const health = el('td');
-        if (index === 0) {
-          health.appendChild(el('span', 'dot ' + client.health.status));
-          health.appendChild(document.createTextNode(client.health.label));
-        }
-        tr.appendChild(health);
-        rows.appendChild(tr);
-      });
-    }
-  }
-
-  function setBusy(busy) {
-    $('login').disabled = busy;
-    $('email').disabled = busy;
-    $('password').disabled = busy;
+  function setMessage(text, cls) {
+    var node = $('login-message');
+    node.className = 'login-message' + (cls ? ' ' + cls : '');
+    node.textContent = text;
   }
 
   function clearSession() {
-    accessToken = null;
-    operatorEmail = null;
-    office = null;
-    clients = null;
-    $('content').hidden = true;
-    $('session-bar').hidden = true;
-    $('login-form').hidden = false;
-    $('operator').textContent = '';
+    state.accessToken = null;
+    state.operatorEmail = null;
+    state.office = null; state.clients = null; state.billing = null; state.alerts = []; state.audit = [];
+    $('app').hidden = true;
+    $('login-view').hidden = false;
+    $('password').value = '';
   }
 
-  async function loadData() {
-    const message = $('message');
-    message.className = 'small muted';
-    message.textContent = 'Carregando dados em modo somente leitura...';
-    const headers = { Authorization: 'Bearer ' + accessToken };
-    const [officeResponse, clientsResponse] = await Promise.all([
-      fetch(apiUrl('internal/v1/platform/office'), { headers, cache: 'no-store' }),
-      fetch(apiUrl('internal/v1/platform/clients'), { headers, cache: 'no-store' }),
-    ]);
-    const officeBody = await officeResponse.json().catch(() => ({}));
-    const clientsBody = await clientsResponse.json().catch(() => ({}));
-    if (officeResponse.status === 401 || officeResponse.status === 403) {
-      clearSession();
-      throw new Error(officeResponse.status === 403 ? 'Esta conta não está autorizada como superadmin da Wandora.' : 'Sessão expirada. Entre novamente.');
+  function showPage(page) {
+    state.page = page;
+    var pages = ['overview', 'companies', 'company', 'finance', 'health', 'audit'];
+    for (var i = 0; i < pages.length; i++) {
+      var section = $('page-' + pages[i]);
+      if (section) section.hidden = pages[i] !== page;
     }
-    if (!officeResponse.ok) throw new Error('Escritório: ' + (officeBody.error || ('HTTP ' + officeResponse.status)));
-    if (!clientsResponse.ok) throw new Error('Clientes: ' + (clientsBody.error || ('HTTP ' + clientsResponse.status)));
-    office = officeBody;
-    clients = clientsBody;
-    $('content').hidden = false;
-    message.textContent = 'Dados carregados em modo somente leitura.';
-    renderOffice();
-    renderClients();
+    var navTarget = page === 'company' ? 'companies' : page;
+    var items = document.querySelectorAll('.nav-item');
+    for (var j = 0; j < items.length; j++) items[j].classList.toggle('active', items[j].getAttribute('data-page') === navTarget);
+    var meta = pageMeta[page] || pageMeta.overview;
+    $('page-title').textContent = meta[0];
+    $('page-subtitle').textContent = meta[1];
+    renderCurrent();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  async function login() {
-    const message = $('message');
-    const email = $('email').value.trim();
-    const password = $('password').value;
-    if (!email || !password) {
-      message.className = 'small error';
-      message.textContent = 'Informe e-mail e senha do superadmin.';
+  function renderCurrent() {
+    if (!state.office) return;
+    if (state.page === 'overview') renderOverview();
+    else if (state.page === 'companies') renderCompanies();
+    else if (state.page === 'company') renderCompanyDetail();
+    else if (state.page === 'finance') renderFinance();
+    else if (state.page === 'health') renderHealth();
+    else if (state.page === 'audit') renderAudit();
+    updateChrome();
+  }
+
+  function updateChrome() {
+    var office = state.office;
+    var red = state.alerts.filter(function (a) { return a.severity === 'red'; }).length;
+    var yellow = state.alerts.filter(function (a) { return a.severity === 'yellow'; }).length;
+    $('nav-companies').textContent = office ? office.summary.companies : '0';
+    var badge = $('nav-alerts');
+    badge.textContent = String(state.alerts.length);
+    badge.className = 'nav-badge' + (red > 0 ? ' red' : '');
+    badge.title = red + ' crítico(s), ' + yellow + ' em atenção';
+    var dot = $('live-dot');
+    if (state.refresh && state.refresh.lastError) { dot.className = 'live-dot error'; $('live-text').textContent = 'atualização com erro'; }
+    else { dot.className = 'live-dot'; $('live-text').textContent = office ? ('ao vivo · ' + fmtAgo(office.generatedAt)) : 'ao vivo'; }
+    $('account-email').textContent = state.operatorEmail || 'superadmin';
+    var initials = (state.operatorEmail || 'SA').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'SA';
+    $('avatar').textContent = initials;
+  }
+
+  async function apiFetch(path, options) {
+    options = options || {};
+    var headers = options.headers || {};
+    if (state.accessToken) headers.Authorization = 'Bearer ' + state.accessToken;
+    if (options.body !== undefined) headers['content-type'] = 'application/json';
+    var response = await fetch(apiUrl(path), {
+      method: options.method || 'GET', headers: headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      cache: 'no-store'
+    });
+    var body = await response.json().catch(function () { return {}; });
+    if (response.status === 401 || response.status === 403) {
+      clearSession();
+      setMessage(response.status === 403 ? 'Esta conta não está autorizada como superadmin da Wandora.' : 'Sessão expirada. Entre novamente.', 'error');
+      throw new Error(response.status === 403 ? 'Acesso não autorizado.' : 'Sessão expirada.');
+    }
+    if (!response.ok) {
+      var err = new Error(body.message || body.error || ('HTTP ' + response.status));
+      err.code = body.error;
+      throw err;
+    }
+    return body;
+  }
+
+  async function loadData(silent) {
+    if (!state.accessToken) return;
+    try {
+      var results = await Promise.all([
+        apiFetch('internal/v1/platform/office'),
+        apiFetch('internal/v1/platform/clients'),
+        apiFetch('internal/v1/platform/audit?limit=200')
+      ]);
+      state.office = results[0];
+      state.clients = results[1];
+      state.billing = results[0].billing || { configured: false };
+      state.alerts = results[0].alerts || [];
+      state.disk = results[0].disk || null;
+      state.refresh = results[0].refresh || null;
+      state.allowedModels = results[0].allowedModels || [];
+      state.actionsEnabled = results[0].actionsEnabled === true;
+      state.audit = results[2].entries || [];
+      if (!silent) {
+        var refreshError = state.refresh && state.refresh.lastError;
+        if (refreshError) toast('Snapshot com erro: ' + refreshError, 'error');
+      }
+      renderCurrent();
+    } catch (error) {
+      if (state.accessToken) toast(error && error.message ? error.message : 'Falha ao carregar dados.', 'error');
+    }
+  }
+
+  function addKpi(container, label, value, sub, extraClass) {
+    var card = el('div', 'kpi' + (extraClass ? ' ' + extraClass : ''));
+    card.appendChild(el('div', 'k', label));
+    card.appendChild(el('div', 'v', value));
+    if (sub) card.appendChild(el('div', 's', sub));
+    container.appendChild(card);
+  }
+
+  function renderAlertsList(container, alerts, max) {
+    if (!alerts.length) {
+      container.appendChild(el('div', 'empty', 'Nenhum alerta ativo. Tudo operando dentro do esperado.'));
       return;
     }
-    setBusy(true);
-    message.className = 'small muted';
-    message.textContent = 'Autenticando...';
+    var visible = max ? alerts.slice(0, max) : alerts;
+    for (var i = 0; i < visible.length; i++) {
+      var a = visible[i];
+      var item = el('div', 'alert-item ' + a.severity);
+      item.appendChild(el('span', 'dot ' + a.severity));
+      var body = el('div', '');
+      var top = el('div', 'approval-head');
+      top.appendChild(el('div', 'a-title', a.title));
+      top.appendChild(el('span', 'pill ' + a.severity, a.severity === 'red' ? 'Crítico' : 'Atenção'));
+      body.appendChild(top);
+      body.appendChild(el('div', 'a-cat', a.category || ''));
+      body.appendChild(el('div', 'a-detail', a.detail || ''));
+      if (a.companyId) {
+        var link = el('button', 'btn ghost small', 'Abrir empresa');
+        link.type = 'button';
+        link.style.marginTop = '8px';
+        link.onclick = function (id) { return function () { openCompany(id); }; }(a.companyId);
+        body.appendChild(link);
+      }
+      item.appendChild(body);
+      container.appendChild(item);
+    }
+  }
+
+  function renderOverview() {
+    var root = $('page-overview');
+    root.innerHTML = '';
+    var office = state.office;
+    var activeAgents = 0, pausedAgents = 0;
+    office.companies.forEach(function (c) {
+      c.agents.forEach(function (a) {
+        if (a.status === 'paused' || a.status === 'archived') pausedAgents++; else activeAgents++;
+      });
+    });
+    var red = state.alerts.filter(function (a) { return a.severity === 'red'; }).length;
+    var yellow = state.alerts.filter(function (a) { return a.severity === 'yellow'; }).length;
+    var billing = state.billing || {};
+    var kpis = el('div', 'grid kpis');
+    addKpi(kpis, 'Empresas', String(office.summary.companies), office.summary.health.green + ' saudáveis · ' + office.summary.health.yellow + ' atenção');
+    addKpi(kpis, 'Agentes ativos', String(activeAgents), pausedAgents + ' parados');
+    addKpi(kpis, 'Alertas', String(state.alerts.length), red + ' críticos · ' + yellow + ' atenção', red > 0 ? 'acid' : '');
+    addKpi(kpis, 'Receita do mês', billing.configured && !billing.error ? money(billing.revenueMonthCents, billing.currency) : '—', billing.configured && !billing.error ? (billing.mode === 'test' ? 'Stripe modo teste' : 'Stripe') : 'Stripe teste pendente');
+    addKpi(kpis, 'Próxima cobrança', billing.configured && !billing.error && billing.nextChargeAt ? fmtDay(billing.nextChargeAt) : '—', billing.configured && !billing.error ? 'Stripe modo teste' : 'sem dados de cobrança');
+    root.appendChild(kpis);
+
+    var split = el('div', 'split');
+    var left = el('div');
+    var alertPanel = el('section', 'panel');
+    var alertHead = el('div', 'panel-head');
+    var alertTitle = el('div');
+    alertTitle.appendChild(el('h2', '', 'Alertas'));
+    alertTitle.appendChild(el('p', '', 'Empresas críticas, agentes parados, conectores e infraestrutura.'));
+    alertHead.appendChild(alertTitle);
+    var healthBtn = el('button', 'btn ghost small', 'Ver saúde');
+    healthBtn.type = 'button'; healthBtn.onclick = function () { showPage('health'); };
+    alertHead.appendChild(healthBtn);
+    alertPanel.appendChild(alertHead);
+    renderAlertsList(alertPanel, state.alerts, 4);
+    left.appendChild(alertPanel);
+
+    var companiesPanel = el('section', 'panel');
+    var ch = el('div', 'panel-head');
+    var ct = el('div'); ct.appendChild(el('h2', '', 'Empresas')); ct.appendChild(el('p', '', 'Semáforo de saúde e pacotes.'));
+    ch.appendChild(ct);
+    var allBtn = el('button', 'btn ghost small', 'Ver todas');
+    allBtn.type = 'button'; allBtn.onclick = function () { showPage('companies'); };
+    ch.appendChild(allBtn); companiesPanel.appendChild(ch);
+    var wrap = el('div', 'table-wrap');
+    var table = el('table');
+    var thead = el('thead'); thead.innerHTML = '<tr><th>Empresa</th><th>Saúde</th><th>Pacotes</th><th>Agentes</th><th>Conectores</th></tr>';
+    table.appendChild(thead);
+    var tbody = el('tbody');
+    office.companies.slice(0, 6).forEach(function (c) {
+      var tr = el('tr', 'clickable');
+      var tdName = el('td');
+      tdName.appendChild(el('div', 'cell-main', c.name));
+      tdName.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
+      tr.appendChild(tdName);
+      var tdHealth = el('td'); tdHealth.appendChild(healthPill(c.health)); tr.appendChild(tdHealth);
+      var tdPkgs = el('td');
+      c.packages.forEach(function (p) { tdPkgs.appendChild(el('span', 'badge', p.label)); });
+      tr.appendChild(tdPkgs);
+      tr.appendChild(el('td', '', String(c.agents.length)));
+      tr.appendChild(el('td', '', String(c.connectors.length)));
+      tr.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody); wrap.appendChild(table); companiesPanel.appendChild(wrap);
+    left.appendChild(companiesPanel);
+    split.appendChild(left);
+
+    var right = el('div');
+    var financePanel = el('section', 'panel');
+    var fh = el('div', 'panel-head');
+    var ft = el('div'); ft.appendChild(el('h2', '', 'Financeiro (Stripe teste)')); ft.appendChild(el('p', '', 'Receita, pagamentos e atrasos.'));
+    fh.appendChild(ft);
+    var fbtn = el('button', 'btn ghost small', 'Abrir');
+    fbtn.type = 'button'; fbtn.onclick = function () { showPage('finance'); };
+    fh.appendChild(fbtn); financePanel.appendChild(fh);
+    if (billing.configured && !billing.error) {
+      financePanel.appendChild(el('p', 'small muted', 'Modo teste · livemode=false · atualizado ' + fmtAgo(billing.generatedAt)));
+      var fg = el('div', 'finance-grid');
+      fg.appendChild(financeCard('Receita do mês', money(billing.revenueMonthCents, billing.currency), billing.paidThisMonth + ' pagamento(s) no mês'));
+      fg.appendChild(financeCard('Em atraso', String(billing.overdueCount), money(billing.overdueAmountCents, billing.currency)));
+      fg.appendChild(financeCard('Próxima cobrança', billing.nextChargeAt ? fmtDay(billing.nextChargeAt) : '—', ''));
+      financePanel.appendChild(fg);
+    } else {
+      financePanel.appendChild(el('div', 'banner warn', billing.error ? ('Stripe teste com erro: ' + billing.error) : 'Stripe em modo teste ainda não conectado (aguardando chave de teste no cofre).'));
+    }
+    right.appendChild(financePanel);
+
+    var snapshotPanel = el('section', 'panel');
+    var sh = el('div', 'panel-head');
+    var st = el('div'); st.appendChild(el('h2', '', 'Snapshot e VPS')); st.appendChild(el('p', '', 'Atualização automática do escritório.'));
+    sh.appendChild(st); snapshotPanel.appendChild(sh);
+    snapshotPanel.appendChild(el('p', 'small muted', 'Snapshot gerado em ' + fmtDate(office.generatedAt)));
+    if (state.refresh) {
+      snapshotPanel.appendChild(el('p', 'small muted', 'Atualização automática a cada ' + Math.round((state.refresh.intervalMs || 60000) / 1000) + 's · última tentativa ' + fmtAgo(state.refresh.lastAttemptAt)));
+      if (state.refresh.lastError) snapshotPanel.appendChild(el('p', 'small error', 'Erro: ' + state.refresh.lastError));
+    }
+    if (state.disk && state.disk.available) {
+      snapshotPanel.appendChild(el('p', 'small muted', 'Disco da VPS: ' + state.disk.usedPercent.toLocaleString('pt-BR') + '% usado · ' + (state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres'));
+      var track = el('div', 'disk-bar');
+      var fill = el('div', 'disk-fill' + (state.disk.usedPercent >= 92 ? ' red' : state.disk.usedPercent >= 85 ? ' yellow' : ''));
+      fill.style.width = Math.min(100, state.disk.usedPercent) + '%';
+      track.appendChild(fill); snapshotPanel.appendChild(track);
+    }
+    right.appendChild(snapshotPanel);
+
+    var auditPanel = el('section', 'panel');
+    var ah = el('div', 'panel-head');
+    var at = el('div'); at.appendChild(el('h2', '', 'Últimas ações auditadas')); at.appendChild(el('p', '', 'Quem fez, o quê e quando.'));
+    ah.appendChild(at); auditPanel.appendChild(ah);
+    if (!state.audit.length) auditPanel.appendChild(el('div', 'empty', 'Nenhuma ação de controle registrada ainda.'));
+    else {
+      var list = el('div', '');
+      state.audit.slice(0, 4).forEach(function (entry) {
+        var row = el('div', 'connector-row');
+        var leftInfo = el('div');
+        leftInfo.appendChild(el('div', 'cell-main', entry.summary || entry.action));
+        leftInfo.appendChild(el('div', 'cell-sub', (entry.actor && (entry.actor.email || entry.actor.subject) || 'operador') + ' · ' + fmtAgo(entry.at)));
+        row.appendChild(leftInfo);
+        row.appendChild(el('span', 'badge ' + (entry.result === 'ok' ? 'green' : 'red'), entry.result === 'ok' ? 'ok' : 'erro'));
+        list.appendChild(row);
+      });
+      auditPanel.appendChild(list);
+    }
+    right.appendChild(auditPanel);
+    split.appendChild(right);
+    root.appendChild(split);
+  }
+
+  function financeCard(label, value, sub) {
+    var card = el('div', 'finance-card');
+    card.appendChild(el('div', 'k', label));
+    card.appendChild(el('div', 'v', value));
+    if (sub) card.appendChild(el('div', 's', sub));
+    return card;
+  }
+
+  function filteredCompanies() {
+    var office = state.office;
+    if (!office) return [];
+    var query = state.query.trim().toLowerCase();
+    var list = office.companies.filter(function (c) {
+      if (query && c.name.toLowerCase().indexOf(query) === -1 && (c.prefix || '').toLowerCase().indexOf(query) === -1) return false;
+      if (state.healthFilter !== 'all' && c.health.status !== state.healthFilter) return false;
+      if (state.statusFilter !== 'all' && c.status !== state.statusFilter) return false;
+      if (state.packageFilter !== 'all' && !c.packages.some(function (p) { return p.key === state.packageFilter; })) return false;
+      return true;
+    });
+    var severity = { red: 0, yellow: 1, green: 2 };
+    list.sort(function (a, b) {
+      if (state.sort === 'health') return (severity[a.health.status] - severity[b.health.status]) || a.name.localeCompare(b.name, 'pt-BR');
+      if (state.sort === 'agents') return b.agents.length - a.agents.length || a.name.localeCompare(b.name, 'pt-BR');
+      if (state.sort === 'connectors') return b.connectors.length - a.connectors.length || a.name.localeCompare(b.name, 'pt-BR');
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+    return list;
+  }
+
+  function renderCompanies() {
+    var root = $('page-companies');
+    root.innerHTML = '';
+    var panel = el('section', 'panel');
+    var toolbar = el('div', 'toolbar');
+    var search = el('input');
+    search.type = 'search'; search.placeholder = 'Buscar empresa ou prefixo...'; search.value = state.query;
+    search.oninput = function (event) { state.query = event.target.value; renderCompanies(); };
+    toolbar.appendChild(search);
+    var selects = [
+      ['healthFilter', [['all', 'Todas as saúdes'], ['green', 'Saudável'], ['yellow', 'Atenção'], ['red', 'Crítico']]],
+      ['packageFilter', [['all', 'Todos os pacotes'], ['funcionario-digital', 'Funcionário Digital'], ['elus360', 'ELUS360']]],
+      ['statusFilter', [['all', 'Todos os status'], ['active', 'Ativa'], ['paused', 'Pausada'], ['archived', 'Arquivada']]],
+      ['sort', [['name', 'Nome A-Z'], ['health', 'Saúde crítica primeiro'], ['agents', 'Mais agentes'], ['connectors', 'Mais conectores']]]
+    ];
+    selects.forEach(function (def) {
+      var sel = el('select');
+      def[1].forEach(function (opt) {
+        var option = el('option', '', opt[1]); option.value = opt[0];
+        if (state[def[0]] === opt[0]) option.selected = true;
+        sel.appendChild(option);
+      });
+      sel.onchange = function (event) { state[def[0]] = event.target.value; renderCompanies(); };
+      toolbar.appendChild(sel);
+    });
+    var seg = el('div', 'seg');
+    [['table', 'Tabela'], ['grid', 'Grade']].forEach(function (v) {
+      var b = el('button', state.view === v[0] ? 'active' : '', v[1]);
+      b.type = 'button'; b.onclick = function () { state.view = v[0]; renderCompanies(); };
+      seg.appendChild(b);
+    });
+    toolbar.appendChild(seg);
+    panel.appendChild(toolbar);
+    var list = filteredCompanies();
+    panel.appendChild(el('p', 'small muted', list.length + ' de ' + state.office.companies.length + ' empresa(s)'));
+
+    if (!list.length) {
+      panel.appendChild(el('div', 'empty', 'Nenhuma empresa encontrada com esses filtros.'));
+    } else if (state.view === 'grid') {
+      var grid = el('div', 'cards-grid');
+      list.forEach(function (c) {
+        var card = el('div', 'company-card');
+        var top = el('div', 'card-top');
+        var title = el('div');
+        title.appendChild(el('h3', '', c.name));
+        title.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
+        top.appendChild(title);
+        top.appendChild(healthPill(c.health));
+        card.appendChild(top);
+        var badges = el('div', '');
+        c.packages.forEach(function (p) { badges.appendChild(el('span', 'badge', p.label)); });
+        badges.appendChild(el('span', 'badge ' + (c.status === 'active' ? 'green' : 'yellow'), labels[c.status] || c.status));
+        card.appendChild(badges);
+        if (c.health.reasons && c.health.reasons.length) card.appendChild(el('div', 'reasons', c.health.reasons.join(' · ')));
+        var meta = el('div', 'meta');
+        meta.appendChild(el('span', '', c.agents.length + ' agente(s)'));
+        meta.appendChild(el('span', '', c.connectors.length + ' conector(es)'));
+        meta.appendChild(el('span', '', (c.workHistory || []).length + ' item(ns) no histórico'));
+        card.appendChild(meta);
+        card.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
+        grid.appendChild(card);
+      });
+      panel.appendChild(grid);
+    } else {
+      var wrap = el('div', 'table-wrap');
+      var table = el('table');
+      var thead = el('thead');
+      thead.innerHTML = '<tr><th>Empresa</th><th>Saúde</th><th>Status</th><th>Pacotes</th><th>Agentes</th><th>Conectores</th><th></th></tr>';
+      table.appendChild(thead);
+      var tbody = el('tbody');
+      list.forEach(function (c) {
+        var tr = el('tr', 'clickable');
+        var tdName = el('td');
+        tdName.appendChild(el('div', 'cell-main', c.name));
+        tdName.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
+        tr.appendChild(tdName);
+        var tdHealth = el('td');
+        tdHealth.appendChild(healthPill(c.health));
+        if (c.health.reasons && c.health.reasons.length) tdHealth.appendChild(el('div', 'reasons', c.health.reasons.join(' · ')));
+        tr.appendChild(tdHealth);
+        var tdStatus = el('td'); tdStatus.appendChild(el('span', 'badge ' + (c.status === 'active' ? 'green' : c.status === 'paused' ? 'yellow' : 'red'), labels[c.status] || c.status)); tr.appendChild(tdStatus);
+        var tdPkgs = el('td'); c.packages.forEach(function (p) { tdPkgs.appendChild(el('span', 'badge', p.label)); }); tr.appendChild(tdPkgs);
+        tr.appendChild(el('td', '', String(c.agents.length)));
+        tr.appendChild(el('td', '', String(c.connectors.length)));
+        var tdAction = el('td');
+        var btn = el('button', 'btn ghost small', 'Abrir');
+        btn.type = 'button';
+        btn.onclick = function (event, id) { event.stopPropagation(); openCompany(id); }.bind(null, c.id);
+        tdAction.appendChild(btn); tr.appendChild(tdAction);
+        tr.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      panel.appendChild(wrap);
+    }
+    root.appendChild(panel);
+  }
+
+  function openCompany(companyId) {
+    state.companyId = companyId;
+    showPage('company');
+  }
+
+  function findCompany(companyId) {
+    if (!state.office) return null;
+    for (var i = 0; i < state.office.companies.length; i++) if (state.office.companies[i].id === companyId) return state.office.companies[i];
+    return null;
+  }
+
+  function renderOrgTree(container, agents, parentId, seen) {
+    seen = seen || {};
+    if (seen[parentId]) return;
+    seen[parentId] = true;
+    var children = agents.filter(function (a) { return (a.reportsTo || null) === parentId; });
+    children.forEach(function (agent) {
+      var node = el('div', 'org-node' + (parentId === null ? ' root' : ''));
+      var card = el('div', 'org-card');
+      card.appendChild(el('span', 'dot ' + (agent.status === 'error' ? 'red' : agent.status === 'paused' ? 'yellow' : 'green')));
+      var info = el('div', '');
+      info.appendChild(el('div', 'org-name', agent.name));
+      info.appendChild(el('div', 'org-role', [agent.title, agent.role].filter(Boolean).join(' · ') || 'sem cargo'));
+      card.appendChild(info);
+      var status = el('span', 'badge ' + (agent.status === 'paused' ? 'yellow' : agent.status === 'error' ? 'red' : 'green'), labels[agent.status] || agent.status);
+      card.appendChild(status);
+      node.appendChild(card);
+      if (seen[agent.id] !== true) {
+        var sub = el('div', 'org-children');
+        renderOrgTree(sub, agents, agent.id, seen);
+        node.appendChild(sub);
+      }
+      container.appendChild(node);
+    });
+  }
+
+  function modelText(agent) {
+    if (agent.model) return agent.model.providerId + ' / ' + agent.model.modelId;
+    if (agent.adapterType === 'wandora_mastra') return 'padrão global do Core';
+    return '—';
+  }
+
+  function renderCompanyDetail() {
+    var root = $('page-company');
+    root.innerHTML = '';
+    var company = findCompany(state.companyId);
+    if (!company) {
+      root.appendChild(el('div', 'empty', 'Empresa não encontrada no snapshot atual.'));
+      var back = el('button', 'btn ghost', 'Voltar para empresas');
+      back.type = 'button'; back.onclick = function () { showPage('companies'); };
+      root.appendChild(back);
+      return;
+    }
+    var head = el('div', 'detail-head');
+    var left = el('div', '');
+    var backBtn = el('button', 'btn ghost small', '← Empresas');
+    backBtn.type = 'button'; backBtn.onclick = function () { showPage('companies'); };
+    left.appendChild(backBtn);
+    var title = el('div', 'detail-title');
+    title.style.marginTop = '10px';
+    title.appendChild(el('h2', '', company.name));
+    if (company.prefix) title.appendChild(el('span', 'badge dark', company.prefix));
+    title.appendChild(healthPill(company.health));
+    title.appendChild(el('span', 'badge ' + (company.status === 'active' ? 'green' : company.status === 'paused' ? 'yellow' : 'red'), labels[company.status] || company.status));
+    company.packages.forEach(function (p) { title.appendChild(el('span', 'badge acid', p.label)); });
+    left.appendChild(title);
+    if (company.health.reasons && company.health.reasons.length) left.appendChild(el('p', 'reasons', 'Atenção: ' + company.health.reasons.join(' · ')));
+    left.appendChild(el('p', 'small muted', 'ID ' + company.id));
+    head.appendChild(left);
+
+    var actions = el('div', 'detail-actions');
+    if (state.actionsEnabled) {
+      if (company.status === 'active') {
+        var pauseBtn = el('button', 'btn danger small', 'Pausar empresa');
+        pauseBtn.type = 'button'; pauseBtn.onclick = function () { confirmCompanyStatus(company, 'paused'); };
+        actions.appendChild(pauseBtn);
+      } else if (company.status === 'paused') {
+        var releaseBtn = el('button', 'btn acid small', 'Liberar empresa');
+        releaseBtn.type = 'button'; releaseBtn.onclick = function () { confirmCompanyStatus(company, 'active'); };
+        actions.appendChild(releaseBtn);
+      }
+    } else {
+      actions.appendChild(el('span', 'badge outline', 'Ações indisponíveis'));
+    }
+    head.appendChild(actions);
+    root.appendChild(head);
+
+    var kpis = el('div', 'grid kpis');
+    var activeConnectors = company.connectors.filter(function (c) { return c.enabled && c.status === 'active'; }).length;
+    var pendingApprovals = (company.approvals || []).filter(function (a) { return a.status === 'pending'; }).length;
+    var cost = company.costSummary || {};
+    addKpi(kpis, 'Agentes', String(company.agents.length), company.agents.filter(function (a) { return a.status === 'paused'; }).length + ' parados');
+    addKpi(kpis, 'Conectores ativos', String(activeConnectors), company.connectors.length + ' cadastrados');
+    addKpi(kpis, 'Aprovações pendentes', String(pendingApprovals), 'escritas aguardando aprovação');
+    addKpi(kpis, 'Custo dos agentes', usd(cost.costTotalCents || 0), (cost.unpricedAgents || 0) + ' agente(s) sem preço');
+    addKpi(kpis, 'Tarefas', String(cost.openTasks || 0) + ' abertas', String(cost.doneTasks || 0) + ' concluídas');
+    root.appendChild(kpis);
+
+    var orgPanel = el('section', 'panel');
+    var oh = el('div', 'panel-head');
+    var ot = el('div'); ot.appendChild(el('h2', '', 'Organograma')); ot.appendChild(el('p', '', 'Hierarquia real de reporte dos agentes desta empresa.'));
+    oh.appendChild(ot); orgPanel.appendChild(oh);
+    var orgRoot = el('div', 'org-tree');
+    var roots = company.agents.filter(function (a) { return !a.reportsTo || !company.agents.some(function (x) { return x.id === a.reportsTo; }); });
+    if (!roots.length) orgPanel.appendChild(el('div', 'empty', 'Sem agentes ou hierarquia cadastrada.'));
+    else { renderOrgTree(orgRoot, company.agents, null, {}); orgPanel.appendChild(orgRoot); }
+    root.appendChild(orgPanel);
+
+    var empPanel = el('section', 'panel');
+    var eh = el('div', 'panel-head');
+    var et = el('div'); et.appendChild(el('h2', '', 'Funcionários')); et.appendChild(el('p', '', 'Alma/instruções, modelo, custódia da chave e consumo por agente.'));
+    eh.appendChild(et); empPanel.appendChild(eh);
+    if (!company.agents.length) empPanel.appendChild(el('div', 'empty', 'Nenhum agente cadastrado nesta empresa.'));
+    else {
+      var empGrid = el('div', 'employee-grid');
+      company.agents.forEach(function (agent) {
+        var card = el('div', 'employee');
+        var top = el('div', 'employee-head');
+        var who = el('div', '');
+        who.appendChild(el('h3', '', agent.name));
+        who.appendChild(el('div', 'cell-sub', [agent.title, agent.role].filter(Boolean).join(' · ') || 'sem cargo'));
+        top.appendChild(who);
+        top.appendChild(statusPill(agent.status));
+        card.appendChild(top);
+        var soul = el('div', 'soul');
+        soul.appendChild(el('b', '', 'Alma / instruções'));
+        soul.appendChild(document.createTextNode(agent.instructions || 'Sem instruções registradas na ficha do agente.'));
+        card.appendChild(soul);
+        var kv = el('div', 'kv');
+        kv.appendChild(el('span', '', 'Modelo: ' + modelText(agent)));
+        kv.appendChild(el('span', '', 'Adapter: ' + (agent.adapterType || '—')));
+        var custody = agent.keyCustody === 'paperclip_secret_ref' ? 'custódia Paperclip (entregue só na execução)' : agent.keyCustody === 'missing' ? 'chave ausente' : 'não se aplica';
+        kv.appendChild(el('span', '', 'Chave: ' + custody));
+        if (agent.lastHeartbeatAt) kv.appendChild(el('span', '', 'Último sinal: ' + fmtAgo(agent.lastHeartbeatAt)));
+        if (agent.lastRunStatus) kv.appendChild(el('span', '', 'Último run: ' + (labels[agent.lastRunStatus] || agent.lastRunStatus)));
+        card.appendChild(kv);
+        var foot = el('div', 'employee-foot');
+        var usage = agent.tokens ? (fmtTokens(agent.tokens.total) + ' tokens · ' + (agent.costCents ? usd(agent.costCents) : 'não precificado')) : 'sem consumo registrado';
+        foot.appendChild(el('span', 'small muted', usage));
+        if (agent.adapterType === 'wandora_mastra' && state.actionsEnabled) {
+          var modelBtn = el('button', 'btn ghost small', 'Trocar modelo');
+          modelBtn.type = 'button'; modelBtn.onclick = function (a) { return function () { changeModel(company, a); }; }(agent);
+          foot.appendChild(modelBtn);
+        }
+        card.appendChild(foot);
+        empGrid.appendChild(card);
+      });
+      empPanel.appendChild(empGrid);
+    }
+    root.appendChild(empPanel);
+
+    var split = el('div', 'split even');
+    var connPanel = el('section', 'panel');
+    var ch = el('div', 'panel-head');
+    var ct = el('div'); ct.appendChild(el('h2', '', 'Conectores liberados')); ct.appendChild(el('p', '', 'Ferramentas e integrações desta empresa.'));
+    ch.appendChild(ct); connPanel.appendChild(ch);
+    if (!company.connectors.length) connPanel.appendChild(el('div', 'empty', 'Nenhum conector cadastrado.'));
+    company.connectors.forEach(function (connector) {
+      var row = el('div', 'connector-row');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', connector.name));
+      var extras = [];
+      if (connector.installedAgents !== null && connector.installedAgents !== undefined) extras.push(connector.installedAgents + ' agente(s)');
+      if (connector.askFirstTools !== null && connector.askFirstTools !== undefined) extras.push(connector.askFirstTools + ' em aprovação');
+      if (connector.source) extras.push(connector.source);
+      info.appendChild(el('div', 'cell-sub', extras.join(' · ') || 'sem detalhes adicionais'));
+      row.appendChild(info);
+      var rightBox = el('div', '');
+      rightBox.appendChild(el('span', 'badge ' + (connector.status === 'active' ? 'green' : connector.status === 'error' ? 'red' : 'yellow'), labels[connector.status] || connector.status));
+      rightBox.appendChild(el('span', 'badge ' + (connector.enabled ? 'dark' : 'outline'), connector.enabled ? 'habilitado' : 'desligado'));
+      if (state.actionsEnabled) {
+        var toggle = el('button', 'btn ghost small', connector.enabled ? 'Desligar' : 'Ligar');
+        toggle.type = 'button'; toggle.onclick = function (c) { return function () { toggleConnector(company, c); }; }(connector);
+        rightBox.appendChild(toggle);
+      }
+      row.appendChild(rightBox);
+      connPanel.appendChild(row);
+    });
+    split.appendChild(connPanel);
+
+    var costPanel = el('section', 'panel');
+    var cph = el('div', 'panel-head');
+    var cpt = el('div'); cpt.appendChild(el('h2', '', 'Custo por agente')); cpt.appendChild(el('p', '', 'Tokens e custo reportados pelo Paperclip.'));
+    cph.appendChild(cpt); costPanel.appendChild(cph);
+    var maxTokens = 0;
+    company.agents.forEach(function (a) { if (a.tokens && a.tokens.total > maxTokens) maxTokens = a.tokens.total; });
+    if (!company.agents.length) costPanel.appendChild(el('div', 'empty', 'Sem agentes para calcular custo.'));
+    company.agents.forEach(function (agent) {
+      var row = el('div', 'bar-row');
+      row.appendChild(el('span', '', agent.name));
+      var track = el('div', 'bar-track');
+      var fill = el('div', 'bar-fill' + (agent.costCents ? '' : ' acid'));
+      fill.style.width = maxTokens > 0 ? Math.max(2, Math.round(((agent.tokens ? agent.tokens.total : 0) / maxTokens) * 100)) + '%' : '0%';
+      track.appendChild(fill); row.appendChild(track);
+      row.appendChild(el('span', 'small muted', fmtTokens(agent.tokens ? agent.tokens.total : 0) + ' · ' + (agent.costCents ? usd(agent.costCents) : 'não precificado')));
+      costPanel.appendChild(row);
+    });
+    split.appendChild(costPanel);
+    root.appendChild(split);
+
+    var approvalsPanel = el('section', 'panel');
+    var aph = el('div', 'panel-head');
+    var apt = el('div'); apt.appendChild(el('h2', '', 'Aprovações pendentes')); apt.appendChild(el('p', '', 'Escritas aguardando aprovação; financeiro sempre exige confirmação do Aranha.'));
+    aph.appendChild(apt); approvalsPanel.appendChild(aph);
+    var pending = (company.approvals || []).filter(function (a) { return a.status === 'pending'; });
+    if (!pending.length) approvalsPanel.appendChild(el('div', 'empty', 'Nenhuma escrita pendente nesta empresa.'));
+    pending.forEach(function (approval) {
+      var card = el('div', 'approval-card' + (approval.financial ? ' financial' : ''));
+      var aHead = el('div', 'approval-head');
+      var aTitle = el('div', '');
+      aTitle.appendChild(el('div', 'cell-main', approval.title || 'Aprovação pendente'));
+      aTitle.appendChild(el('div', 'cell-sub', [approval.type, approval.requestedByAgentId ? 'solicitado por ' + approval.requestedByAgentId.slice(0, 8) : null, fmtAgo(approval.createdAt)].filter(Boolean).join(' · ')));
+      aHead.appendChild(aTitle);
+      aHead.appendChild(el('span', 'badge ' + (approval.financial ? 'red' : 'yellow'), approval.financial ? 'Financeira · Aranha' : 'Escrita pendente'));
+      card.appendChild(aHead);
+      if (approval.summary) card.appendChild(el('div', 'code', approval.summary));
+      if (state.actionsEnabled) {
+        var approveBtn = el('button', 'btn ' + (approval.financial ? 'danger' : 'acid') + ' small', approval.financial ? 'Aprovar como Aranha' : 'Aprovar escrita');
+        approveBtn.type = 'button'; approveBtn.style.marginTop = '10px';
+        approveBtn.onclick = function (a) { return function () { approvePending(company, a); }; }(approval);
+        card.appendChild(approveBtn);
+      }
+      approvalsPanel.appendChild(card);
+    });
+    root.appendChild(approvalsPanel);
+
+    var historyPanel = el('section', 'panel');
+    var hh = el('div', 'panel-head');
+    var ht = el('div'); ht.appendChild(el('h2', '', 'Histórico de trabalho')); ht.appendChild(el('p', '', 'Tarefas e entregas recentes dos agentes.'));
+    hh.appendChild(ht); historyPanel.appendChild(hh);
+    var history = company.workHistory || [];
+    if (!history.length) historyPanel.appendChild(el('div', 'empty', 'Nenhum item de histórico no snapshot.'));
+    else {
+      var hwrap = el('div', 'table-wrap');
+      var htable = el('table');
+      var hhead = el('thead'); hhead.innerHTML = '<tr><th>Código</th><th>Trabalho</th><th>Status</th><th>Responsável</th><th>Início</th><th>Conclusão</th></tr>';
+      htable.appendChild(hhead);
+      var hbody = el('tbody');
+      history.forEach(function (item) {
+        var tr = el('tr');
+        tr.appendChild(el('td', 'mono', item.identifier || '—'));
+        var tdTitle = el('td');
+        tdTitle.appendChild(el('div', 'cell-main', item.title));
+        tdTitle.appendChild(el('div', 'cell-sub', 'atualizado ' + fmtAgo(item.updatedAt || item.createdAt)));
+        tr.appendChild(tdTitle);
+        var tdStatus = el('td'); tdStatus.appendChild(statusPill(item.status, labels[item.status] || item.status)); tr.appendChild(tdStatus);
+        tr.appendChild(el('td', '', item.assigneeName || '—'));
+        tr.appendChild(el('td', '', fmtDay(item.startedAt || item.createdAt)));
+        tr.appendChild(el('td', '', fmtDay(item.completedAt)));
+        hbody.appendChild(tr);
+      });
+      htable.appendChild(hbody); hwrap.appendChild(htable); historyPanel.appendChild(hwrap);
+    }
+    root.appendChild(historyPanel);
+  }
+
+  function renderFinance() {
+    var root = $('page-finance');
+    root.innerHTML = '';
+    var billing = state.billing || { configured: false };
+    var banner = el('div', 'banner ' + (billing.configured && !billing.error ? 'ok' : billing.error ? 'bad' : 'warn'));
+    var text = el('div', '');
+    if (billing.configured && !billing.error) {
+      text.innerHTML = '<b>Stripe em modo teste</b> · livemode=false · nenhuma cobrança real foi feita';
+    } else if (billing.error) {
+      text.innerHTML = '<b>Stripe em modo teste com erro</b> · ' + String(billing.error);
+    } else {
+      text.innerHTML = '<b>Stripe em modo teste pendente</b> · chave secreta de teste não configurada no cofre; nenhum dado de produção foi acessado';
+    }
+    banner.appendChild(text);
+    if (billing.configured && !billing.error) banner.appendChild(el('span', 'small', 'atualizado ' + fmtDate(billing.generatedAt)));
+    root.appendChild(banner);
+
+    if (billing.configured && !billing.error) {
+      var grid = el('div', 'finance-grid');
+      grid.appendChild(financeCard('Receita do mês', money(billing.revenueMonthCents, billing.currency), billing.paidThisMonth + ' pagamento(s) no mês'));
+      grid.appendChild(financeCard('Em atraso', String(billing.overdueCount), money(billing.overdueAmountCents, billing.currency)));
+      grid.appendChild(financeCard('Próxima cobrança', billing.nextChargeAt ? fmtDay(billing.nextChargeAt) : '—', billing.nextChargeAt ? fmtDate(billing.nextChargeAt) : 'sem assinatura ativa'));
+      grid.appendChild(financeCard('Modo', 'Teste', 'livemode=false'));
+      root.appendChild(grid);
+      if (billing.warnings && billing.warnings.length) {
+        billing.warnings.forEach(function (w) { root.appendChild(el('p', 'small muted', 'Aviso: ' + w)); });
+      }
+
+      var paidPanel = el('section', 'panel');
+      var ph = el('div', 'panel-head');
+      var pt = el('div'); pt.appendChild(el('h2', '', 'Quem pagou')); pt.appendChild(el('p', '', 'Últimos pagamentos confirmados no Stripe de teste.'));
+      ph.appendChild(pt); paidPanel.appendChild(ph);
+      if (!billing.paidCustomers || !billing.paidCustomers.length) paidPanel.appendChild(el('div', 'empty', 'Nenhum pagamento confirmado no Stripe de teste.'));
+      else {
+        var pwrap = el('div', 'table-wrap'); var ptable = el('table');
+        var phead = el('thead'); phead.innerHTML = '<tr><th>Cliente</th><th>Valor pago</th><th>Pago em</th><th>Fatura</th></tr>'; ptable.appendChild(phead);
+        var pbody = el('tbody');
+        billing.paidCustomers.forEach(function (c) {
+          var tr = el('tr');
+          var td = el('td'); td.appendChild(el('div', 'cell-main', c.name)); td.appendChild(el('div', 'cell-sub', c.email || c.customerId)); tr.appendChild(td);
+          tr.appendChild(el('td', '', money(c.amountCents, c.currency)));
+          tr.appendChild(el('td', '', fmtDate(c.lastPaidAt)));
+          tr.appendChild(el('td', 'mono', c.invoiceId || '—'));
+          pbody.appendChild(tr);
+        });
+        ptable.appendChild(pbody); pwrap.appendChild(ptable); paidPanel.appendChild(pwrap);
+      }
+      root.appendChild(paidPanel);
+
+      var overduePanel = el('section', 'panel');
+      var oh = el('div', 'panel-head');
+      var ot = el('div'); ot.appendChild(el('h2', '', 'Quem atrasou')); ot.appendChild(el('p', '', 'Assinaturas e faturas vencidas no Stripe de teste.'));
+      oh.appendChild(ot); overduePanel.appendChild(oh);
+      if (!billing.overdueCustomers || !billing.overdueCustomers.length) overduePanel.appendChild(el('div', 'empty', 'Nenhum cliente em atraso.'));
+      else {
+        var owrap = el('div', 'table-wrap'); var otable = el('table');
+        var ohead = el('thead'); ohead.innerHTML = '<tr><th>Cliente</th><th>Motivo</th><th>Valor</th><th>Desde</th></tr>'; otable.appendChild(ohead);
+        var obody = el('tbody');
+        billing.overdueCustomers.forEach(function (c) {
+          var tr = el('tr');
+          var td = el('td'); td.appendChild(el('div', 'cell-main', c.name)); td.appendChild(el('div', 'cell-sub', c.email || c.customerId)); tr.appendChild(td);
+          tr.appendChild(el('td', '', c.reason || '—'));
+          tr.appendChild(el('td', '', money(c.amountCents, c.currency)));
+          tr.appendChild(el('td', '', fmtDay(c.since)));
+          obody.appendChild(tr);
+        });
+        otable.appendChild(obody); owrap.appendChild(otable); overduePanel.appendChild(owrap);
+      }
+      root.appendChild(overduePanel);
+    }
+
+    var clientsPanel = el('section', 'panel');
+    var ch = el('div', 'panel-head');
+    var ct = el('div'); ct.appendChild(el('h2', '', 'Clientes e assinaturas')); ct.appendChild(el('p', '', 'Consolidado do Stripe de teste (ou snapshot local quando não configurado).'));
+    ch.appendChild(ct); clientsPanel.appendChild(ch);
+    var clients = state.clients && state.clients.clients ? state.clients.clients : [];
+    if (!clients.length) clientsPanel.appendChild(el('div', 'empty', 'Nenhum cliente/assinatura carregado.'));
+    else {
+      var cwrap = el('div', 'table-wrap'); var ctable = el('table');
+      var chead = el('thead'); chead.innerHTML = '<tr><th>Cliente</th><th>Produto</th><th>Plano</th><th>Status</th><th>Valor</th><th>Próxima cobrança / fim</th><th>Saúde</th></tr>'; ctable.appendChild(chead);
+      var cbody = el('tbody');
+      clients.forEach(function (client) {
+        (client.subscriptions || []).forEach(function (sub, index) {
+          var tr = el('tr');
+          var tdName = el('td'); if (index === 0) { tdName.appendChild(el('div', 'cell-main', client.name)); } tr.appendChild(tdName);
+          tr.appendChild(el('td', '', sub.productLabel || sub.product));
+          tr.appendChild(el('td', '', sub.plan || '—'));
+          var tdStatus = el('td'); tdStatus.appendChild(statusPill(sub.status)); tr.appendChild(tdStatus);
+          tr.appendChild(el('td', '', money(sub.amountCents, state.billing && state.billing.currency) + (sub.billingCycle === 'annual' ? ' /ano' : sub.billingCycle === 'monthly' ? ' /mês' : '')));
+          tr.appendChild(el('td', '', sub.currentPeriodEnd ? fmtDay(sub.currentPeriodEnd) : '—'));
+          var tdHealth = el('td'); if (index === 0) tdHealth.appendChild(healthPill(client.health)); tr.appendChild(tdHealth);
+          cbody.appendChild(tr);
+        });
+      });
+      ctable.appendChild(cbody); cwrap.appendChild(ctable); clientsPanel.appendChild(cwrap);
+    }
+    root.appendChild(clientsPanel);
+  }
+
+  function renderHealth() {
+    var root = $('page-health');
+    root.innerHTML = '';
+    var red = state.alerts.filter(function (a) { return a.severity === 'red'; }).length;
+    var yellow = state.alerts.filter(function (a) { return a.severity === 'yellow'; }).length;
+    var kpis = el('div', 'grid kpis');
+    addKpi(kpis, 'Alertas críticos', String(red), 'exigem atenção imediata', red > 0 ? 'acid' : '');
+    addKpi(kpis, 'Em atenção', String(yellow), 'acompanhar de perto');
+    addKpi(kpis, 'Disco da VPS', state.disk && state.disk.available ? (state.disk.usedPercent.toLocaleString('pt-BR') + '%') : '—', state.disk && state.disk.available ? ((state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres') : 'sem leitura');
+    addKpi(kpis, 'Snapshot', state.refresh ? fmtAgo(state.refresh.lastSuccessAt) : '—', state.refresh ? ('a cada ' + Math.round((state.refresh.intervalMs || 60000) / 1000) + 's') : 'manual');
+    root.appendChild(kpis);
+
+    var panel = el('section', 'panel');
+    var ph = el('div', 'panel-head');
+    var pt = el('div'); pt.appendChild(el('h2', '', 'Alertas ativos')); pt.appendChild(el('p', '', 'Empresa crítica, agente parado, conector quebrado e disco da VPS.'));
+    ph.appendChild(pt); panel.appendChild(ph);
+    renderAlertsList(panel, state.alerts, 0);
+    root.appendChild(panel);
+
+    var infra = el('section', 'panel');
+    var ih = el('div', 'panel-head');
+    var it = el('div'); it.appendChild(el('h2', '', 'Saúde da VPS e do coletor')); it.appendChild(el('p', '', 'Leitura direta do uso de disco e do ciclo automático de snapshot.'));
+    ih.appendChild(it); infra.appendChild(ih);
+    if (state.disk && state.disk.available) {
+      infra.appendChild(el('p', 'small', 'Disco: ' + state.disk.usedPercent.toLocaleString('pt-BR') + '% usado · ' + (state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres de ' + (state.disk.totalBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB · lido em ' + fmtDate(state.disk.checkedAt)));
+      var track = el('div', 'disk-bar');
+      var fill = el('div', 'disk-fill' + (state.disk.usedPercent >= 92 ? ' red' : state.disk.usedPercent >= 85 ? ' yellow' : ''));
+      fill.style.width = Math.min(100, state.disk.usedPercent) + '%';
+      track.appendChild(fill); infra.appendChild(track);
+    } else infra.appendChild(el('div', 'empty', 'Leitura de disco da VPS indisponível neste ambiente.'));
+    if (state.refresh) {
+      var refreshBox = el('div', 'kv');
+      refreshBox.style.marginTop = '12px';
+      refreshBox.appendChild(el('span', '', 'Intervalo: ' + Math.round((state.refresh.intervalMs || 60000) / 1000) + 's'));
+      refreshBox.appendChild(el('span', '', 'Última tentativa: ' + fmtDate(state.refresh.lastAttemptAt)));
+      refreshBox.appendChild(el('span', '', 'Último sucesso: ' + fmtDate(state.refresh.lastSuccessAt)));
+      refreshBox.appendChild(el('span', '', 'Erro: ' + (state.refresh.lastError || 'nenhum')));
+      infra.appendChild(refreshBox);
+    }
+    root.appendChild(infra);
+  }
+
+  function renderAudit() {
+    var root = $('page-audit');
+    root.innerHTML = '';
+    var panel = el('section', 'panel');
+    var ph = el('div', 'panel-head');
+    var pt = el('div'); pt.appendChild(el('h2', '', 'Trilha de auditoria')); pt.appendChild(el('p', '', 'Registro append-only de cada ação de controle: quem, o quê e quando.'));
+    ph.appendChild(pt); panel.appendChild(ph);
+    if (!state.audit.length) panel.appendChild(el('div', 'empty', 'Nenhuma ação de controle registrada ainda.'));
+    else {
+      var wrap = el('div', 'table-wrap');
+      var table = el('table');
+      var thead = el('thead'); thead.innerHTML = '<tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Alvo</th><th>Resumo</th><th>Antes → depois</th><th>Resultado</th></tr>';
+      table.appendChild(thead);
+      var tbody = el('tbody');
+      state.audit.forEach(function (entry) {
+        var tr = el('tr');
+        tr.appendChild(el('td', '', fmtDate(entry.at)));
+        var actor = entry.actor || {};
+        tr.appendChild(el('td', '', actor.email || actor.subject || 'operador'));
+        tr.appendChild(el('td', 'mono', entry.action || '—'));
+        tr.appendChild(el('td', 'mono', entry.target ? (entry.target.type + ':' + String(entry.target.id).slice(0, 12)) : '—'));
+        tr.appendChild(el('td', '', entry.summary || '—'));
+        var before = entry.before ? JSON.stringify(entry.before) : '—';
+        var after = entry.after ? JSON.stringify(entry.after) : '—';
+        tr.appendChild(el('td', 'mono small', before + ' → ' + after));
+        var tdB = el('td');
+        tdB.appendChild(el('span', 'badge ' + (entry.result === 'ok' ? 'green' : 'red'), entry.result === 'ok' ? 'ok' : (entry.error || 'erro')));
+        tr.appendChild(tdB);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody); wrap.appendChild(table); panel.appendChild(wrap);
+    }
+    root.appendChild(panel);
+  }
+
+  function openModal(title, body, confirmLabel, danger, onConfirm) {
+    $('modal-title').textContent = title;
+    var bodyNode = $('modal-body');
+    bodyNode.innerHTML = '';
+    bodyNode.appendChild(body);
+    var confirm = $('modal-confirm');
+    confirm.textContent = confirmLabel || 'Confirmar';
+    confirm.className = 'btn ' + (danger ? 'danger' : 'acid');
+    var cancel = $('modal-cancel');
+    cancel.textContent = 'Cancelar';
+    $('modal').hidden = false;
+    confirm.onclick = async function () {
+      confirm.disabled = true;
+      try { await onConfirm(); $('modal').hidden = true; }
+      finally { confirm.disabled = false; }
+    };
+    cancel.onclick = function () { $('modal').hidden = true; };
+  }
+
+  function modalField(labelText, control) {
+    var wrap = el('label', 'field');
+    wrap.appendChild(el('span', '', labelText));
+    wrap.appendChild(control);
+    return wrap;
+  }
+
+  async function postAction(path, payload, successMessage) {
+    state.busy = true;
     try {
-      const response = await fetch(apiUrl('internal/v1/platform/auth/login'), {
+      await apiFetch(path, { method: 'POST', body: payload });
+      toast(successMessage, 'ok');
+      await loadData(true);
+      renderCurrent();
+    } catch (error) {
+      toast(error && error.message ? error.message : 'Falha na ação.', 'error');
+      await loadData(true);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function confirmCompanyStatus(company, status) {
+    var body = el('div', '');
+    body.appendChild(el('p', '', (status === 'paused' ? 'Pausar' : 'Liberar') + ' a empresa "' + company.name + '"? A ação é registrada na auditoria com seu e-mail e horário.'));
+    if (status === 'paused') body.appendChild(el('p', 'small', 'Empresas pausadas saem de operação até serem liberadas novamente.'));
+    openModal(status === 'paused' ? 'Pausar empresa' : 'Liberar empresa', body, status === 'paused' ? 'Pausar empresa' : 'Liberar empresa', status === 'paused', function () {
+      return postAction('internal/v1/platform/actions/company-status', { companyId: company.id, status: status }, status === 'paused' ? 'Empresa pausada e auditada.' : 'Empresa liberada e auditada.');
+    });
+  }
+
+  function changeModel(company, agent) {
+    var body = el('div', '');
+    body.appendChild(el('p', '', 'Escolha o novo modelo para ' + agent.name + '. A chave em custódia é preservada; a troca entra na auditoria.'));
+    var select = el('select');
+    var current = agent.model ? agent.model.providerId + '/' + agent.model.modelId : '';
+    var found = false;
+    state.allowedModels.forEach(function (m) {
+      var key = m.providerId + '/' + m.modelId;
+      var option = el('option', '', m.providerId + ' / ' + m.modelId);
+      option.value = key;
+      if (key === current) { option.selected = true; found = true; }
+      select.appendChild(option);
+    });
+    if (!found && state.allowedModels.length) select.selectedIndex = 0;
+    body.appendChild(modalField('Modelo aprovado', select));
+    openModal('Trocar modelo de ' + agent.name, body, 'Salvar modelo', false, function () {
+      var parts = select.value.split('/');
+      return postAction('internal/v1/platform/actions/agent-model', { agentId: agent.id, providerId: parts[0], modelId: parts.slice(1).join('/') }, 'Modelo atualizado e auditado.');
+    });
+  }
+
+  function toggleConnector(company, connector) {
+    var next = !connector.enabled;
+    var body = el('div', '');
+    body.appendChild(el('p', '', (next ? 'Ligar' : 'Desligar') + ' o conector "' + connector.name + '" em ' + company.name + '? A ação fica registrada na auditoria.'));
+    openModal(next ? 'Ligar conector' : 'Desligar conector', body, next ? 'Ligar conector' : 'Desligar conector', !next, function () {
+      return postAction('internal/v1/platform/actions/connector-enabled', { connectionId: connector.id, enabled: next }, next ? 'Conector ligado e auditado.' : 'Conector desligado e auditado.');
+    });
+  }
+
+  function approvePending(company, approval) {
+    var body = el('div', '');
+    body.appendChild(el('p', '', 'Aprovar a escrita pendente "' + (approval.title || approval.type || 'aprovação') + '" em ' + company.name + '?'));
+    var note = el('textarea');
+    note.rows = 3; note.placeholder = 'Nota de decisão (opcional)'; note.maxLength = 4000;
+    body.appendChild(modalField('Nota de decisão', note));
+    var checkbox = null;
+    if (approval.financial) {
+      var check = el('label', 'check');
+      checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      check.appendChild(checkbox);
+      check.appendChild(el('span', '', 'Confirmo como Aranha que esta é uma escrita financeira supervisionada e autorizo a aprovação.'));
+      body.appendChild(check);
+    }
+    openModal(approval.financial ? 'Aprovar escrita financeira' : 'Aprovar escrita pendente', body, approval.financial ? 'Aprovar como Aranha' : 'Aprovar escrita', approval.financial, function () {
+      if (approval.financial && !checkbox.checked) {
+        toast('Marque a confirmação do Aranha para escrita financeira.', 'error');
+        return Promise.reject(new Error('confirmation-required'));
+      }
+      return postAction('internal/v1/platform/actions/approval-approve', {
+        approvalId: approval.id,
+        decisionNote: note.value.trim() || null,
+        aranhaConfirmed: approval.financial ? true : false
+      }, approval.financial ? 'Escrita financeira aprovada como Aranha e auditada.' : 'Escrita aprovada e auditada.');
+    });
+    $('modal-confirm').onclick = async function () {
+      if (approval.financial && !checkbox.checked) {
+        toast('Marque a confirmação do Aranha para escrita financeira.', 'error');
+        return;
+      }
+      var btn = $('modal-confirm');
+      btn.disabled = true;
+      try {
+        await postAction('internal/v1/platform/actions/approval-approve', {
+          approvalId: approval.id,
+          decisionNote: note.value.trim() || null,
+          aranhaConfirmed: approval.financial ? true : false
+        }, approval.financial ? 'Escrita financeira aprovada como Aranha e auditada.' : 'Escrita aprovada e auditada.');
+        $('modal').hidden = true;
+      } finally { btn.disabled = false; }
+    };
+  }
+
+  async function login(event) {
+    if (event) event.preventDefault();
+    setMessage('Autenticando...', '');
+    var email = $('email').value.trim();
+    var password = $('password').value;
+    if (!email || !password) { setMessage('Informe e-mail e senha do superadmin.', 'error'); return; }
+    $('login').disabled = true;
+    try {
+      var response = await fetch(apiUrl('internal/v1/platform/auth/login'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-        cache: 'no-store',
+        body: JSON.stringify({ email: email, password: password }),
+        cache: 'no-store'
       });
-      const body = await response.json().catch(() => ({}));
+      var body = await response.json().catch(function () { return {}; });
       if (!response.ok) {
         if (response.status === 401) throw new Error('E-mail ou senha inválidos.');
         if (response.status === 403) throw new Error('Esta conta não está autorizada como superadmin da Wandora.');
@@ -322,39 +1429,83 @@ const ADMIN_PAGE = `<!doctype html>
         throw new Error('Falha no login: ' + (body.error || ('HTTP ' + response.status)));
       }
       if (!body.accessToken) throw new Error('Resposta de login inválida.');
-      accessToken = body.accessToken;
-      operatorEmail = body.email || email;
+      state.accessToken = body.accessToken;
+      state.operatorEmail = body.email || email;
       $('password').value = '';
-      $('login-form').hidden = true;
-      $('session-bar').hidden = false;
-      $('operator').textContent = 'Superadmin conectado: ' + operatorEmail + ' · sessão em memória';
+      $('login-view').hidden = true;
+      $('app').hidden = false;
+      setMessage('Superadmin conectado. Sessão em memória.', '');
       await loadData();
+      showPage('overview');
     } catch (error) {
       clearSession();
-      message.className = 'small error';
-      message.textContent = error && error.message ? error.message : 'Falha no login.';
+      setMessage(error && error.message ? error.message : 'Falha no login.', 'error');
     } finally {
-      setBusy(false);
+      $('login').disabled = false;
     }
   }
 
-  $('login').addEventListener('click', login);
-  $('password').addEventListener('keydown', (event) => { if (event.key === 'Enter') login(); });
-  $('email').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('password').focus(); });
-  $('logout').addEventListener('click', () => {
+  async function manualRefresh() {
+    if (!state.accessToken) return;
+    $('refresh-btn').disabled = true;
+    try {
+      if (state.refresh) await apiFetch('internal/v1/platform/refresh', { method: 'POST', body: {} });
+      await loadData(true);
+      toast('Dados atualizados.', 'ok');
+      renderCurrent();
+    } catch (error) {
+      toast(error && error.message ? error.message : 'Falha ao atualizar.', 'error');
+    } finally { $('refresh-btn').disabled = false; }
+  }
+
+  $('login-form').addEventListener('submit', login);
+  $('logout').addEventListener('click', function () {
     clearSession();
-    $('email').value = '';
-    $('password').value = '';
-    $('message').className = 'small muted';
-    $('message').textContent = 'Sessão encerrada.';
+    setMessage('Sessão encerrada.', '');
   });
+  $('refresh-btn').addEventListener('click', manualRefresh);
+  var navItems = document.querySelectorAll('.nav-item');
+  for (var n = 0; n < navItems.length; n++) {
+    navItems[n].addEventListener('click', function (event) {
+      var page = event.currentTarget.getAttribute('data-page');
+      showPage(page);
+    });
+  }
+  $('modal-cancel').addEventListener('click', function () { $('modal').hidden = true; });
+  $('modal').addEventListener('click', function (event) { if (event.target === $('modal')) $('modal').hidden = true; });
+  state.pollTimer = setInterval(function () {
+    if (state.accessToken && !state.busy && $('modal').hidden && document.visibilityState === 'visible') loadData(true);
+  }, 60000);
 })();
 </script>
 </body>
 </html>`;
 
-export function createPlatformAdminServer(config) {
-  const verifier = config.auth ? new PlatformOperatorVerifier(config.auth) : undefined;
+export function createPlatformAdminServer(config, options = {}) {
+  const verifier = config.auth
+    ? new PlatformOperatorVerifier({ ...config.auth, ...(options.now ? { now: options.now } : {}) })
+    : undefined;
+  const refresher = createOfficeRefresher(config, {
+    fetchImpl: options.fetchImpl ?? fetch,
+    now: options.now ?? (() => new Date()),
+    logger: options.logger ?? console,
+  });
+  if (options.stateOverrides && typeof options.stateOverrides === 'object') {
+    if (options.stateOverrides.disk !== undefined) refresher.state.disk = options.stateOverrides.disk;
+    if (options.stateOverrides.billing !== undefined) refresher.state.billing = options.stateOverrides.billing;
+    if (options.stateOverrides.alerts !== undefined) refresher.state.alerts = options.stateOverrides.alerts;
+    if (options.stateOverrides.refresh) Object.assign(refresher.state.refresh, options.stateOverrides.refresh);
+  }
+  const auditFile = config.dataDir ? join(config.dataDir, 'audit.jsonl') : null;
+  const actionService = config.paperclip && config.dataDir
+    ? createActionService({
+      apiBase: config.paperclip.apiBase,
+      getToken: () => readOperatorToken(config.paperclip.authFile, config.paperclip.apiBase),
+      auditFile,
+      fetchImpl: options.fetchImpl ?? fetch,
+      now: options.now ?? (() => new Date()),
+    })
+    : null;
 
   function readBoundedJson(request, limit = 8192) {
     return new Promise((resolve, reject) => {
@@ -383,6 +1534,25 @@ export function createPlatformAdminServer(config) {
       });
       request.on('error', () => reject(Object.assign(new Error('request-error'), { code: 'request-error' })));
     });
+  }
+
+  async function readJsonBody(request, response) {
+    const contentType = request.headers['content-type'] ?? '';
+    if (!/^application\/json\b/i.test(contentType)) {
+      json(response, 400, { error: 'invalid-request' });
+      return null;
+    }
+    try {
+      const body = await readBoundedJson(request);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        json(response, 400, { error: 'invalid-request' });
+        return null;
+      }
+      return body;
+    } catch (error) {
+      json(response, error.code === 'payload-too-large' ? 413 : 400, { error: error.code === 'payload-too-large' ? 'payload-too-large' : 'invalid-request' });
+      return null;
+    }
   }
 
   async function login(request, response) {
@@ -466,22 +1636,34 @@ export function createPlatformAdminServer(config) {
 
   async function authorize(request, response) {
     try {
-      await verifier.verify(request.headers.authorization);
-      return true;
+      return await verifier.verify(request.headers.authorization);
     } catch (error) {
       if (error instanceof PlatformAuthError) {
         if (error.code === 'jwks-unavailable') json(response, 503, { error: 'authentication-unavailable' });
         else if (error.code === 'forbidden') json(response, 403, { error: 'forbidden' });
         else json(response, 401, { error: 'unauthorized' });
-        return false;
+        return null;
       }
       json(response, 500, { error: 'internal-error' });
-      return false;
+      return null;
     }
   }
 
-  async function serveSnapshot(response, loader, SourceError, filePath) {
+  const resolveSnapshotPath = async () => {
+    if (config.dataDir) {
+      try {
+        await loadOfficeSnapshot(refresher.snapshotPath);
+        return refresher.snapshotPath;
+      } catch {
+        /* fall through to static snapshot while the first live refresh is pending */
+      }
+    }
+    return config.clientsFile;
+  };
+
+  async function serveSnapshot(response, loader, SourceError) {
     try {
+      const filePath = await resolveSnapshotPath();
       json(response, 200, await loader(filePath));
     } catch (error) {
       if (error instanceof SourceError) {
@@ -493,7 +1675,76 @@ export function createPlatformAdminServer(config) {
     }
   }
 
-  return createServer(async (request, response) => {
+  async function serveOffice(response) {
+    try {
+      const filePath = await resolveSnapshotPath();
+      const data = await loadOfficeSnapshot(filePath);
+      const disk = refresher.state.disk;
+      const billing = refresher.state.billing;
+      const alerts = refresher.state.refresh.lastSuccessAt
+        ? refresher.state.alerts
+        : computeAlerts(data, { disk, billing });
+      json(response, 200, {
+        ...data,
+        billing,
+        disk: disk ?? null,
+        alerts,
+        refresh: refresher.state.refresh,
+        actionsEnabled: Boolean(actionService),
+        allowedModels: ALLOWED_MODELS,
+      });
+    } catch (error) {
+      if (error instanceof OfficeSourceError) {
+        const status = error.code.endsWith('-invalid') ? 500 : 503;
+        json(response, status, { error: error.code });
+        return;
+      }
+      json(response, 500, { error: 'internal-error' });
+    }
+  }
+
+  async function handleAction(request, response, actor, actionName) {
+    if (!actionService) {
+      json(response, 503, { error: 'actions-unavailable' });
+      return;
+    }
+    const body = await readJsonBody(request, response);
+    if (!body) return;
+    try {
+      let outcome;
+      if (actionName === 'company-status') {
+        outcome = await actionService.setCompanyStatus({ actor, companyId: body.companyId, status: body.status });
+      } else if (actionName === 'agent-model') {
+        outcome = await actionService.setAgentModel({ actor, agentId: body.agentId, providerId: body.providerId, modelId: body.modelId });
+      } else if (actionName === 'connector-enabled') {
+        outcome = await actionService.setConnectorEnabled({ actor, connectionId: body.connectionId, enabled: body.enabled });
+      } else if (actionName === 'approval-approve') {
+        outcome = await actionService.approveApproval({
+          actor,
+          approvalId: body.approvalId,
+          decisionNote: body.decisionNote ?? null,
+          aranhaConfirmed: body.aranhaConfirmed === true,
+        });
+      } else {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      let refreshed = false;
+      if (config.paperclip && config.dataDir && options.refreshAfterAction !== false) {
+        const result = await refresher.refresh();
+        refreshed = result.ok === true;
+      }
+      json(response, 200, { ok: true, result: outcome.result, audit: outcome.audit, refreshed });
+    } catch (error) {
+      if (error instanceof ActionError) {
+        json(response, error.status, { error: error.code, message: error.message });
+        return;
+      }
+      json(response, 500, { error: 'internal-error' });
+    }
+  }
+
+  const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://platform-admin.internal');
 
     if (request.method === 'GET' && url.pathname === '/healthz') {
@@ -555,7 +1806,7 @@ export function createPlatformAdminServer(config) {
         return;
       }
       if (!(await authorize(request, response))) return;
-      await serveSnapshot(response, loadClientsSnapshot, ClientsSourceError, config.clientsFile);
+      await serveSnapshot(response, loadClientsSnapshot, ClientsSourceError);
       return;
     }
 
@@ -569,10 +1820,68 @@ export function createPlatformAdminServer(config) {
         return;
       }
       if (!(await authorize(request, response))) return;
-      await serveSnapshot(response, loadOfficeSnapshot, OfficeSourceError, config.clientsFile);
+      await serveOffice(response);
+      return;
+    }
+
+    if (url.pathname === '/internal/v1/platform/audit') {
+      if (!verifier) {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      if (request.method !== 'GET') {
+        json(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      if (!(await authorize(request, response))) return;
+      const limit = Number(url.searchParams.get('limit') ?? 200);
+      json(response, 200, { entries: await readAudit(auditFile, limit) });
+      return;
+    }
+
+    if (url.pathname === '/internal/v1/platform/refresh') {
+      if (!verifier) {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      if (request.method !== 'POST') {
+        json(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      if (!(await authorize(request, response))) return;
+      if (!config.paperclip || !config.dataDir) {
+        json(response, 503, { error: 'refresh-unavailable' });
+        return;
+      }
+      const result = await refresher.refresh();
+      json(response, result.ok ? 200 : 502, result);
+      return;
+    }
+
+    if (url.pathname.startsWith('/internal/v1/platform/actions/')) {
+      if (!verifier) {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      if (request.method !== 'POST') {
+        json(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      const actor = await authorize(request, response);
+      if (!actor) return;
+      const actionName = url.pathname.slice('/internal/v1/platform/actions/'.length);
+      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve'].includes(actionName)) {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      await handleAction(request, response, actor, actionName);
       return;
     }
 
     json(response, 404, { error: 'not-found' });
   });
+
+  server.on('close', () => refresher.stop());
+  if (config.paperclip && config.dataDir && options.refreshEnabled !== false) refresher.start();
+  return server;
 }
