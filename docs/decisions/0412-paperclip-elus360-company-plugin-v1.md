@@ -1,6 +1,6 @@
 # ADR 0412 — ELUS360 como plugin instalável por empresa no Paperclip (V1)
 
-- Status: **CODE + CI CANDIDATE / TESTE PRIMEIRO / PRODUÇÃO DE COBRANÇA DESLIGADA**
+- Status: **CI VERDE / INSTALADO E ATIVADO EM TESTE NA WANDORA / PRODUÇÃO DE COBRANÇA DESLIGADA**
 - Data: 2026-12-27
 - Depende de: ADR 0406 (ponte ELUS360 read-only) e do modelo oficial de plugin connectors do Paperclip `v2026.1221.0`.
 
@@ -43,6 +43,13 @@ O pagamento confirma o direito de ativação; a ativação em si usa o caminho o
 - `livemode=true` e `STRIPE_MODE=production` falham fechado nesta fase; não há cobrança real nem ativação de produção.
 
 A implementação de referência/teste de ativação vive fora do plugin, em `integrations/paperclip/elus360-activation-v1/` (servidor HTTP privado, CLI e testes com HMAC real), porque o SDK de plugin não expõe criação genérica de Connections e não se deve dar credencial de Board a plugin. Ela usa a API oficial do Paperclip com identidade de serviço dedicada e escopo mínimo, nunca o token pessoal do Aranha. Em produção, o endpoint público Stripe, o segredo de assinatura e a identidade de serviço ainda são gates operacionais explícitos.
+
+## Validação executada (2026-12-27)
+
+- Plugin `wandora.elus360-v1` `0.1.0` instalado no Paperclip fixado via CLI oficial: `ready`, `healthy`; artefato de CI SHA-256 `7c2d492a543bcd5aaa16fd074f74b3fc8daeed2b42d3e2ed536ec756d8577ca1` (run `52073164339`).
+- Ativação real de teste na empresa Wandora pelo ativador `integrations/paperclip/elus360-activation-v1/` com evento Stripe de teste assinado (`livemode=false`): Connection `ELUS360` `db8fd179-c63d-4eb2-821b-b2c685b0e4b2` ativa, config `bridgeToken` como `secret_ref` para `wandora.elus360.bridge-token`, perfil deny com 12 tools, 4 escritas em `require_approval`, install somente na Ana. Replay retornou `already_active`; `livemode=true` foi rejeitado.
+- Leitura real pelo plugin como Ana via Tool Gateway: `elus360_count_conversations` retornou `total=4`/`open=3`/`ai_handling=1` com `decision=allowed`.
+- A entrega de webhook real pelo Stripe e o checkout com `client_reference_id` por empresa continuam pendentes; nenhum Stripe de produção foi acessado.
 
 ## Não-decisões / pendências
 
