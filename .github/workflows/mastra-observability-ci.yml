@@ -1,0 +1,69 @@
+name: Mastra Observability CI
+
+on:
+  pull_request:
+    paths:
+      - 'integrations/mastra/observability-v1/**'
+      - '.github/workflows/mastra-observability-ci.yml'
+      - 'docs/decisions/0421-mastra-selfhosted-observability-v1.md'
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/mastra/observability-v1/**'
+      - '.github/workflows/mastra-observability-ci.yml'
+      - 'docs/decisions/0421-mastra-selfhosted-observability-v1.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mastra-observability-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-mastra-observability:
+    name: Mastra Observability verifier
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MASTRA_TELEMETRY_DISABLED: "true"
+    steps:
+      - name: Checkout Wandora
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 24.21.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+
+      - name: Install pinned observability dependencies
+        working-directory: integrations/mastra/observability-v1
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Reject memory, Studio, external exporters and network code
+        working-directory: integrations/mastra/observability-v1
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "
+            import { readFile } from 'node:fs/promises';
+            const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+            const keys = Object.keys(pkg.dependencies ?? {}).sort().join(',');
+            if (keys !== '@mastra/core,@mastra/observability,zod') throw new Error('unexpected dependencies: ' + keys);
+            if (pkg.dependencies['@mastra/core'] !== '1.66.0') throw new Error('@mastra/core pin changed');
+            if (pkg.dependencies['@mastra/observability'] !== '1.25.3') throw new Error('@mastra/observability pin changed');
+            if (pkg.dependencies.zod !== '4.6.4') throw new Error('zod pin changed');
+            if (pkg.devDependencies && Object.keys(pkg.devDependencies).length > 0) throw new Error('devDependencies are not allowed in observability CI');
+            const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
+            for (const forbidden of ['@mastra/memory', '@mastra/studio', '@mastra/otel-exporter', '@mastra/langfuse', '@mastra/braintrust', '@mastra/arize', 'mastra']) {
+              if (lock.packages['node_modules/' + forbidden]) throw new Error('forbidden dependency in lock: ' + forbidden);
+            }
+          "
+          ! grep -RInE --exclude-dir=node_modules "@mastra/(memory|studio|otel-exporter|langfuse|braintrust|arize)|MastraPlatformExporter|MastraStorageExporter|OtelExporter|LangfuseExporter|ConsoleExporter|mastra dev|https?://|node:(http|https|net|tls|dgram)" src
+
+      - name: Run Mastra observability redaction and self-hosted exporter suite
+        working-directory: integrations/mastra/observability-v1
+        run: npm run verify
