@@ -2029,6 +2029,9 @@ export function createPlatformAdminServer(config, options = {}) {
           actor,
           companyId: body.companyId,
           customerEmail: typeof body.customerEmail === 'string' && body.customerEmail.trim() ? body.customerEmail : null,
+          companyProfile: body.companyProfile && typeof body.companyProfile === 'object' && !Array.isArray(body.companyProfile)
+            ? body.companyProfile
+            : null,
         });
       } else if (actionName === 'company-package') {
         outcome = await actionService.setCompanyPackage({ actor, companyId: body.companyId, segment: body.segment });

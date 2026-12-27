@@ -26,6 +26,8 @@ import { createHumanSupervisionHandler } from './human-supervision.js';
 import { VigiaPublicTelemetryClient } from '../vigia/telemetry.js';
 import { createRuntimeOrganizationAdapter } from './organization-adapter.js';
 import { createRuntimeReadinessChecker } from './readiness.js';
+import { Elus360ProvisioningService } from '../provisioning/elus360-provisioning.js';
+import { createElus360ProvisioningHandler } from '../provisioning/handler.js';
 import { createRuntimeServer } from './server.js';
 
 const config = await loadRuntimeConfig();
@@ -58,9 +60,14 @@ const vigiaTelemetry = config.vigiaTelemetry
   ? new VigiaPublicTelemetryClient(config.vigiaTelemetry)
   : undefined;
 
+const elus360ProvisioningService = pool && config.elus360Provisioning && organizationAdapterService
+  ? new Elus360ProvisioningService(pool, organizationAdapterService)
+  : undefined;
+
 const checkReady = createRuntimeReadinessChecker(pool, {
   organizationAdapterEnabled: Boolean(organizationAdapterService),
   customerCompanyOnboardingEnabled: Boolean(config.customerCompanyOnboarding),
+  elus360ProvisioningEnabled: Boolean(config.elus360Provisioning),
   customerHireEnabled: Boolean(config.humanDigitalEmployeeHire),
   customerWorkEnabled: Boolean(config.humanDigitalEmployeeWork),
   paperclipExecutionBridgeEnabled: Boolean(config.paperclipExecutionBridge),
@@ -77,6 +84,13 @@ const handleGatewayInbound = pool && config.gatewayIngress
         });
         return (organizationId, event) => service.handle(organizationId, event);
       })(),
+    })
+  : undefined;
+
+const handleElus360Provisioning = config.elus360Provisioning && elus360ProvisioningService
+  ? createElus360ProvisioningHandler({
+      secret: config.elus360Provisioning.secret,
+      service: elus360ProvisioningService,
     })
   : undefined;
 
@@ -202,6 +216,7 @@ const server = createRuntimeServer({
   checkReady,
   ...(handleGatewayInbound ? { handleGatewayInbound } : {}),
   ...(handlePaperclipExecution ? { handlePaperclipExecution } : {}),
+  ...(handleElus360Provisioning ? { handleElus360Provisioning } : {}),
   ...(handleHumanSupervision ? { handleHumanSupervision } : {}),
 });
 server.listen(config.port, '0.0.0.0', () => {
@@ -211,6 +226,7 @@ server.listen(config.port, '0.0.0.0', () => {
     port: config.port,
     gatewayIngress: Boolean(handleGatewayInbound),
     paperclipExecutionBridge: Boolean(handlePaperclipExecution),
+    elus360Provisioning: Boolean(handleElus360Provisioning),
     humanApi: Boolean(handleHumanSupervision),
     customerCompanyOnboarding: Boolean(humanCompanyProfileService),
     humanSendProposal: Boolean(humanSendProposalService),

@@ -13,6 +13,10 @@ import type {
   PaperclipExecutionRequest,
   PaperclipExecutionResponse,
 } from '../paperclip-execution/handler.js';
+import type {
+  Elus360ProvisioningRequest,
+  Elus360ProvisioningResponse,
+} from '../provisioning/handler.js';
 import {
   isHumanCompanyProfileMutationPath,
   isHumanDigitalEmployeeActivationPath,
@@ -37,6 +41,7 @@ export type RuntimeReadiness =
         | 'tenant-scope-leak'
         | 'organization-adapter-database-boundary-unavailable'
         | 'customer-company-onboarding-database-boundary-unavailable'
+        | 'elus360-provisioning-database-boundary-unavailable'
         | 'customer-hire-eligibility-database-boundary-unavailable'
         | 'customer-work-database-boundary-unavailable'
         | 'paperclip-execution-bridge-database-boundary-unavailable'
@@ -49,6 +54,7 @@ export type RuntimeServerDeps = {
   checkReady: () => Promise<RuntimeReadiness>;
   handleGatewayInbound?: (request: GatewayIngressRequest) => Promise<GatewayIngressResponse>;
   handlePaperclipExecution?: (request: PaperclipExecutionRequest) => Promise<PaperclipExecutionResponse>;
+  handleElus360Provisioning?: (request: Elus360ProvisioningRequest) => Promise<Elus360ProvisioningResponse>;
   handleHumanSupervision?: (request: HumanSupervisionRequest) => Promise<HumanSupervisionResponse>;
 };
 
@@ -131,6 +137,33 @@ export function createRuntimeServer(deps: RuntimeServerDeps): Server {
           timestamp: header(request, 'x-wandora-paperclip-timestamp'),
           signature: header(request, 'x-wandora-paperclip-signature'),
           runToken: header(request, 'x-wandora-paperclip-run-token'),
+        });
+        writeJson(response, result.status, result.body);
+      } catch (error) {
+        if (error instanceof PayloadTooLargeError) {
+          writeJson(response, 413, { error: 'payload-too-large' });
+        } else {
+          writeJson(response, 500, { error: 'internal-error' });
+        }
+      }
+      return;
+    }
+
+    if (url.pathname === '/internal/v1/provisioning/elus360') {
+      if (request.method !== 'POST') {
+        writeJson(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      if (!deps.handleElus360Provisioning) {
+        writeJson(response, 404, { error: 'not-found' });
+        return;
+      }
+      try {
+        const rawBody = await readBody(request, 16_384);
+        const result = await deps.handleElus360Provisioning({
+          rawBody,
+          timestamp: header(request, 'x-wandora-provisioning-timestamp'),
+          signature: header(request, 'x-wandora-provisioning-signature'),
         });
         writeJson(response, result.status, result.body);
       } catch (error) {

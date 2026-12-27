@@ -1,0 +1,7 @@
+services:
+  elus360-activation:
+    environment:
+      WANDORA_CORE_PROVISIONING_URL: "http://wandora-core:8788/internal/v1/provisioning/elus360"
+      WANDORA_ELUS360_PROVISIONING_SECRET_FILE: /run/secrets/elus360_provisioning_secret
+    volumes:
+      - "${WANDORA_ELUS360_PROVISIONING_SECRET_HOST_FILE:?required}:/run/secrets/elus360_provisioning_secret:ro"

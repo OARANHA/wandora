@@ -122,12 +122,72 @@ export function subscriptionCompanyId(subscription) {
   return null;
 }
 
+
+const PROVISIONING_PROFILE_FIELDS = Object.freeze({
+  org: ['organizationDisplayName', 1, 120],
+  entity: ['entityType', 2, 2],
+  legal: ['legalName', 1, 160],
+  tax: ['taxId', 11, 18],
+  resp: ['responsibleName', 1, 120],
+  email: ['contactEmail', 3, 254],
+  phone: ['phone', 8, 32],
+  postal: ['postalCode', 8, 9],
+  line1: ['addressLine1', 1, 180],
+  number: ['addressNumber', 1, 32],
+  comp: ['addressComplement', 0, 120],
+  district: ['district', 1, 120],
+  city: ['city', 1, 120],
+  state: ['stateCode', 2, 2],
+  website: ['website', 0, 512],
+  segment: ['businessSegment', 0, 120],
+  timezone: ['timezone', 1, 64],
+});
+
+function provisioningMetadata(profile, email) {
+  if (profile === null || profile === undefined) return null;
+  if (typeof profile !== 'object' || Array.isArray(profile)) {
+    throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+  }
+  const allowed = new Set(Object.values(PROVISIONING_PROFILE_FIELDS).map(([key]) => key));
+  if (Object.keys(profile).some((key) => !allowed.has(key))) {
+    throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+  }
+  const entries = {};
+  for (const [shortKey, [fullKey, min, max]] of Object.entries(PROVISIONING_PROFILE_FIELDS)) {
+    const optional = min === 0;
+    let value = profile[fullKey];
+    if (value === null || value === undefined) {
+      if (!optional) throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+      continue;
+    }
+    if (typeof value !== 'string') throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+    value = value.trim();
+    if (value.length < min || value.length > max) {
+      throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+    }
+    if (!value && optional) continue;
+    if (value.length > 500) throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+    entries[`prov_${shortKey}`] = value;
+  }
+  const contactEmail = String(entries.prov_email ?? '').toLowerCase();
+  if (!EMAIL_RE.test(contactEmail)) throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+  if (email !== null && contactEmail !== email) {
+    throw new StripeSourceError('stripe-profile-invalid', 'E-mail do perfil difere do e-mail de cobrança.');
+  }
+  const entityType = entries.prov_entity;
+  if (entityType !== 'pj' && entityType !== 'pf') {
+    throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
+  }
+  return { entries, contactEmail };
+}
+
 export async function createElus360CheckoutSession({
   secretKey,
   apiBase = 'https://api.stripe.com',
   priceId,
   companyId,
   customerEmail = null,
+  provisioningProfile = null,
   successUrl,
   cancelUrl,
   fetchImpl = fetch,
@@ -139,11 +199,16 @@ export async function createElus360CheckoutSession({
   if (typeof companyId !== 'string' || !UUID_RE.test(companyId)) {
     throw new StripeSourceError('stripe-company-invalid', 'Empresa inválida para checkout.');
   }
-  const email = typeof customerEmail === 'string' && customerEmail.trim()
+  let email = typeof customerEmail === 'string' && customerEmail.trim()
     ? customerEmail.trim().toLowerCase()
     : null;
   if (email !== null && (email.length > 320 || !EMAIL_RE.test(email))) {
     throw new StripeSourceError('stripe-email-invalid', 'E-mail de cobrança inválido.');
+  }
+  const provisioning = provisioningMetadata(provisioningProfile, email);
+  if (provisioning && email === null) email = provisioning.contactEmail;
+  if (provisioning) {
+    email = provisioning.contactEmail;
   }
   for (const [label, value] of [['successUrl', successUrl], ['cancelUrl', cancelUrl]]) {
     let url;
@@ -184,6 +249,14 @@ export async function createElus360CheckoutSession({
   params.set('metadata[product]', 'elus360');
   params.set('subscription_data[metadata][paperclip_company_id]', companyId);
   params.set('subscription_data[metadata][product]', 'elus360');
+  if (provisioning) {
+    params.set('metadata[provisioning_version]', 'elus360-v1');
+    params.set('subscription_data[metadata][provisioning_version]', 'elus360-v1');
+    for (const [key, value] of Object.entries(provisioning.entries)) {
+      params.set(`metadata[${key}]`, value);
+      params.set(`subscription_data[metadata][${key}]`, value);
+    }
+  }
   params.set('success_url', successUrl);
   params.set('cancel_url', cancelUrl);
   params.set('locale', 'pt-BR');

@@ -6,6 +6,7 @@ on:
       - 'integrations/paperclip/plugins/elus360-v1/**'
       - 'integrations/paperclip/elus360-activation-v1/**'
       - 'infra/stacks/elus360-activation/**'
+      - 'infra/stacks/core/compose.elus360-provisioning.yaml'
       - 'infra/stacks/traefik/dynamic/elus360-billing.yml'
       - '.github/workflows/elus360-plugin-ci.yml'
       - 'docs/decisions/0412-paperclip-elus360-company-plugin-v1.md'
@@ -15,6 +16,7 @@ on:
       - 'integrations/paperclip/plugins/elus360-v1/**'
       - 'integrations/paperclip/elus360-activation-v1/**'
       - 'infra/stacks/elus360-activation/**'
+      - 'infra/stacks/core/compose.elus360-provisioning.yaml'
       - 'infra/stacks/traefik/dynamic/elus360-billing.yml'
       - '.github/workflows/elus360-plugin-ci.yml'
   workflow_dispatch:
@@ -95,6 +97,7 @@ jobs:
           node --check integrations/paperclip/elus360-activation-v1/src/invite.mjs
           node --check integrations/paperclip/elus360-activation-v1/src/state.mjs
           node --check integrations/paperclip/elus360-activation-v1/src/config.mjs
+          node --check integrations/paperclip/elus360-activation-v1/src/provisioning.mjs
           node --check integrations/paperclip/elus360-activation-v1/src/server.mjs
           node --check integrations/paperclip/elus360-activation-v1/scripts/process-event.mjs
           node --test integrations/paperclip/elus360-activation-v1/test/*.test.mjs
@@ -105,11 +108,13 @@ jobs:
           WANDORA_STRIPE_WEBHOOK_SECRET_HOST_FILE: /tmp/elus-stripe-webhook-secret
           WANDORA_PAPERCLIP_AUTH_HOST_FILE: /tmp/elus-paperclip-auth.json
           WANDORA_SUPABASE_SECRET_KEY_HOST_FILE: /tmp/elus-supabase-secret-key
+          WANDORA_ELUS360_PROVISIONING_SECRET_HOST_FILE: /tmp/elus-provisioning-secret
         run: |
           mkdir -p /tmp/elus-activation-data
           echo 'whsec_ci_placeholder' > /tmp/elus-stripe-webhook-secret
           echo '{"credentials":{"http://wandora-paperclip:3100":{"token":"ci-placeholder"}}}' > /tmp/elus-paperclip-auth.json
           echo 'sb_secret_ci_placeholder' > /tmp/elus-supabase-secret-key
+          echo 'synthetic-elus360-provisioning-secret-0123456789abcdef' > /tmp/elus-provisioning-secret
           rendered="$(docker compose -f infra/stacks/elus360-activation/compose.yaml config)"
           ! grep -q '^ *ports:' <<<"$rendered"
           grep -q 'read_only: true' <<<"$rendered"
@@ -125,3 +130,12 @@ jobs:
           ! grep -q 'sk_live_' <<<"$rendered"
           grep -q 'Host(`billing.wandora.com.br`)' infra/stacks/traefik/dynamic/elus360-billing.yml
           grep -q 'Path(`/internal/stripe/elus360-activation`)' infra/stacks/traefik/dynamic/elus360-billing.yml
+          provisioning="$(docker compose -f infra/stacks/elus360-activation/compose.yaml -f infra/stacks/elus360-activation/compose.provisioning.yaml config)"
+          grep -q 'WANDORA_CORE_PROVISIONING_URL: http://wandora-core:8788/internal/v1/provisioning/elus360' <<<"$provisioning"
+          grep -q 'WANDORA_ELUS360_PROVISIONING_SECRET_FILE: /run/secrets/elus360_provisioning_secret' <<<"$provisioning"
+          grep -q 'source: /tmp/elus-provisioning-secret' <<<"$provisioning"
+          grep -q 'target: /run/secrets/elus360_provisioning_secret' <<<"$provisioning"
+          grep -q 'read_only: true' <<<"$provisioning"
+          ! grep -q '^ *ports:' <<<"$provisioning"
+          grep -q 'WANDORA_ELUS360_PROVISIONING_ENABLED: "true"' infra/stacks/core/compose.elus360-provisioning.yaml
+          grep -q 'WANDORA_ELUS360_PROVISIONING_SECRET_FILE: /run/secrets/wandora/elus360-provisioning.hmac' infra/stacks/core/compose.elus360-provisioning.yaml

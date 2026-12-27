@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import test, { after } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import type { OrganizationAdapterProvider } from '../src/organization-adapter/contracts.js';
+import { OrganizationAdapterService } from '../src/organization-adapter/service.js';
+import { Elus360ProvisioningError, Elus360ProvisioningService } from '../src/provisioning/elus360-provisioning.js';
+
+const runtimePool = new Pool({ connectionString: process.env.DATABASE_URL });
+const fixturePool = new Pool({ connectionString: process.env.FIXTURE_DATABASE_URL });
+
+after(async () => {
+  await Promise.all([runtimePool.end(), fixturePool.end()]);
+});
+
+class MemoryProvider implements OrganizationAdapterProvider {
+  readonly provider = 'paperclip' as const;
+  reconcileCalls = 0;
+  activateCalls = 0;
+  private readonly resources = new Map<string, string>();
+
+  async reconcileCatalogEmployee(input: { providerCompanyRef: string; catalogKey: string }) {
+    this.reconcileCalls += 1;
+    const key = `${input.providerCompanyRef}:${input.catalogKey}`;
+    let ref = this.resources.get(key);
+    if (!ref) {
+      ref = `managed:${input.providerCompanyRef}:${input.catalogKey}`;
+      this.resources.set(key, ref);
+    }
+    return { providerAgentRef: ref };
+  }
+
+  async activateCatalogEmployee(input: { providerCompanyRef: string; catalogKey: string }) {
+    this.activateCalls += 1;
+    const key = `${input.providerCompanyRef}:${input.catalogKey}`;
+    const ref = this.resources.get(key) ?? `managed:${input.providerCompanyRef}:${input.catalogKey}`;
+    this.resources.set(key, ref);
+    return { providerAgentRef: ref };
+  }
+}
+
+const profile = (email: string, name = 'Wandora Provisioning E2E') => ({
+  organizationDisplayName: name,
+  entityType: 'pj' as const,
+  legalName: `${name} LTDA`,
+  taxId: '11222333000181',
+  responsibleName: 'Responsavel Teste',
+  contactEmail: email,
+  phone: '11999999999',
+  postalCode: '01001000',
+  addressLine1: 'Praca da Se',
+  addressNumber: '1',
+  addressComplement: null,
+  district: 'Se',
+  city: 'Sao Paulo',
+  stateCode: 'SP',
+  website: null,
+  businessSegment: 'servicos',
+  timezone: 'America/Sao_Paulo',
+});
+
+async function reset(): Promise<void> {
+  await fixturePool.query(`TRUNCATE
+    wandora_private.elus360_provisioning_requests,
+    wandora_private.digital_employee_work_operations,
+    wandora_private.digital_employee_provider_bindings,
+    wandora_private.digital_employee_hire_operations,
+    wandora_private.control_plane_provider_bindings,
+    wandora_private.digital_employee_catalog_hire_eligibility,
+    wandora.organization_profiles,
+    wandora.digital_employees,
+    wandora.memberships, wandora.user_identities, wandora.users,
+    wandora.organizations RESTART IDENTITY CASCADE`);
+}
+
+async function counts() {
+  const result = await fixturePool.query(`SELECT
+    (SELECT count(*)::int FROM wandora.organizations) AS organizations,
+    (SELECT count(*)::int FROM wandora.memberships) AS memberships,
+    (SELECT count(*)::int FROM wandora.organization_profiles) AS profiles,
+    (SELECT count(*)::int FROM wandora.digital_employees) AS employees,
+    (SELECT count(*)::int FROM wandora_private.control_plane_provider_bindings) AS mappings,
+    (SELECT count(*)::int FROM wandora_private.digital_employee_provider_bindings) AS employee_bindings,
+    (SELECT count(*)::int FROM wandora_private.digital_employee_hire_operations WHERE status='completed') AS hire_operations,
+    (SELECT count(*)::int FROM wandora_private.elus360_provisioning_requests WHERE status='completed') AS provisioning_requests`);
+  return result.rows[0];
+}
+
+test('provisionamento de teste é idempotente, cria organização/perfil/Ana ativa e registra vínculo Paperclip↔Core sem duplicar', async () => {
+  await reset();
+  const provider = new MemoryProvider();
+  const adapter = new OrganizationAdapterService(runtimePool, provider, undefined, undefined, () => new Date().toISOString());
+  const service = new Elus360ProvisioningService(runtimePool, adapter);
+  const companyId = randomUUID();
+  const supabaseUserId = randomUUID();
+  const requestKey = `elus360:provision:${companyId}`;
+  const input = {
+    requestKey,
+    paperclipCompanyId: companyId,
+    supabaseUserId,
+    profile: profile('provisioning.e2e@example.test'),
+  };
+
+  const first = await service.provision(input);
+  assert.equal(first.status, 'completed');
+  assert.equal(first.employeeStatus, 'active');
+  assert.equal(first.requestKey, requestKey);
+  assert.equal(first.paperclipCompanyId, companyId);
+  assert.deepEqual(await counts(), {
+    organizations: 1, memberships: 1, profiles: 1, employees: 1,
+    mappings: 1, employee_bindings: 1, hire_operations: 1, provisioning_requests: 1,
+  });
+  assert.equal(provider.reconcileCalls, 1);
+  assert.equal(provider.activateCalls, 1);
+
+  const replay = await service.provision(input);
+  assert.deepEqual(replay, first);
+  assert.deepEqual(await counts(), {
+    organizations: 1, memberships: 1, profiles: 1, employees: 1,
+    mappings: 1, employee_bindings: 1, hire_operations: 1, provisioning_requests: 1,
+  });
+  assert.equal(provider.reconcileCalls, 1, 'replay não pode chamar o Paperclip de novo');
+  assert.equal(provider.activateCalls, 1, 'replay não pode reativar de novo');
+
+  await assert.rejects(
+    () => service.provision({ ...input, profile: { ...input.profile, responsibleName: 'Outro Responsavel' } }),
+    (error: unknown) => error instanceof Elus360ProvisioningError && error.code === 'provisioning-conflict' && error.status === 409,
+  );
+  assert.deepEqual(await counts(), {
+    organizations: 1, memberships: 1, profiles: 1, employees: 1,
+    mappings: 1, employee_bindings: 1, hire_operations: 1, provisioning_requests: 1,
+  });
+
+  const secondCompany = randomUUID();
+  const secondUser = randomUUID();
+  const second = await service.provision({
+    requestKey: `elus360:provision:${secondCompany}`,
+    paperclipCompanyId: secondCompany,
+    supabaseUserId: secondUser,
+    profile: profile('second.provisioning@example.test', 'Segunda Empresa'),
+  });
+  assert.equal(second.status, 'completed');
+  assert.notEqual(second.employeeId, first.employeeId);
+  assert.notEqual(second.organizationId, first.organizationId);
+  assert.deepEqual(await counts(), {
+    organizations: 2, memberships: 2, profiles: 2, employees: 2,
+    mappings: 2, employee_bindings: 2, hire_operations: 2, provisioning_requests: 2,
+  });
+  assert.equal(provider.reconcileCalls, 2);
+
+  // The runtime role cannot read the private provisioning journal directly.
+  await assert.rejects(
+    () => runtimePool.query('SELECT * FROM wandora_private.elus360_provisioning_requests'),
+    /permission denied/,
+  );
+});

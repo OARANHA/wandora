@@ -4,8 +4,10 @@ import { normalizeInviteEmail } from './invite.mjs';
 import {
   ActivationError,
   activateElus360ForCompany,
+  ensureOrganizationAdapterConfig,
 } from './paperclip.mjs';
 import { createMemoryStateStore } from './state.mjs';
+import { extractProvisioningMetadata } from './provisioning.mjs';
 
 export const ELIGIBLE_ELUS360_EVENT_TYPES = Object.freeze([
   'checkout.session.completed',
@@ -65,6 +67,18 @@ function emailHashOf(email) {
   return createHash('sha256').update(email).digest('hex').slice(0, 16);
 }
 
+function provisioningSummary(record) {
+  if (!record) return null;
+  return {
+    status: record.status ?? null,
+    ...(record.organizationId ? { organizationId: record.organizationId } : {}),
+    ...(record.userId ? { userId: record.userId } : {}),
+    ...(record.employeeId ? { employeeId: record.employeeId } : {}),
+    ...(record.employeeStatus ? { employeeStatus: record.employeeStatus } : {}),
+    ...(record.reason ? { reason: record.reason } : {}),
+  };
+}
+
 function activationSummary(activation) {
   return {
     status: activation?.status ?? null,
@@ -84,6 +98,7 @@ export function createStripeActivationService({
   nowSeconds = () => Math.floor(Date.now() / 1000),
   now = () => new Date(nowSeconds() * 1000),
   processedEvents = new Set(),
+  provisioningClient = null,
   resolveAgent = true,
   agentId,
 }) {
@@ -169,7 +184,17 @@ export function createStripeActivationService({
         companyId: existingEvent.companyId ?? companyId,
         activation: existingEvent.activation ?? null,
         invite: existingEvent.invite ?? null,
+        ...(existingEvent.provisioning ? { provisioning: existingEvent.provisioning } : {}),
       };
+    }
+
+    const email = extractInviteEmailFromEvent(event);
+    const provisioningIntent = extractProvisioningMetadata(event, email);
+    if (provisioningIntent?.error) {
+      throw new ActivationError(provisioningIntent.error, 'Provisioning profile metadata is invalid.', 422);
+    }
+    if (provisioningIntent?.profile && !provisioningClient) {
+      throw new ActivationError('provisioning-not-configured', 'Core provisioning client is not configured.', 503);
     }
 
     let activation;
@@ -190,7 +215,6 @@ export function createStripeActivationService({
       await stateStore.save(state);
     }
 
-    const email = extractInviteEmailFromEvent(event);
     const hash = email ? emailHashOf(email) : null;
     let inviteResult = null;
     const priorInvite = state.invites[companyId];
@@ -241,16 +265,94 @@ export function createStripeActivationService({
       await stateStore.save(state);
     }
 
+    let provisioning = null;
+    if (provisioningIntent?.profile) {
+      const requestKey = `elus360:provision:${companyId}`;
+      const prior = state.provisioning[requestKey];
+      if (prior?.status === 'completed') {
+        provisioning = provisioningSummary(prior);
+      } else {
+        const invitedUserId = state.invites[companyId]?.userId ?? null;
+        if (!invitedUserId) {
+          provisioning = { status: 'pending-invite', reason: 'invite-user-id-unavailable' };
+          state.provisioning[requestKey] = {
+            status: 'pending-invite',
+            reason: 'invite-user-id-unavailable',
+            companyId,
+            eventId: event.id,
+            updatedAt: now().toISOString(),
+          };
+          await stateStore.save(state);
+        } else {
+          try {
+            const adapterSecret = provisioningClient.deriveOrganizationAdapterSecret(companyId);
+            await ensureOrganizationAdapterConfig(api, { companyId, secret: adapterSecret });
+            const provisioned = await provisioningClient.provision({
+              requestKey,
+              paperclipCompanyId: companyId,
+              supabaseUserId: invitedUserId,
+              profile: provisioningIntent.profile,
+            });
+            provisioning = {
+              status: 'completed',
+              organizationId: provisioned.organizationId,
+              userId: provisioned.userId,
+              employeeId: provisioned.employeeId,
+              employeeStatus: provisioned.employeeStatus,
+            };
+            state.provisioning[requestKey] = {
+              ...provisioning,
+              companyId,
+              eventId: event.id,
+              updatedAt: now().toISOString(),
+            };
+            await stateStore.save(state);
+          } catch (error) {
+            const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'provisioning-error';
+            const terminal = error?.retryable === false || error?.status === 409 || error?.status === 422;
+            state.provisioning[requestKey] = {
+              status: terminal ? 'failed' : 'uncertain',
+              errorCode,
+              companyId,
+              eventId: event.id,
+              updatedAt: now().toISOString(),
+            };
+            state.events[event.id] = {
+              status: 'activated',
+              companyId,
+              activation: activationSummary(activation),
+              invite: inviteResult,
+              updatedAt: now().toISOString(),
+            };
+            await stateStore.save(state);
+            throw new ActivationError(
+              'provisioning-failed',
+              `Core provisioning failed (${errorCode}); retry the same event safely.`,
+              error?.status === 409 ? 409 : 503,
+            );
+          }
+        }
+      }
+    }
+
     state.events[event.id] = {
       status: 'processed',
       companyId,
       activation: activationSummary(activation),
       invite: inviteResult,
+      ...(provisioning ? { provisioning } : {}),
       updatedAt: now().toISOString(),
     };
     await stateStore.save(state);
     processedEvents.add(event.id);
-    return { status: 'processed', eventId: event.id, companyId, activation, invite: inviteResult };
+    return {
+      status: 'processed',
+      eventId: event.id,
+      companyId,
+      activation,
+      invite: inviteResult,
+      ...(provisioning ? { provisioning } : {}),
+    };
   }
 
   return {

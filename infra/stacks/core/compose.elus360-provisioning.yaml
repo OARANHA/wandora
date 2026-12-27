@@ -1,0 +1,7 @@
+services:
+  core:
+    environment:
+      WANDORA_ELUS360_PROVISIONING_ENABLED: "true"
+      WANDORA_ELUS360_PROVISIONING_SECRET_FILE: /run/secrets/wandora/elus360-provisioning.hmac
+    volumes:
+      - "${WANDORA_ELUS360_PROVISIONING_SECRET_HOST_FILE:?required}:/run/secrets/wandora/elus360-provisioning.hmac:ro"

@@ -1,14 +1,17 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-const EMPTY_STATE = () => ({ version: 1, events: {}, invites: {} });
+const EMPTY_STATE = () => ({ version: 1, events: {}, invites: {}, provisioning: {} });
 
 function normalizeState(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Activation state is invalid.');
   if (value.version !== 1) throw new Error('Activation state version is unsupported.');
   if (!value.events || typeof value.events !== 'object' || Array.isArray(value.events)) throw new Error('Activation state events are invalid.');
   if (!value.invites || typeof value.invites !== 'object' || Array.isArray(value.invites)) throw new Error('Activation state invites are invalid.');
-  return structuredClone({ version: 1, events: value.events, invites: value.invites });
+  const provisioning = value.provisioning && typeof value.provisioning === 'object' && !Array.isArray(value.provisioning)
+    ? value.provisioning
+    : {};
+  return structuredClone({ version: 1, events: value.events, invites: value.invites, provisioning });
 }
 
 export function createMemoryStateStore(initial = EMPTY_STATE()) {
@@ -60,6 +63,7 @@ export function createFileStateStore(file) {
           version: 1,
           events: { ...current.events, ...normalized.events },
           invites: { ...current.invites, ...normalized.invites },
+          provisioning: { ...current.provisioning, ...normalized.provisioning },
         });
         await write(merged);
         return structuredClone(merged);

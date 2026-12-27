@@ -6,6 +6,7 @@ export function createRuntimeReadinessChecker(
   options: {
     organizationAdapterEnabled?: boolean;
     customerCompanyOnboardingEnabled?: boolean;
+    elus360ProvisioningEnabled?: boolean;
     customerHireEnabled?: boolean;
     customerWorkEnabled?: boolean;
     paperclipExecutionBridgeEnabled?: boolean;
@@ -45,6 +46,25 @@ export function createRuntimeReadinessChecker(
         return {
           ready: false,
           reason: 'customer-company-onboarding-database-boundary-unavailable',
+        };
+      }
+    }
+
+    if (options.elus360ProvisioningEnabled) {
+      try {
+        await pool.query(`
+          SELECT 1 FROM wandora_private.elus360_provisioning_requests LIMIT 0;
+          SELECT to_regprocedure(
+            'wandora_private.prepare_elus360_provisioning_v1(text,text,uuid,uuid,text)'
+          ) IS NOT NULL AS prepare_contract;
+          SELECT to_regprocedure(
+            'wandora_private.finalize_elus360_provisioning_v1(text,uuid)'
+          ) IS NOT NULL AS finalize_contract;
+        `);
+      } catch {
+        return {
+          ready: false,
+          reason: 'elus360-provisioning-database-boundary-unavailable',
         };
       }
     }
