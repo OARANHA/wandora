@@ -10,7 +10,7 @@ Runtime privado Node.js 22 sem dependências externas.
 - **Financeiro (Stripe modo teste)**: quem pagou, quem atrasou, próxima cobrança, receita do mês e clientes/assinaturas. A chave precisa ser `sk_test_` ou `rk_test_` lida de arquivo; qualquer objeto `livemode != false` é rejeitado. Sem chave, a tela fica em estado pendente e nenhum Stripe é chamado.
 - **Saúde ao vivo**: coletor automático periódico (padrão 60s) do Paperclip + disco do host, com alertas de empresa crítica, agente parado, conector quebrado, disco da VPS e cobrança atrasada.
 - **Ações de controle com auditoria append-only** (`audit.jsonl`): liberar/pausar empresa, trocar modelo do agente (allow-list do Core), ligar/desligar conector e aprovar escrita pendente. Escrita financeira exige confirmação explícita do Aranha (`aranhaConfirmed: true`) e é registrada como `approval.approve.financial`.
-- **Plugins & pacotes**: relação curada do catálogo Paperclip em 3 pacotes por segmento (elétrica/serviços, loja/comércio, clínica), com leitura, escrita opcional em Ask first, justificativa de cada Google/conector e exclusões por risco (financeiro, infraestrutura, agregadores amplos, dados clínicos). Na ficha da empresa: aplicar pacote (teste, auditado), ligar/desligar conectores existentes (auditado) e gerar checkout ELUS360 de teste por empresa.
+- **Plugins & pacotes**: relação curada do catálogo Paperclip em 3 pacotes por segmento (elétrica/serviços, loja/comércio, clínica), com leitura, escrita opcional em Ask first, justificativa de cada Google/conector e exclusões por risco (financeiro, infraestrutura, agregadores amplos, dados clínicos). Na ficha da empresa: aplicar pacote (teste, auditado), ativar/desativar plugin do pacote (`company.plugin`, auditado com quem/o quê/quando; ELUS360 exige catálogo revisado e as 4 escritas em Ask first), ligar/desligar conectores existentes (auditado) e gerar checkout ELUS360 de teste por empresa.
 - **Checkout ELUS360 (Stripe teste)**: `POST /internal/v1/platform/actions/elus360-checkout` cria sessão `mode=subscription` com `client_reference_id=<companyId>` e metadados `product=elus360`; o preço configurado é validado contra o produto ELUS360 em `livemode=false`. A sessão é auditada; o pagamento de teste dispara o webhook real em `billing.wandora.com.br` que ativa o plugin e envia o convite de acesso.
 
 ## Rotas
@@ -28,6 +28,7 @@ Runtime privado Node.js 22 sem dependências externas.
 - `POST /internal/v1/platform/actions/connector-enabled`
 - `POST /internal/v1/platform/actions/approval-approve`
 - `POST /internal/v1/platform/actions/company-package`
+- `POST /internal/v1/platform/actions/company-plugin`
 - `POST /internal/v1/platform/actions/elus360-checkout`
 
 Rotas de operador exigem JWT ES256 de subject na allow-list. Em standby (`WANDORA_PLATFORM_ADMIN_AUTH_ENABLED=false`) retornam 404.
