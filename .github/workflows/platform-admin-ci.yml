@@ -58,7 +58,9 @@ jobs:
       - name: Validate Compose boundaries
         env:
           WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /tmp/platform-operators
+          WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /tmp/platform-clients-snapshot.json
         run: |
+          echo '{"generatedAt":"2026-12-27T00:00:00.000Z","clients":[]}' > /tmp/platform-clients-snapshot.json
           base="$(docker compose -f infra/stacks/platform-admin/compose.yaml config)"
           auth="$(docker compose -f infra/stacks/platform-admin/compose.yaml -f infra/stacks/platform-admin/compose.auth.yaml config)"
           ! grep -q '^ *ports:' <<<"$base"
@@ -71,6 +73,9 @@ jobs:
           grep -q 'WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /run/secrets/platform_operator_subjects' <<<"$auth"
           grep -q 'source: /tmp/platform-operators' <<<"$auth"
           grep -q 'target: /run/secrets/platform_operator_subjects' <<<"$auth"
+          grep -q 'WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /run/secrets/platform_clients_snapshot' <<<"$auth"
+          grep -q 'source: /tmp/platform-clients-snapshot.json' <<<"$auth"
+          grep -q 'target: /run/secrets/platform_clients_snapshot' <<<"$auth"
           grep -q 'read_only: true' <<<"$auth"
           grep -q 'wandora-platform-auth-egress' <<<"$auth"
           ! grep -q 'wandora-edge' <<<"$auth"
