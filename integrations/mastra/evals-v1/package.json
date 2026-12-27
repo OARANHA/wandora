@@ -1,0 +1,17 @@
+{
+  "name": "@wandora/mastra-evals-v1",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "verify": "node --check src/cases.mjs && node --check src/evals.mjs && npm test"
+  },
+  "dependencies": {
+    "@mastra/core": "1.66.0",
+    "zod": "4.6.4"
+  }
+}
