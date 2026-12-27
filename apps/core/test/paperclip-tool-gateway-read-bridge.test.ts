@@ -339,3 +339,73 @@ test('Paperclip read bridge fails closed and collapses repeated MCP isError resu
     error instanceof PaperclipToolGatewayReadBridgeError && error.code === 'tool-failed');
   assert.equal(calls, 1);
 });
+
+test('Paperclip read bridge accepts read-only plugin connection tools and keeps internal plugin tools out', async () => {
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/api/tool-gateway/sessions')) {
+      return new Response(JSON.stringify({
+        sessionId: 'session-plugin',
+        token: 'ephemeral-gateway-token',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }), { status: 201, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.endsWith('/api/tool-gateway/tools')) {
+      return new Response(JSON.stringify([
+        {
+          name: 'app.app-gallery-plugin-77616e646:elus360-count-conversations-7134dc89795d9e1e',
+          displayName: 'ELUS360 Count Conversations',
+          description: 'Count conversations through the ELUS360 plugin connection.',
+          parametersSchema: { type: 'object', properties: {}, additionalProperties: false },
+          providerType: 'paperclip_plugin_connection',
+          risk: 'read',
+          connectionId: CONNECTION,
+          catalogEntryId: CATALOG,
+        },
+        {
+          name: 'app.app-gallery-plugin-77616e646:elus360-create-task-caa36d096a5943b3',
+          displayName: 'ELUS360 Create Task',
+          description: 'Write tool must not cross the read bridge.',
+          parametersSchema: { type: 'object' },
+          providerType: 'paperclip_plugin_connection',
+          risk: 'write',
+          connectionId: CONNECTION,
+          catalogEntryId: CATALOG,
+        },
+        {
+          name: 'paperclip-plugin-internal-read',
+          displayName: 'Internal plugin tool',
+          description: 'Internal plugin tools are not connection-backed.',
+          parametersSchema: { type: 'object' },
+          providerType: 'paperclip_plugin',
+          risk: 'read',
+          connectionId: CONNECTION,
+          catalogEntryId: CATALOG,
+        },
+      ]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.endsWith('/api/tool-gateway/tools/call')) {
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        tool: 'app.app-gallery-plugin-77616e646:elus360-count-conversations-7134dc89795d9e1e',
+        parameters: {},
+        timeoutMs: 5000,
+      });
+      return new Response(JSON.stringify({
+        invocationId: 'invocation-plugin',
+        status: 'completed',
+        tool: 'app.app-gallery-plugin-77616e646:elus360-count-conversations-7134dc89795d9e1e',
+        result: { content: '{"total":4}', data: { total: 4 } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected request');
+  };
+  const bridge = createPaperclipToolGatewayReadBridge({
+    agentMeUrl: 'http://wandora-paperclip:3100/api/agents/me',
+    fetchImpl,
+  });
+  const tools = await bridge({ runToken: 'opaque-run-token', paperclipRunId: RUN });
+  assert.deepEqual(tools.map((tool) => tool.name), [
+    'app.app-gallery-plugin-77616e646:elus360-count-conversations-7134dc89795d9e1e',
+  ]);
+  assert.deepEqual(await tools[0]!.execute({}), { total: 4 });
+});
