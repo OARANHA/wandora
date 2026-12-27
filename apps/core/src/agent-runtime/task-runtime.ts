@@ -40,12 +40,24 @@ export type RuntimeReadTool = {
   execute: (parameters: unknown) => Promise<unknown>;
 };
 
+export class ModelCredentialUnavailableError extends Error {
+  constructor() {
+    super('Model credential is unavailable for this execution.');
+    this.name = 'ModelCredentialUnavailableError';
+  }
+}
+
 export type AssignedTaskInput = {
   organizationId: OrganizationId;
   employee: EmployeeContext;
   task: AssignedTask;
   grounding: RuntimeGroundingProjection;
   readTools?: RuntimeReadTool[];
+  /**
+   * Transient per-execution model API key resolved by Paperclip from company secret custody.
+   * Never persist, log or include in returned usage/telemetry.
+   */
+  modelApiKey?: string;
 };
 
 export type NormalizedExecutionUsage = {

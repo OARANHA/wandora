@@ -1,5 +1,16 @@
 # Wandora Mastra External Adapter V1
 
+## Per-execution model credential — 0.7.0
+
+Paperclip resolves the agent-scoped `adapterConfig.env.WANDORA_MODEL_API_KEY`
+secret reference from company secret custody at run time and passes the
+resolved value to the adapter in `ctx.config.env`. The adapter forwards it only
+inside the HMAC-signed bridge JSON as `modelApiKey`; it is never logged, stored
+in the package, put in a URL/header, or placed in Paperclip issue/result fields.
+Core uses it only in memory for that execution and keeps provider/model/base URL
+operator-owned.
+
+
 Canonical production-installable Paperclip external adapter source for the `wandora_mastra` execution type.
 
 This package is an **artifact only**. Merging it does not install it into live Paperclip, mount a bridge secret, enable the private Core bridge, resume an employee, or enable Human Send/Gateway outbound.
@@ -64,3 +75,21 @@ The blocking write is bounded and fail-closed:
 - an ambiguous block write is read back before any repeat mutation;
 - a pre-existing native `blocked` status is accepted without overwrite/retry;
 - if native blocking cannot be persisted, the adapter still fails and Wandora's durable `execution_uncertain` gate prevents a successor run from reaching model/tool/provider execution for that work.
+
+
+## Issue-less Semantic Fast Read transport
+
+`wandora_mastra@0.6.0` is the first production-package identity that explicitly includes the already-qualified ADR 0277 issue-less Semantic Fast Read transport.
+
+The adapter recognizes Fast Read only when the Paperclip adapter context contains:
+
+- no `paperclipIssue`;
+- `paperclipWake.agentMessage.source === "plugin_invoke"`;
+- `paperclipWake.agentMessage.pluginKey === "wandora.organization-adapter-v1"`;
+- an exact `WANDORA_FAST_READ_V1 ` envelope.
+
+It forwards `workId=null`, the bounded request, correlation id and signed Wandora Fast Read Intent to the existing private Core bridge. It does not choose a provider tool, grant authority, create a retry engine or own run lifecycle.
+
+This version bump is a package/provenance boundary. The execution logic already existed in source and disposable qualification; production previously retained the older content-addressed `0.5.0` package from ADR 0240, which predated ADR 0277. Promotion of `0.6.0` requires a separately reviewed production effect.
+
+Compatibility metadata preserves the canonical `v2026.916.0 / dffc2b3...` production-baseline pin used by the legacy adapter contract while separately recording the qualified Fast Read candidate boundary `v2026.916.1 / d554c478...`. The exact-head Semantic Fast Read CI owns the full disposable Fast Read E2E for that candidate boundary.

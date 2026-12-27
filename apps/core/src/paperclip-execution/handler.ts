@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { AssignedTask } from '../agent-runtime/task-runtime.js';
+import { ModelCredentialUnavailableError } from '../agent-runtime/task-runtime.js';
 import { PaperclipExecutionBindingError, type PaperclipExecutionService } from './service.js';
 import { FastReadIntentError } from '../semantic-routing/fast-read-intent.js';
 import type { PaperclipFastReadExecutionService } from './fast-read.js';
@@ -44,6 +45,7 @@ function parseBody(rawBody: string): {
   workId: string | null;
   task: AssignedTask;
   fastRead: { intentToken: string; correlationId: string } | null;
+  modelApiKey: string | null;
 } | undefined {
   let value: unknown;
   try { value = JSON.parse(rawBody); } catch { return undefined; }
@@ -74,6 +76,14 @@ function parseBody(rawBody: string): {
     fastRead = { intentToken, correlationId: correlationId.toLowerCase() };
   }
 
+  let modelApiKey: string | null = null;
+  if (value.modelApiKey !== undefined && value.modelApiKey !== null) {
+    if (typeof value.modelApiKey !== 'string') return undefined;
+    const normalized = value.modelApiKey.trim();
+    if (normalized.length < 20 || normalized.length > 4096 || /\s/.test(normalized)) return undefined;
+    modelApiKey = normalized;
+  }
+
   return {
     paperclipAgentId,
     paperclipCompanyId,
@@ -81,6 +91,7 @@ function parseBody(rawBody: string): {
     workId,
     task: { title: title ?? description!, description },
     fastRead,
+    modelApiKey,
   };
 }
 
@@ -157,9 +168,13 @@ export function createPaperclipExecutionHandler(deps: {
         paperclipRunId: parsed.paperclipRunId,
         workId: parsed.workId,
         task: parsed.task,
+        ...(parsed.modelApiKey ? { modelApiKey: parsed.modelApiKey } : {}),
       });
       return { status: 200, body: result };
     } catch (error) {
+      if (error instanceof ModelCredentialUnavailableError) {
+        return { status: 409, body: { error: 'model-credential-unavailable' } };
+      }
       if (error instanceof PaperclipRunIdentityError) {
         return {
           status: error.code === 'invalid' ? 401 : 503,

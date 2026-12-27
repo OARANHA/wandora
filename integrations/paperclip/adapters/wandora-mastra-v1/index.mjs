@@ -27,6 +27,16 @@ function optionalString(value, max = MAX_TASK_TEXT) {
   return normalized.slice(0, max);
 }
 
+function executionModelApiKey(config) {
+  const env = isRecord(config?.env) ? config.env : null;
+  if (!env || env.WANDORA_MODEL_API_KEY === undefined || env.WANDORA_MODEL_API_KEY === null) {
+    return null;
+  }
+  const value = requiredString(env.WANDORA_MODEL_API_KEY, 'wandora_model_api_key_invalid', 4096);
+  if (value.length < 20 || /\s/.test(value)) throw new Error('wandora_model_api_key_invalid');
+  return value;
+}
+
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -383,6 +393,7 @@ export function createServerAdapter() {
       const paperclipAgentId = requiredString(ctx.agent?.id, 'paperclip_agent_id_required', 255);
       const paperclipCompanyId = requiredString(ctx.agent?.companyId, 'paperclip_company_id_required', 255);
       const paperclipRunId = requiredString(ctx.runId, 'paperclip_run_id_required', 255);
+      const modelApiKey = executionModelApiKey(ctx.config);
       const fastRead = fastReadWake(ctx.context);
       const task = fastRead
         ? {
@@ -402,6 +413,7 @@ export function createServerAdapter() {
         paperclipCompanyId,
         paperclipRunId,
         task,
+        ...(modelApiKey ? { modelApiKey } : {}),
         ...(fastRead ? {
           fastRead: {
             intentToken: fastRead.intentToken,
@@ -457,7 +469,11 @@ export function createServerAdapter() {
         model: result.model,
         summary: result.summary,
         ...(result.usage ? { usage: result.usage, usageBasis: 'per_run' } : {}),
-        resultJson: { executionId: result.executionId },
+        resultJson: {
+          executionId: result.executionId,
+          ...(result.model ? { model: result.model } : {}),
+          summary: result.summary,
+        },
       };
     },
   };

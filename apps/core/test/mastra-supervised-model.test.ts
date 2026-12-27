@@ -540,3 +540,86 @@ test('mastra supervised runtime allows truthful no-match closure after an author
     server.close();
   }
 });
+
+test('deepinfra supervised runtime uses per-execution key and disables DeepSeek reasoning', async () => {
+  const requests: Array<{
+    path: string | undefined;
+    authorization: string | undefined;
+    body: Record<string, unknown>;
+  }> = [];
+  const { server, baseUrl } = await listen(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    requests.push({
+      path: req.url,
+      authorization: req.headers.authorization,
+      body: JSON.parse(raw) as Record<string, unknown>,
+    });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl-deepinfra',
+      object: 'chat.completion',
+      created: 1,
+      model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      choices: [{
+        index: 0,
+        message: { role: 'assistant', content: '{"summary":"Relato gerado pelo modelo da Ana."}' },
+        finish_reason: 'stop',
+      }],
+      usage: { prompt_tokens: 21, completion_tokens: 11, total_tokens: 32 },
+    }));
+  });
+
+  try {
+    const runtime = new MastraSupervisedModelAgentRuntime({
+      providerId: 'deepinfra',
+      modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      baseUrl,
+      maxOutputTokens: 256,
+      requestTimeoutMs: 2_000,
+      logicalModel: 'wandora-supervised-v1',
+    });
+
+    await assert.rejects(
+      runtime.executeAssignedTask({
+        organizationId: ORG,
+        employee: plannerInput().employee,
+        task: { title: 'Relato', description: 'Gere o relato interno.' },
+        grounding: {
+          officialFacts: [],
+          houseRules: [],
+          employeeGuidance: [],
+          workContext: { title: 'Relato', description: 'Gere o relato interno.' },
+        },
+      }),
+      (error: unknown) => error instanceof Error && error.name === 'ModelCredentialUnavailableError',
+    );
+    assert.equal(requests.length, 0);
+
+    const executionKey = 'synthetic-deepinfra-execution-key-0123456789';
+    const result = await runtime.executeAssignedTask({
+      organizationId: ORG,
+      employee: plannerInput().employee,
+      task: { title: 'Relato', description: 'Gere o relato interno.' },
+      grounding: {
+        officialFacts: [],
+        houseRules: [],
+        employeeGuidance: [],
+        workContext: { title: 'Relato', description: 'Gere o relato interno.' },
+      },
+      modelApiKey: executionKey,
+    });
+
+    assert.equal(result.summary, 'Relato gerado pelo modelo da Ana.');
+    assert.deepEqual(result.usage, { inputTokens: 21, outputTokens: 11, cachedInputTokens: 0, totalTokens: 32 });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]!.path, '/v1/chat/completions');
+    assert.equal(requests[0]!.authorization, `Bearer ${executionKey}`);
+    assert.equal(requests[0]!.body.model, 'deepseek-ai/DeepSeek-V4.1-Flash-1017');
+    assert.equal(requests[0]!.body.reasoning_effort, 'none');
+    assert.equal(requests[0]!.body.max_tokens, 256);
+    assert.equal(JSON.stringify(requests[0]!.body).includes(executionKey), false);
+  } finally {
+    server.close();
+  }
+});

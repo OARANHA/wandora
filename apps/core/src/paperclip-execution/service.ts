@@ -111,6 +111,7 @@ export class PaperclipExecutionService {
     paperclipRunId: string;
     workId?: string | null;
     task: AssignedTask;
+    modelApiKey?: string;
   }): Promise<{ executionId: string; model: string; summary: string; usage: NormalizedExecutionUsage }> {
     const { organizationId, employee } = await this.resolveExecutionBinding(input.identity);
 
@@ -181,6 +182,7 @@ export class PaperclipExecutionService {
         task: input.task,
         grounding,
         ...(readTools.length > 0 ? { readTools } : {}),
+        ...(input.modelApiKey ? { modelApiKey: input.modelApiKey } : {}),
       });
     } catch (error) {
       if (input.workId && this.workProjection) {

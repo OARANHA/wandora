@@ -437,3 +437,53 @@ test('malformed fast-read plugin invoke transport is rejected before the Core br
     assert.equal(calls, 0);
   });
 });
+
+test('adapter forwards Paperclip-resolved model key only in the signed bridge body', async () => {
+  await withAdapterEnvironment(async () => {
+    const requests = [];
+    const executionKey = 'synthetic-deepinfra-key-0123456789abcdef';
+    globalThis.fetch = async (url, init = {}) => {
+      requests.push({ url: String(url), init });
+      assert.equal(String(url), BRIDGE_URL);
+      return new Response(JSON.stringify({
+        executionId: 'exec_model_key',
+        model: 'wandora-supervised-v1',
+        summary: 'Relato interno.',
+        usage: { inputTokens: 5, outputTokens: 3, cachedInputTokens: 0, totalTokens: 8 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+
+    const context = {
+      ...executionContext('Sem marcador de customer work.'),
+      config: { env: { WANDORA_MODEL_API_KEY: executionKey } },
+    };
+    const result = await createServerAdapter().execute(context);
+    assert.equal(result.exitCode, 0);
+    assert.equal(requests.length, 1);
+
+    const bridge = requests[0];
+    const rawBody = String(bridge.init.body);
+    const parsedBody = JSON.parse(rawBody);
+    assert.equal(parsedBody.modelApiKey, executionKey);
+    assert.equal(rawBody.includes('opaque-run-token-never-in-body'), false);
+    assert.equal(JSON.stringify(bridge.init.headers).includes(executionKey), false);
+    assert.equal(String(bridge.url).includes(executionKey), false);
+    assert.equal(JSON.stringify(result).includes(executionKey), false);
+  });
+});
+
+test('adapter rejects malformed model key from adapter env before calling bridge', async () => {
+  await withAdapterEnvironment(async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      throw new Error('must not be called');
+    };
+    const context = {
+      ...executionContext('Sem marcador de customer work.'),
+      config: { env: { WANDORA_MODEL_API_KEY: 'short key with spaces' } },
+    };
+    await assert.rejects(createServerAdapter().execute(context), /wandora_model_api_key_invalid/);
+    assert.equal(calls, 0);
+  });
+});
