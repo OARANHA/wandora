@@ -195,7 +195,7 @@ test('evento de teste assinado: salva secret_ref, conecta, 8 leituras + 4 escrit
   const writeIds = ELUS360_WRITE_TOOL_NAMES.map((_, index) => guid(ELUS360_READ_TOOL_NAMES.length + index + 1));
   assert.deepEqual(finishCall.body.enabledCatalogEntryIds, [...readIds, ...writeIds]);
   assert.deepEqual(finishCall.body.askFirstCatalogEntryIds, writeIds);
-  assert.deepEqual(finishCall.body.reviewedCatalogEntryIds, [...readIds, ...writeIds]);
+  assert.equal(finishCall.body.reviewedCatalogEntryIds, undefined);
   assert.deepEqual(finishCall.body.access, { agentIds: [AGENT] });
   assert.ok(!JSON.stringify({ result, calls }).includes('dsk_'));
 });

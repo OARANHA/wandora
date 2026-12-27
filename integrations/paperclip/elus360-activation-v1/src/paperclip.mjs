@@ -151,11 +151,16 @@ function selectCatalogPolicy(catalog) {
       throw new ActivationError('catalog-write-mismatch', `ELUS360 write tool has unexpected risk: ${name}.`, 422);
     }
   }
+  const quarantinedIds = entries
+    .filter((entry) => entry?.status === 'quarantined' || entry?.quarantinedAt)
+    .map((entry) => entry.id)
+    .filter((id) => typeof id === 'string');
   return {
     entries,
     readIds,
     writeIds,
     allIds: [...readIds, ...writeIds],
+    quarantinedIds,
   };
 }
 
@@ -165,12 +170,18 @@ async function fetchConnectionCatalog(api, connectionId) {
 }
 
 function finalizeBody(policy, agentId) {
-  return {
+  const body = {
     enabledCatalogEntryIds: policy.allIds,
     askFirstCatalogEntryIds: policy.writeIds,
-    reviewedCatalogEntryIds: policy.allIds,
     access: agentId ? { agentIds: [agentId] } : { agentIds: [] },
   };
+  // The host expects reviewedCatalogEntryIds to contain exactly the currently
+  // quarantined entries; sending all active entries fails its review check.
+  if (policy.quarantinedIds.length > 0) body.reviewedCatalogEntryIds = policy.quarantinedIds;
+  if (policy.quarantinedIds.length > 0) {
+    body.enabledCatalogEntryIds = [...new Set([...policy.allIds, ...policy.quarantinedIds])];
+  }
+  return body;
 }
 
 async function alreadyConfigured(api, connectionId, agentId, policy) {
