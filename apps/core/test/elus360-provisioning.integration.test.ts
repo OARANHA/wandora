@@ -6,12 +6,14 @@ import type { OrganizationAdapterProvider } from '../src/organization-adapter/co
 import { paperclipManagedAgentRef } from '../src/organization-adapter/paperclip-provider.js';
 import { OrganizationAdapterService } from '../src/organization-adapter/service.js';
 import { Elus360ProvisioningError, Elus360ProvisioningService } from '../src/provisioning/elus360-provisioning.js';
+import { createRuntimeReadinessChecker } from '../src/runtime/readiness.js';
 
 const runtimePool = new Pool({ connectionString: process.env.DATABASE_URL });
 const fixturePool = new Pool({ connectionString: process.env.FIXTURE_DATABASE_URL });
+const readinessAdminPool = new Pool({ connectionString: process.env.READINESS_ADMIN_DATABASE_URL });
 
 after(async () => {
-  await Promise.all([runtimePool.end(), fixturePool.end()]);
+  await Promise.all([runtimePool.end(), fixturePool.end(), readinessAdminPool.end()]);
 });
 
 class MemoryProvider implements OrganizationAdapterProvider {
@@ -154,4 +156,27 @@ test('provisionamento de teste é idempotente, cria organização/perfil/Ana ati
     () => runtimePool.query('SELECT * FROM wandora_private.elus360_provisioning_requests'),
     /permission denied/,
   );
+});
+
+test('readiness de provisionamento fica pronta com o papel wandora_core_runtime sem SELECT direto na tabela', async () => {
+  const checkReady = createRuntimeReadinessChecker(runtimePool, { elus360ProvisioningEnabled: true });
+  assert.deepEqual(await checkReady(), { ready: true });
+});
+
+test('readiness de provisionamento falha fechada quando falta EXECUTE em uma função e volta ao normal ao restaurar', async () => {
+  const checkReady = createRuntimeReadinessChecker(runtimePool, { elus360ProvisioningEnabled: true });
+  await readinessAdminPool.query(
+    'REVOKE EXECUTE ON FUNCTION wandora_private.finalize_elus360_provisioning_v1(text,uuid) FROM wandora_core_runtime',
+  );
+  try {
+    assert.deepEqual(await checkReady(), {
+      ready: false,
+      reason: 'elus360-provisioning-database-boundary-unavailable',
+    });
+  } finally {
+    await readinessAdminPool.query(
+      'GRANT EXECUTE ON FUNCTION wandora_private.finalize_elus360_provisioning_v1(text,uuid) TO wandora_core_runtime',
+    );
+  }
+  assert.deepEqual(await checkReady(), { ready: true });
 });

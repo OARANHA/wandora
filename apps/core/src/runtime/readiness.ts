@@ -52,15 +52,60 @@ export function createRuntimeReadinessChecker(
 
     if (options.elus360ProvisioningEnabled) {
       try {
-        await pool.query(`
-          SELECT 1 FROM wandora_private.elus360_provisioning_requests LIMIT 0;
-          SELECT to_regprocedure(
-            'wandora_private.prepare_elus360_provisioning_v1(text,text,uuid,uuid,text)'
-          ) IS NOT NULL AS prepare_contract;
-          SELECT to_regprocedure(
-            'wandora_private.finalize_elus360_provisioning_v1(text,uuid)'
-          ) IS NOT NULL AS finalize_contract;
+        const result = await pool.query<{
+          journal_present: boolean;
+          prepare_contract: boolean;
+          finalize_contract: boolean;
+          prepare_execute: boolean;
+          finalize_execute: boolean;
+        }>(`
+          SELECT
+            to_regclass('wandora_private.elus360_provisioning_requests') IS NOT NULL AS journal_present,
+            to_regprocedure(
+              'wandora_private.prepare_elus360_provisioning_v1(text,text,uuid,uuid,text)'
+            ) IS NOT NULL AS prepare_contract,
+            to_regprocedure(
+              'wandora_private.finalize_elus360_provisioning_v1(text,uuid)'
+            ) IS NOT NULL AS finalize_contract,
+            CASE
+              WHEN to_regprocedure(
+                'wandora_private.prepare_elus360_provisioning_v1(text,text,uuid,uuid,text)'
+              ) IS NULL THEN false
+              ELSE has_function_privilege(
+                current_user,
+                to_regprocedure(
+                  'wandora_private.prepare_elus360_provisioning_v1(text,text,uuid,uuid,text)'
+                ),
+                'EXECUTE'
+              )
+            END AS prepare_execute,
+            CASE
+              WHEN to_regprocedure(
+                'wandora_private.finalize_elus360_provisioning_v1(text,uuid)'
+              ) IS NULL THEN false
+              ELSE has_function_privilege(
+                current_user,
+                to_regprocedure(
+                  'wandora_private.finalize_elus360_provisioning_v1(text,uuid)'
+                ),
+                'EXECUTE'
+              )
+            END AS finalize_execute
         `);
+        const row = result.rows[0];
+        if (
+          !row
+          || row.journal_present !== true
+          || row.prepare_contract !== true
+          || row.finalize_contract !== true
+          || row.prepare_execute !== true
+          || row.finalize_execute !== true
+        ) {
+          return {
+            ready: false,
+            reason: 'elus360-provisioning-database-boundary-unavailable',
+          };
+        }
       } catch {
         return {
           ready: false,
