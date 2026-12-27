@@ -131,7 +131,7 @@ test('Paperclip run identity is independently checked through the run-scoped tok
         id: AGENT,
         companyId: COMPANY,
         name: 'Ana',
-        role: 'commercial-assistant',
+        role: 'ceo',
         status: 'running',
         metadata: {
           pluginManagedAgent: {
@@ -176,6 +176,47 @@ test('Paperclip run identity is independently checked through the run-scoped tok
     }),
     (error: unknown) => error instanceof PaperclipRunIdentityError && error.code === 'invalid',
   );
+
+  const wrongRole = createPaperclipRunIdentityClient({
+    agentMeUrl: 'http://wandora-paperclip:3100/api/agents/me',
+    fetchImpl: async () => new Response(JSON.stringify({
+      id: AGENT,
+      companyId: COMPANY,
+      name: 'Ana',
+      role: 'cto',
+      metadata: { pluginManagedAgent: { pluginKey: 'wandora.organization-adapter-v1', agentKey: 'ana-commercial-v1' } },
+    }), { status: 200 }),
+  });
+  await assert.rejects(
+    wrongRole({
+      runToken: 'opaque-run-token',
+      paperclipRunId: RUN,
+      paperclipAgentId: AGENT,
+      paperclipCompanyId: COMPANY,
+    }),
+    (error: unknown) => error instanceof PaperclipRunIdentityError && error.code === 'invalid',
+  );
+});
+
+test('Paperclip run identity accepts the legacy commercial-assistant role during tenant migration', async () => {
+  const client = createPaperclipRunIdentityClient({
+    agentMeUrl: 'http://wandora-paperclip:3100/api/agents/me',
+    fetchImpl: async () => new Response(JSON.stringify({
+      id: AGENT,
+      companyId: COMPANY,
+      name: 'Ana',
+      role: 'commercial-assistant',
+      metadata: { pluginManagedAgent: { pluginKey: 'wandora.organization-adapter-v1', agentKey: 'ana-commercial-v1' } },
+    }), { status: 200 }),
+  });
+  const identity = await client({
+    runToken: 'opaque-run-token',
+    paperclipRunId: RUN,
+    paperclipAgentId: AGENT,
+    paperclipCompanyId: COMPANY,
+  });
+  assert.equal(identity.paperclipAgentId, AGENT);
+  assert.equal(identity.paperclipCompanyId, COMPANY);
 });
 
 
