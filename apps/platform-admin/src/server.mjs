@@ -21,6 +21,7 @@ const html = (response, status, body) => {
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
     'referrer-policy': 'no-referrer',
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   });
   response.end(body);
 };
@@ -40,7 +41,8 @@ const ADMIN_PAGE = `<!doctype html>
   .sub { color: #666; margin: 0 0 22px; font-size: .95rem; }
   .panel { background: #fff; border: 1px solid #d9d4c6; border-radius: 12px; padding: 18px; margin-bottom: 18px; }
   .auth { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  input[type=password] { flex: 1 1 320px; padding: 10px 12px; border: 1px solid #bdb7a6; border-radius: 8px; font: inherit; }
+  input[type=email], input[type=password] { flex: 1 1 220px; padding: 10px 12px; border: 1px solid #bdb7a6; border-radius: 8px; font: inherit; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
   button { padding: 10px 14px; border: 0; border-radius: 8px; background: #121212; color: #fff; font-weight: 700; cursor: pointer; }
   button.secondary { background: transparent; color: #121212; border: 1px solid #bdb7a6; }
   .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
@@ -78,12 +80,16 @@ const ADMIN_PAGE = `<!doctype html>
   <h1>Wandora · Escritório do Aranha</h1>
   <p class="sub">Somente leitura · empresas, pacotes, modelo por agente, conectores e saúde em semáforo</p>
   <section class="panel">
-    <div class="auth">
-      <input id="token" type="password" autocomplete="off" placeholder="Token de operador (Supabase JWT)" aria-label="Token de operador">
-      <button id="load" type="button">Carregar</button>
-      <button id="clear" type="button" class="secondary">Limpar token</button>
+    <div class="auth" id="login-form">
+      <input id="email" type="email" autocomplete="username" placeholder="E-mail do superadmin" aria-label="E-mail do superadmin">
+      <input id="password" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha">
+      <button id="login" type="button">Entrar</button>
     </div>
-    <p id="message" class="small muted">O token fica apenas na memória desta aba. Nenhuma ação de escrita existe nesta tela; ações futuras de dinheiro ou acesso exigem auditoria e aprovação.</p>
+    <div class="auth" id="session-bar" hidden>
+      <span id="operator" class="small"></span>
+      <button id="logout" type="button" class="secondary">Sair</button>
+    </div>
+    <p id="message" class="small muted">Acesso restrito ao superadmin da Wandora. A sessão fica apenas na memória desta aba; nenhuma ação de escrita existe nesta tela, e ações futuras de dinheiro ou acesso exigem auditoria e aprovação.</p>
   </section>
   <section id="content" hidden>
     <div class="cards" id="summary"></div>
@@ -116,6 +122,8 @@ const ADMIN_PAGE = `<!doctype html>
   let office = null;
   let clients = null;
   let filter = 'all';
+  let accessToken = null;
+  let operatorEmail = null;
   const apiUrl = (path) => new URL(path, new URL('.', location.href)).toString();
 
   function addSummary(label, value) {
@@ -245,39 +253,100 @@ const ADMIN_PAGE = `<!doctype html>
     }
   }
 
-  async function load() {
-    const token = $('token').value.trim();
+  function setBusy(busy) {
+    $('login').disabled = busy;
+    $('email').disabled = busy;
+    $('password').disabled = busy;
+  }
+
+  function clearSession() {
+    accessToken = null;
+    operatorEmail = null;
+    office = null;
+    clients = null;
+    $('content').hidden = true;
+    $('session-bar').hidden = true;
+    $('login-form').hidden = false;
+    $('operator').textContent = '';
+  }
+
+  async function loadData() {
     const message = $('message');
-    if (!token) { message.className = 'small error'; message.textContent = 'Informe o token de operador.'; return; }
-    message.className = 'small muted'; message.textContent = 'Carregando...';
-    try {
-      const headers = { Authorization: 'Bearer ' + token };
-      const [officeResponse, clientsResponse] = await Promise.all([
-        fetch(apiUrl('internal/v1/platform/office'), { headers, cache: 'no-store' }),
-        fetch(apiUrl('internal/v1/platform/clients'), { headers, cache: 'no-store' }),
-      ]);
-      const officeBody = await officeResponse.json().catch(() => ({}));
-      const clientsBody = await clientsResponse.json().catch(() => ({}));
-      if (!officeResponse.ok) throw new Error('Escritório: ' + (officeBody.error || ('HTTP ' + officeResponse.status)));
-      if (!clientsResponse.ok) throw new Error('Clientes: ' + (clientsBody.error || ('HTTP ' + clientsResponse.status)));
-      office = officeBody;
-      clients = clientsBody;
-      $('content').hidden = false;
-      $('message').textContent = 'Dados carregados em modo somente leitura.';
-      renderOffice();
-      renderClients();
-    } catch (error) {
-      $('content').hidden = true;
+    message.className = 'small muted';
+    message.textContent = 'Carregando dados em modo somente leitura...';
+    const headers = { Authorization: 'Bearer ' + accessToken };
+    const [officeResponse, clientsResponse] = await Promise.all([
+      fetch(apiUrl('internal/v1/platform/office'), { headers, cache: 'no-store' }),
+      fetch(apiUrl('internal/v1/platform/clients'), { headers, cache: 'no-store' }),
+    ]);
+    const officeBody = await officeResponse.json().catch(() => ({}));
+    const clientsBody = await clientsResponse.json().catch(() => ({}));
+    if (officeResponse.status === 401 || officeResponse.status === 403) {
+      clearSession();
+      throw new Error(officeResponse.status === 403 ? 'Esta conta não está autorizada como superadmin da Wandora.' : 'Sessão expirada. Entre novamente.');
+    }
+    if (!officeResponse.ok) throw new Error('Escritório: ' + (officeBody.error || ('HTTP ' + officeResponse.status)));
+    if (!clientsResponse.ok) throw new Error('Clientes: ' + (clientsBody.error || ('HTTP ' + clientsResponse.status)));
+    office = officeBody;
+    clients = clientsBody;
+    $('content').hidden = false;
+    message.textContent = 'Dados carregados em modo somente leitura.';
+    renderOffice();
+    renderClients();
+  }
+
+  async function login() {
+    const message = $('message');
+    const email = $('email').value.trim();
+    const password = $('password').value;
+    if (!email || !password) {
       message.className = 'small error';
-      message.textContent = 'Falha ao carregar: ' + (error && error.message ? error.message : 'erro desconhecido');
+      message.textContent = 'Informe e-mail e senha do superadmin.';
+      return;
+    }
+    setBusy(true);
+    message.className = 'small muted';
+    message.textContent = 'Autenticando...';
+    try {
+      const response = await fetch(apiUrl('internal/v1/platform/auth/login'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+        cache: 'no-store',
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 401) throw new Error('E-mail ou senha inválidos.');
+        if (response.status === 403) throw new Error('Esta conta não está autorizada como superadmin da Wandora.');
+        if (response.status === 503) throw new Error('Autenticação indisponível agora. Tente novamente.');
+        throw new Error('Falha no login: ' + (body.error || ('HTTP ' + response.status)));
+      }
+      if (!body.accessToken) throw new Error('Resposta de login inválida.');
+      accessToken = body.accessToken;
+      operatorEmail = body.email || email;
+      $('password').value = '';
+      $('login-form').hidden = true;
+      $('session-bar').hidden = false;
+      $('operator').textContent = 'Superadmin conectado: ' + operatorEmail + ' · sessão em memória';
+      await loadData();
+    } catch (error) {
+      clearSession();
+      message.className = 'small error';
+      message.textContent = error && error.message ? error.message : 'Falha no login.';
+    } finally {
+      setBusy(false);
     }
   }
 
-  $('load').addEventListener('click', load);
-  $('token').addEventListener('keydown', (event) => { if (event.key === 'Enter') load(); });
-  $('clear').addEventListener('click', () => {
-    $('token').value = ''; office = null; clients = null; $('content').hidden = true;
-    $('message').className = 'small muted'; $('message').textContent = 'Token limpo da memória desta aba.';
+  $('login').addEventListener('click', login);
+  $('password').addEventListener('keydown', (event) => { if (event.key === 'Enter') login(); });
+  $('email').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('password').focus(); });
+  $('logout').addEventListener('click', () => {
+    clearSession();
+    $('email').value = '';
+    $('password').value = '';
+    $('message').className = 'small muted';
+    $('message').textContent = 'Sessão encerrada.';
   });
 })();
 </script>
@@ -286,6 +355,114 @@ const ADMIN_PAGE = `<!doctype html>
 
 export function createPlatformAdminServer(config) {
   const verifier = config.auth ? new PlatformOperatorVerifier(config.auth) : undefined;
+
+  function readBoundedJson(request, limit = 8192) {
+    return new Promise((resolve, reject) => {
+      let size = 0;
+      let tooLarge = false;
+      const chunks = [];
+      request.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > limit) {
+          tooLarge = true;
+          chunks.length = 0;
+          return;
+        }
+        chunks.push(chunk);
+      });
+      request.on('end', () => {
+        if (tooLarge) {
+          reject(Object.assign(new Error('payload-too-large'), { code: 'payload-too-large' }));
+          return;
+        }
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch {
+          reject(Object.assign(new Error('invalid-json'), { code: 'invalid-json' }));
+        }
+      });
+      request.on('error', () => reject(Object.assign(new Error('request-error'), { code: 'request-error' })));
+    });
+  }
+
+  async function login(request, response) {
+    const contentType = request.headers['content-type'] ?? '';
+    if (!/^application\/json\b/i.test(contentType)) {
+      json(response, 400, { error: 'invalid-request' });
+      return;
+    }
+    let body;
+    try {
+      body = await readBoundedJson(request);
+    } catch (error) {
+      json(response, error.code === 'payload-too-large' ? 413 : 400, { error: error.code === 'payload-too-large' ? 'payload-too-large' : 'invalid-request' });
+      return;
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)
+      || typeof body.email !== 'string' || typeof body.password !== 'string') {
+      json(response, 400, { error: 'invalid-request' });
+      return;
+    }
+    const email = body.email.trim();
+    if (email.length < 3 || email.length > 320 || !email.includes('@') || body.password.length < 1 || body.password.length > 1024) {
+      json(response, 400, { error: 'invalid-request' });
+      return;
+    }
+    if (!config.auth?.tokenUrl || !config.auth?.publishableKey) {
+      json(response, 503, { error: 'authentication-unavailable' });
+      return;
+    }
+    let upstream;
+    try {
+      upstream = await (config.auth.fetchImpl ?? fetch)(config.auth.tokenUrl, {
+        method: 'POST',
+        headers: {
+          apikey: config.auth.publishableKey,
+          'content-type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({ email, password: body.password }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      json(response, 503, { error: 'authentication-unavailable' });
+      return;
+    }
+    if (!upstream.ok) {
+      if ([400, 401, 422].includes(upstream.status)) json(response, 401, { error: 'invalid-credentials' });
+      else json(response, 503, { error: 'authentication-unavailable' });
+      return;
+    }
+    let payload;
+    try {
+      payload = await upstream.json();
+    } catch {
+      json(response, 503, { error: 'authentication-unavailable' });
+      return;
+    }
+    const accessToken = typeof payload?.access_token === 'string' ? payload.access_token : null;
+    if (!accessToken || accessToken.length > 8192) {
+      json(response, 503, { error: 'authentication-unavailable' });
+      return;
+    }
+    try {
+      await verifier.verify(`Bearer ${accessToken}`);
+    } catch (error) {
+      if (error instanceof PlatformAuthError) {
+        if (error.code === 'forbidden') json(response, 403, { error: 'forbidden' });
+        else if (error.code === 'jwks-unavailable') json(response, 503, { error: 'authentication-unavailable' });
+        else json(response, 401, { error: 'unauthorized' });
+        return;
+      }
+      json(response, 500, { error: 'internal-error' });
+      return;
+    }
+    const expiresIn = Number.isFinite(payload.expires_in) && payload.expires_in > 0 ? payload.expires_in : 3600;
+    const expiresAt = Number.isInteger(payload.expires_at) && payload.expires_at > 0 ? payload.expires_at * 1000 : Date.now() + expiresIn * 1000;
+    const upstreamEmail = typeof payload.user?.email === 'string' ? payload.user.email.trim().slice(0, 320) : '';
+    json(response, 200, { accessToken, expiresAt, email: upstreamEmail || email });
+  }
 
   async function authorize(request, response) {
     try {
@@ -338,6 +515,19 @@ export function createPlatformAdminServer(config) {
         return;
       }
       html(response, 200, ADMIN_PAGE);
+      return;
+    }
+
+    if (url.pathname === '/internal/v1/platform/auth/login') {
+      if (!verifier) {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      if (request.method !== 'POST') {
+        json(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      await login(request, response);
       return;
     }
 

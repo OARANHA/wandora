@@ -57,10 +57,12 @@ jobs:
 
       - name: Validate Compose boundaries
         env:
+          WANDORA_AUTH_PUBLISHABLE_KEY_FILE: /tmp/platform-publishable-key
           WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /tmp/platform-operators
           WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /tmp/platform-clients-snapshot.json
         run: |
           echo '{"generatedAt":"2026-12-27T00:00:00.000Z","clients":[]}' > /tmp/platform-clients-snapshot.json
+          echo 'sb_publishable_ci_placeholder_key' > /tmp/platform-publishable-key
           base="$(docker compose -f infra/stacks/platform-admin/compose.yaml config)"
           auth="$(docker compose -f infra/stacks/platform-admin/compose.yaml -f infra/stacks/platform-admin/compose.auth.yaml config)"
           ! grep -q '^ *ports:' <<<"$base"
@@ -70,6 +72,10 @@ jobs:
           grep -q 'internal: true' <<<"$base"
           ! grep -q '^ *ports:' <<<"$auth"
           grep -q 'WANDORA_PLATFORM_ADMIN_AUTH_ENABLED: "true"' <<<"$auth"
+          grep -q 'WANDORA_AUTH_PUBLISHABLE_KEY_FILE: /run/secrets/supabase_publishable_key' <<<"$auth"
+          grep -q 'source: /tmp/platform-publishable-key' <<<"$auth"
+          grep -q 'target: /run/secrets/supabase_publishable_key' <<<"$auth"
+          ! grep -q 'WANDORA_AUTH_PUBLISHABLE_KEY:' <<<"$auth"
           grep -q 'WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /run/secrets/platform_operator_subjects' <<<"$auth"
           grep -q 'source: /tmp/platform-operators' <<<"$auth"
           grep -q 'target: /run/secrets/platform_operator_subjects' <<<"$auth"

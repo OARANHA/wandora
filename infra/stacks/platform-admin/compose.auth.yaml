@@ -5,9 +5,11 @@ services:
       WANDORA_AUTH_JWKS_URL: https://supabase.wandora.com.br/auth/v1/.well-known/jwks.json
       WANDORA_AUTH_ISSUER: https://supabase.wandora.com.br/auth/v1
       WANDORA_AUTH_AUDIENCE: authenticated
+      WANDORA_AUTH_PUBLISHABLE_KEY_FILE: /run/secrets/supabase_publishable_key
       WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE: /run/secrets/platform_operator_subjects
       WANDORA_PLATFORM_ADMIN_CLIENTS_FILE: /run/secrets/platform_clients_snapshot
     volumes:
+      - ${WANDORA_AUTH_PUBLISHABLE_KEY_FILE:?set WANDORA_AUTH_PUBLISHABLE_KEY_FILE}:/run/secrets/supabase_publishable_key:ro
       - ${WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE:?set WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE}:/run/secrets/platform_operator_subjects:ro
       - ${WANDORA_PLATFORM_ADMIN_CLIENTS_FILE:?set WANDORA_PLATFORM_ADMIN_CLIENTS_FILE}:/run/secrets/platform_clients_snapshot:ro
     networks:

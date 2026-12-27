@@ -5,12 +5,13 @@ Runtime privado Node.js 22 sem dependências externas.
 ## Rotas
 
 - `GET /healthz`, `GET /readyz`
-- `GET /` e `GET /admin`: Escritório do Aranha (token de operador em memória)
+- `GET /` e `GET /admin`: Escritório do Aranha (login do superadmin; sessão apenas em memória)
+- `POST /internal/v1/platform/auth/login`: troca e-mail/senha no Supabase Auth usando a chave pública configurada em arquivo; devolve somente o access token, valida a assinatura ES256/JWKS e exige o subject na allow-list de Platform Operator. Não devolve refresh token, não grava sessão e não registra corpo.
 - `GET /internal/v1/platform/session`
 - `GET /internal/v1/platform/clients`: clientes e assinaturas
 - `GET /internal/v1/platform/office`: empresas, pacotes, agentes/modelo, conectores e saúde
 
-Somente `GET`; qualquer método de escrita retorna `405`. Em standby (`WANDORA_PLATFORM_ADMIN_AUTH_ENABLED=false`) as rotas de operador retornam `404`.
+Somente `GET`, exceto o POST de autenticação em `/internal/v1/platform/auth/login`; qualquer outro método de escrita retorna `405`. Em standby (`WANDORA_PLATFORM_ADMIN_AUTH_ENABLED=false`) as rotas de operador retornam `404`.
 
 ## Snapshot
 
@@ -73,3 +74,7 @@ O coletor lê somente `GET /api/companies`, agentes e conexões; não exporta se
 ## Ingress
 
 O container não publica portas. O bridge `wandora-control-bridge` encaminha `/escritorio/` para `http://wandora-platform-admin:8790/` pela rede `wandora-operator`, atrás do Cloudflare Access de `control.wandora.com.br`.
+
+## Login
+
+Com `WANDORA_PLATFORM_ADMIN_AUTH_ENABLED=true`, a tela pede e-mail e senha do superadmin e chama `POST /internal/v1/platform/auth/login`. O servidor lê a chave pública do Supabase de `WANDORA_AUTH_PUBLISHABLE_KEY_FILE` (arquivo montado read-only), troca a senha no endpoint `token?grant_type=password` do issuer configurado e valida o access token com o mesmo verificador ES256/JWKS das demais rotas. A senha e o refresh token não são persistidos nem registrados; o navegador mantém apenas o access token em memória. O subject autenticado precisa estar em `WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE`.
