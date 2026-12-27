@@ -4,7 +4,7 @@ import { CATALOG_KEY, EXECUTION_ADAPTER_TYPE } from './catalog.js';
 const manifest: PaperclipPluginManifestV1 = {
   id: 'wandora.organization-adapter-v1',
   apiVersion: 1,
-  version: '0.6.1',
+  version: '0.6.2',
   displayName: 'Wandora Organization Adapter V1',
   description: 'Headless company-scoped managed catalog employee adapter for Wandora.',
   author: 'Wandora',
@@ -53,7 +53,7 @@ const manifest: PaperclipPluginManifestV1 = {
   agents: [{
     agentKey: CATALOG_KEY,
     displayName: 'Ana',
-    role: 'commercial-assistant',
+    role: 'ceo',
     title: 'Assistente Comercial Digital',
     capabilities: 'Atendimento comercial supervisionado pela Wandora.',
     adapterType: EXECUTION_ADAPTER_TYPE,

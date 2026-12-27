@@ -99,3 +99,18 @@ The handler therefore accepts only:
 Any additional selector/key, or any non-null `renderEnvironment`, still fails closed with `operator_operational_read_invalid_company_scope`. The operational projection, fixed managed Ana lookup, `ctx.toolAccess.readOperationalSnapshot` call and output allowlist are unchanged.
 
 0.6.1 is a new immutable package identity. It does not modify/reuse 0.6.0, does not promote itself, does not call VendaERP, and does not open Semantic Fast Read or outbound/customer effects.
+
+## Hierarchy role correction — 0.6.2
+
+Version 0.6.2 changes only the managed catalog employee declaration from the
+invalid Paperclip role string `commercial-assistant` to the official Paperclip
+role `ceo`. Paperclip's official agent roles are `ceo`, `cto`, `cmo`, `cfo`,
+`security`, `engineer`, `designer`, `pm`, `qa`, `devops`, `researcher` and
+`general`; `commercial-assistant` was accepted by the manifest string validator
+but rejected by the agent PATCH/YAML editor and excluded from official labels
+and icons.
+
+The Wandora Core employee contract remains `commercial-assistant` internally;
+Core's Paperclip run-identity verifier accepts the Paperclip org role `ceo` and
+keeps accepting legacy `commercial-assistant` tenants until migrated. No
+capability, webhook, outbound or financial authority is added.
