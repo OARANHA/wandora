@@ -1,0 +1,9 @@
+{
+  "name": "wandora-telegram-channel-v1",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Telegram channel adapter base for Wandora: webhook secret verification, private-chat text/voice normalization and idempotent outbound sendMessage.",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": { "test": "node --test test/*.test.mjs" }
+}
