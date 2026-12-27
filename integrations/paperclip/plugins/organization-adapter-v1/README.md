@@ -53,3 +53,11 @@ The plugin resolves the existing managed employee and uses Paperclip-native `age
 The intent itself remains Wandora-owned and stateless. Core independently verifies that intent after Paperclip run identity resolution and before opening the Tool Gateway. Paperclip remains authority for run lifecycle, Connections/grants/secrets/policies, Tool Gateway authorization and tool-call audit.
 
 This source change does **not** install or promote 0.4.0 in production.
+
+## Hierarchy role correction — 0.4.1
+
+Version 0.4.1 changes only the managed catalog employee declaration from the
+invalid Paperclip role string `commercial-assistant` to the official Paperclip
+role `ceo`. The runtime employee contract remains `commercial-assistant` in
+Wandora Core; Core's run-identity verifier accepts both `ceo` and the legacy
+`commercial-assistant` value during tenant migration.

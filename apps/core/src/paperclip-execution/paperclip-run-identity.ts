@@ -1,6 +1,7 @@
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLUGIN_KEY = 'wandora.organization-adapter-v1';
 const CATALOG_KEY = 'ana-commercial-v1';
+const ALLOWED_PAPERCLIP_ROLES = new Set(['ceo', 'commercial-assistant']);
 
 export class PaperclipRunIdentityError extends Error {
   constructor(readonly code: 'unavailable' | 'invalid') {
@@ -99,7 +100,8 @@ export function createPaperclipRunIdentityClient(deps: {
     if (
       managed.pluginKey !== PLUGIN_KEY
       || managed.agentKey !== CATALOG_KEY
-      || value.role !== 'commercial-assistant'
+      || typeof value.role !== 'string'
+      || !ALLOWED_PAPERCLIP_ROLES.has(value.role)
       || value.name !== 'Ana'
     ) {
       throw new PaperclipRunIdentityError('invalid');
