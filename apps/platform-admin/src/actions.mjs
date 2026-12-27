@@ -231,7 +231,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
         }
         const connectionsPayload = await request('GET', `/api/companies/${companyId}/tools/connections`);
         const connections = Array.isArray(connectionsPayload) ? connectionsPayload : connectionsPayload?.connections ?? [];
-        const connection = connections.find((item) => {
+        const matches = connections.filter((item) => {
           if (!item || item.status === 'archived') return false;
           const source = item.config?.sourceTemplateKey
             ?? item.transportConfig?.sourceTemplateKey
@@ -239,6 +239,14 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
             ?? null;
           return source === plugin.slug;
         });
+        if (matches.length > 1) {
+          throw new ActionError(
+            'plugin-connection-ambiguous',
+            409,
+            'Mais de uma conexão não arquivada corresponde a este plugin na empresa; resolva no Paperclip antes de alterar.',
+          );
+        }
+        const connection = matches[0];
         if (!connection || typeof connection.id !== 'string') {
           throw new ActionError(
             'plugin-connection-missing',
@@ -254,15 +262,21 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
             : catalogPayload?.catalog ?? catalogPayload?.entries ?? [];
           const expected = new Set([...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval]);
           const byName = new Map();
+          let malformedCatalog = false;
           for (const entry of entries) {
-            const name = entry?.toolName ?? entry?.name;
-            if (typeof name !== 'string') continue;
+            const rawName = entry?.toolName ?? entry?.name;
+            const name = typeof rawName === 'string' ? rawName.trim() : '';
+            if (!name) {
+              malformedCatalog = true;
+              break;
+            }
             if (byName.has(name)) {
               throw new ActionError('plugin-catalog-invalid', 409, 'Catálogo do plugin com ferramenta duplicada.');
             }
             byName.set(name, entry);
           }
-          const invalidCatalog = entries.some((entry) => entry?.riskLevel === 'destructive' || entry?.isDestructive === true)
+          const invalidCatalog = malformedCatalog
+            || entries.some((entry) => entry?.riskLevel === 'destructive' || entry?.isDestructive === true)
             || byName.size !== expected.size
             || [...expected].some((name) => !byName.has(name));
           if (invalidCatalog) {
