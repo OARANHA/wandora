@@ -86,16 +86,18 @@ ADR 0142 introduces a second Agent Runtime mode for Paperclip-assigned internal 
 WANDORA_AGENT_RUNTIME_MODE=mastra-supervised-model
 ```
 
-V1 approves only:
+Approved configurations (ADR 0408):
 
 ```text
-provider = mistral
-model    = mistral-small-2603
-base URL = https://api.mistral.ai/v1
+provider = deepinfra
+model    = deepseek-ai/DeepSeek-V4.1-Flash-1017
+base URL = https://api.deepinfra.com/v1/openai
 logical customer-facing model = wandora-supervised-v1
 ```
 
-The provider credential is read only from the absolute mounted file configured by `WANDORA_MODEL_API_KEY_FILE`; it is never committed, logged or passed in browser/customer contracts. The reviewed Compose overlay is `infra/stacks/core/compose.agent-runtime-model.yaml`.
+DeepInfra uses a per-execution API key resolved by Paperclip from company secret custody (`adapterConfig.env.WANDORA_MODEL_API_KEY` as a `secret_ref`) and delivered only inside the authenticated private execution bridge. Core mounts no model key and `WANDORA_MODEL_API_KEY_FILE` must be absent for DeepInfra.
+
+The legacy rollback path remains `mistral` / `mistral-small-2603` with its absolute mounted `WANDORA_MODEL_API_KEY_FILE`; it is never committed, logged or passed in browser/customer contracts. The reviewed Compose overlay is `infra/stacks/core/compose.agent-runtime-model.yaml`.
 
 The model-backed runtime is deliberately asymmetric:
 

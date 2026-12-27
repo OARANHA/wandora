@@ -9,6 +9,7 @@ import {
   PaperclipRunIdentityError,
 } from '../src/paperclip-execution/paperclip-run-identity.js';
 import { PaperclipToolGatewayReadBridgeError } from '../src/paperclip-execution/tool-gateway-read-bridge.js';
+import { ModelCredentialUnavailableError } from '../src/agent-runtime/task-runtime.js';
 
 const SECRET = 'synthetic-paperclip-bridge-secret-0123456789abcdef';
 const NOW = 1_789_770_000_000;

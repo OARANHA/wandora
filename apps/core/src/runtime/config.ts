@@ -23,10 +23,11 @@ export type RuntimeAgentConfig =
   | {
       mode: 'mastra-supervised-model';
       model: {
-        providerId: 'mistral';
-        modelId: 'mistral-small-2603';
-        baseUrl: 'https://api.mistral.ai/v1';
-        apiKey: string;
+        providerId: 'mistral' | 'deepinfra';
+        modelId: 'mistral-small-2603' | 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+        baseUrl: 'https://api.mistral.ai/v1' | 'https://api.deepinfra.com/v1/openai';
+        /** Present only for the legacy mounted-file Mistral path. DeepInfra credentials arrive per execution. */
+        apiKey?: string;
         maxOutputTokens: number;
         requestTimeoutMs: number;
         logicalModel: 'wandora-supervised-v1';
@@ -410,54 +411,89 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     agentRuntime = { mode: 'mastra-deterministic' };
   } else if (agentRuntimeMode === 'mastra-supervised-model') {
     const providerId = required(env, 'WANDORA_MODEL_PROVIDER');
-    if (providerId !== 'mistral') {
-      throw new Error('WANDORA_MODEL_PROVIDER must be mistral for mastra-supervised-model V1.');
-    }
     const modelId = required(env, 'WANDORA_MODEL_ID');
-    if (modelId !== 'mistral-small-2603') {
-      throw new Error('WANDORA_MODEL_ID must be mistral-small-2603 for mastra-supervised-model V1.');
-    }
-    const baseUrl = (env.WANDORA_MODEL_BASE_URL ?? 'https://api.mistral.ai/v1').trim().replace(/\/$/, '');
-    if (baseUrl !== 'https://api.mistral.ai/v1') {
-      throw new Error('WANDORA_MODEL_BASE_URL must be the approved Mistral API base URL.');
-    }
-    const apiKeyFile = required(env, 'WANDORA_MODEL_API_KEY_FILE');
-    if (!isAbsolute(apiKeyFile)) {
-      throw new Error('WANDORA_MODEL_API_KEY_FILE must be an absolute mounted file.');
-    }
-    const apiKeyStat = await stat(apiKeyFile).catch(() => null);
-    if (!apiKeyStat?.isFile()) {
-      throw new Error('WANDORA_MODEL_API_KEY_FILE must be a mounted regular file.');
-    }
-    const apiKey = (await readFile(apiKeyFile, 'utf8')).trim();
-    if (apiKey.length < 20 || apiKey.length > 4096 || /\s/.test(apiKey)) {
-      throw new Error('Wandora model API key is invalid.');
-    }
+    const maxOutputTokens = parseBoundedInteger(
+      env.WANDORA_MODEL_MAX_OUTPUT_TOKENS,
+      768,
+      64,
+      2048,
+      'WANDORA_MODEL_MAX_OUTPUT_TOKENS',
+    );
+    const requestTimeoutMs = parseBoundedInteger(
+      env.WANDORA_MODEL_REQUEST_TIMEOUT_MS,
+      45_000,
+      1_000,
+      50_000,
+      'WANDORA_MODEL_REQUEST_TIMEOUT_MS',
+    );
 
-    agentRuntime = {
-      mode: 'mastra-supervised-model',
-      model: {
-        providerId: 'mistral',
-        modelId: 'mistral-small-2603',
-        baseUrl: 'https://api.mistral.ai/v1',
-        apiKey,
-        maxOutputTokens: parseBoundedInteger(
-          env.WANDORA_MODEL_MAX_OUTPUT_TOKENS,
-          768,
-          64,
-          2048,
-          'WANDORA_MODEL_MAX_OUTPUT_TOKENS',
-        ),
-        requestTimeoutMs: parseBoundedInteger(
-          env.WANDORA_MODEL_REQUEST_TIMEOUT_MS,
-          45_000,
-          1_000,
-          50_000,
-          'WANDORA_MODEL_REQUEST_TIMEOUT_MS',
-        ),
-        logicalModel: 'wandora-supervised-v1',
-      },
-    };
+    if (providerId === 'mistral') {
+      if (modelId !== 'mistral-small-2603') {
+        throw new Error('WANDORA_MODEL_ID must be mistral-small-2603 for mastra-supervised-model V1.');
+      }
+      const baseUrl = (env.WANDORA_MODEL_BASE_URL ?? 'https://api.mistral.ai/v1').trim().replace(/\/$/, '');
+      if (baseUrl !== 'https://api.mistral.ai/v1') {
+        throw new Error('WANDORA_MODEL_BASE_URL must be the approved Mistral API base URL.');
+      }
+      const apiKeyFile = required(env, 'WANDORA_MODEL_API_KEY_FILE');
+      if (!isAbsolute(apiKeyFile)) {
+        throw new Error('WANDORA_MODEL_API_KEY_FILE must be an absolute mounted file.');
+      }
+      const apiKeyStat = await stat(apiKeyFile).catch(() => null);
+      if (!apiKeyStat?.isFile()) {
+        throw new Error('WANDORA_MODEL_API_KEY_FILE must be a mounted regular file.');
+      }
+      const apiKey = (await readFile(apiKeyFile, 'utf8')).trim();
+      if (apiKey.length < 20 || apiKey.length > 4096 || /\s/.test(apiKey)) {
+        throw new Error('Wandora model API key is invalid.');
+      }
+
+      agentRuntime = {
+        mode: 'mastra-supervised-model',
+        model: {
+          providerId: 'mistral',
+          modelId: 'mistral-small-2603',
+          baseUrl: 'https://api.mistral.ai/v1',
+          apiKey,
+          maxOutputTokens,
+          requestTimeoutMs,
+          logicalModel: 'wandora-supervised-v1',
+        },
+      };
+    } else if (providerId === 'deepinfra') {
+      if (modelId !== 'deepseek-ai/DeepSeek-V4.1-Flash-1017') {
+        throw new Error(
+          'WANDORA_MODEL_ID must be deepseek-ai/DeepSeek-V4.1-Flash-1017 for the DeepInfra supervised runtime.',
+        );
+      }
+      const baseUrl = (env.WANDORA_MODEL_BASE_URL ?? 'https://api.deepinfra.com/v1/openai')
+        .trim()
+        .replace(/\/$/, '');
+      if (baseUrl !== 'https://api.deepinfra.com/v1/openai') {
+        throw new Error('WANDORA_MODEL_BASE_URL must be the approved DeepInfra OpenAI-compatible base URL.');
+      }
+      if (env.WANDORA_MODEL_API_KEY_FILE?.trim()) {
+        throw new Error(
+          'WANDORA_MODEL_API_KEY_FILE must be absent for deepinfra; the key is resolved per execution from Paperclip custody.',
+        );
+      }
+
+      agentRuntime = {
+        mode: 'mastra-supervised-model',
+        model: {
+          providerId: 'deepinfra',
+          modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+          baseUrl: 'https://api.deepinfra.com/v1/openai',
+          maxOutputTokens,
+          requestTimeoutMs,
+          logicalModel: 'wandora-supervised-v1',
+        },
+      };
+    } else {
+      throw new Error(
+        'WANDORA_MODEL_PROVIDER must be mistral or deepinfra for mastra-supervised-model V1.',
+      );
+    }
   }
 
   let gatewayIngress: RuntimeGatewayIngressConfig | undefined;

@@ -2,7 +2,12 @@ import { Agent } from '@mastra/core/agent';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import type { AgentRuntime, EmployeeProposal, PlannerInput } from '../ana/contracts.js';
-import type { AgentTaskRuntime, AssignedTaskInput, AssignedTaskResult } from './task-runtime.js';
+import {
+  ModelCredentialUnavailableError,
+  type AgentTaskRuntime,
+  type AssignedTaskInput,
+  type AssignedTaskResult,
+} from './task-runtime.js';
 import { MastraDeterministicAgentRuntime } from './mastra-deterministic.js';
 
 // Wandora does not allow framework telemetry from the customer-processing runtime.
@@ -18,11 +23,14 @@ const taskOutputSchema = z.object({
   summary: z.string().trim().min(1).max(4_000),
 });
 
+const MODEL_API_KEY_RE = /^[^\s]{20,4096}$/;
+
 export type ApprovedModelRuntimeConfig = {
   providerId: string;
   modelId: string;
   baseUrl: string;
-  apiKey: string;
+  /** Optional only for the legacy mounted-file Mistral path; DeepInfra keys arrive per execution. */
+  apiKey?: string;
   maxOutputTokens: number;
   requestTimeoutMs: number;
   logicalModel: string;
@@ -51,19 +59,30 @@ const INTERNAL_TASK_INSTRUCTIONS = [
 
 export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTaskRuntime {
   private readonly deterministicIngress = new MastraDeterministicAgentRuntime();
-  private readonly taskAgent: Agent;
 
-  constructor(private readonly config: ApprovedModelRuntimeConfig) {
-    this.taskAgent = new Agent({
-      id: 'ana-supervised-model-v1',
-      name: 'Ana Supervised Model',
+  constructor(private readonly config: ApprovedModelRuntimeConfig) {}
+
+  private resolveModelApiKey(executionApiKey?: string): string {
+    const candidate = (executionApiKey ?? this.config.apiKey ?? '').trim();
+    if (!MODEL_API_KEY_RE.test(candidate)) {
+      throw new ModelCredentialUnavailableError();
+    }
+    return candidate;
+  }
+
+  private createAgent(apiKey: string, runtimeTools: Record<string, ReturnType<typeof createTool>>): Agent {
+    const hasTools = Object.keys(runtimeTools).length > 0;
+    return new Agent({
+      id: hasTools ? 'ana-supervised-model-read-tools-v1' : 'ana-supervised-model-v1',
+      name: hasTools ? 'Ana Supervised Model Read Tools' : 'Ana Supervised Model',
       instructions: INTERNAL_TASK_INSTRUCTIONS,
       model: {
-        providerId: config.providerId,
-        modelId: config.modelId,
-        url: config.baseUrl,
-        apiKey: config.apiKey,
+        providerId: this.config.providerId,
+        modelId: this.config.modelId,
+        url: this.config.baseUrl,
+        apiKey,
       },
+      ...(hasTools ? { tools: runtimeTools as any } : {}),
       maxRetries: 0,
     });
   }
@@ -78,6 +97,7 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
       throw new Error('Supervised model runtime requires a supervised commercial-assistant employee.');
     }
 
+    const apiKey = this.resolveModelApiKey(input.modelApiKey);
     const task = taskInputSchema.parse({
       title: input.task.title,
       description: input.task.description,
@@ -98,6 +118,9 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
         maxOutputTokens: this.config.maxOutputTokens,
         temperature: 0.2,
       },
+      ...(this.config.providerId === 'deepinfra'
+        ? { providerOptions: { [this.config.providerId]: { reasoningEffort: 'none' } } }
+        : {}),
     };
     let readToolFailed = false;
     let firstReadToolError: unknown;
@@ -124,21 +147,7 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
       }),
     ]));
 
-    const executionAgent = Object.keys(runtimeTools).length > 0
-      ? new Agent({
-          id: 'ana-supervised-model-read-tools-v1',
-          name: 'Ana Supervised Model Read Tools',
-          instructions: INTERNAL_TASK_INSTRUCTIONS,
-          model: {
-            providerId: this.config.providerId,
-            modelId: this.config.modelId,
-            url: this.config.baseUrl,
-            apiKey: this.config.apiKey,
-          },
-          tools: runtimeTools,
-          maxRetries: 0,
-        })
-      : this.taskAgent;
+    const executionAgent = this.createAgent(apiKey, runtimeTools);
 
     let result;
     try {
