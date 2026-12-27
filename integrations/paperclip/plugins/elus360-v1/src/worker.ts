@@ -2,8 +2,23 @@ import type { ConnectorToolRunContext, PluginContext } from '@paperclipai/plugin
 import { definePlugin, runWorker } from '@paperclipai/plugin-sdk';
 import { Elus360AdapterError, TOOL_DEFINITIONS, executeElus360Tool } from './elus360.js';
 
-function requireBridgeToken(runCtx: ConnectorToolRunContext): string {
-  const value = runCtx.connection?.credential?.value;
+type SecretRef = { type: 'secret_ref'; secretId: string; version?: string | number };
+
+function isSecretRef(value: unknown): value is SecretRef {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return record.type === 'secret_ref'
+    && typeof record.secretId === 'string'
+    && record.secretId.trim().length > 0;
+}
+
+async function resolveBridgeToken(ctx: PluginContext, runCtx: ConnectorToolRunContext): Promise<string> {
+  const config = await ctx.config.get(runCtx.companyId);
+  const ref = config?.bridgeToken;
+  if (!isSecretRef(ref)) {
+    throw new Elus360AdapterError('missing-credential', 'ELUS360 bridge token secret reference is not configured.');
+  }
+  const value = await ctx.secrets.resolve(ref, { companyId: runCtx.companyId, configPath: 'bridgeToken' });
   if (typeof value !== 'string' || !value.trim()) {
     throw new Elus360AdapterError('missing-credential', 'ELUS360 bridge token is not configured.');
   }
@@ -11,13 +26,15 @@ function requireBridgeToken(runCtx: ConnectorToolRunContext): string {
 }
 
 const plugin = definePlugin({
+  multiCompanyConfig: true,
   async setup(ctx: PluginContext) {
     for (const tool of TOOL_DEFINITIONS) {
       ctx.connectors.register('elus360', tool.name, async (params, runCtx) => {
         let result: unknown;
         try {
+          const token = await resolveBridgeToken(ctx, runCtx);
           result = await executeElus360Tool(tool.name, params, {
-            token: requireBridgeToken(runCtx),
+            token,
             fetch: (input, init) => ctx.http.fetch(input, init),
           });
         } catch (error) {

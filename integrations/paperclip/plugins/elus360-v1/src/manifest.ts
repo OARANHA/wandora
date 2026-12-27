@@ -14,8 +14,20 @@ const manifest: PaperclipPluginManifestV1 = {
   author: 'Wandora',
   categories: ['connector'],
   minimumHostVersion: '2026.1221.0',
-  capabilities: ['connectors.provide', 'http.outbound', 'activity.log.write'],
+  capabilities: ['connectors.provide', 'http.outbound', 'activity.log.write', 'secrets.read-ref'],
   entrypoints: { worker: './dist/worker.js' },
+  instanceConfigSchema: {
+    type: 'object',
+    required: ['bridgeToken'],
+    properties: {
+      bridgeToken: {
+        format: 'secret-ref',
+        title: 'Token da ponte ELUS360',
+        description: 'Referência ao segredo company-scoped wandora.elus360.bridge-token. O valor bruto nunca fica na configuração do plugin.',
+      },
+    },
+    additionalProperties: false,
+  },
   apps: [
     {
       schemaVersion: 1,
@@ -38,25 +50,14 @@ const manifest: PaperclipPluginManifestV1 = {
       methods: [
         {
           key: 'bridge',
-          label: 'Token da ponte ELUS360',
+          label: 'Conectar ELUS360 pela custódia do Paperclip',
           transport: 'plugin',
-          auth: 'api_key',
+          auth: 'none',
           ownershipModes: ['customer'],
-          whenToUse: 'Use quando a empresa tiver um token de ponte ELUS360 com escopo mcp:read e mcp:write, papel agent.',
-          guidanceMd: 'O token fica na custódia do Paperclip e é resolvido apenas na chamada. Ferramentas de leitura são liberadas conforme o papel do agente; toda ferramenta de escrita deve ficar em Ask first (aprovação do dono) e nunca em Allowed. Não há ferramenta financeira nem de envio de mensagem nesta versão.',
+          whenToUse: 'Use quando a empresa já tem o segredo wandora.elus360.bridge-token na custódia do Paperclip e a configuração do plugin vinculada a ele por secret_ref.',
+          guidanceMd: 'O token bruto fica no segredo company-scoped do Paperclip; o plugin guarda apenas secret_ref e resolve o valor no momento da chamada. Ferramentas de leitura são liberadas conforme o papel do agente; toda ferramenta de escrita deve ficar em Ask first (aprovação do dono) e nunca em Allowed. Não há ferramenta financeira nem de envio de mensagem nesta versão.',
           riskTier: 'S3',
           timeoutMs: 30_000,
-          credentialFields: [
-            {
-              key: 'token',
-              label: 'Token da ponte ELUS360',
-              type: 'password',
-              required: true,
-              secret: true,
-              placeholder: 'dsk_...',
-              helperMd: 'Token próprio do tenant, com escopo mcp:read e mcp:write. Nunca use token admin nem compartilhe em prompt ou arquivo.',
-            },
-          ],
           tools: { kind: 'static', list: TOOL_DEFINITIONS },
         },
       ],

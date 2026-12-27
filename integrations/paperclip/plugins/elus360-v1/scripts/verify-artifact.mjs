@@ -17,8 +17,10 @@ assert.equal(manifest.id, 'wandora.elus360-v1');
 assert.equal(manifest.apiVersion, 1);
 assert.equal(manifest.version, '0.1.0');
 assert.equal(manifest.minimumHostVersion, '2026.1221.0');
-assert.deepEqual([...manifest.capabilities].sort(), ['activity.log.write', 'connectors.provide', 'http.outbound']);
+assert.deepEqual([...manifest.capabilities].sort(), ['activity.log.write', 'connectors.provide', 'http.outbound', 'secrets.read-ref']);
 assert.equal(manifest.apps?.length, 1);
+assert.equal(manifest.instanceConfigSchema?.required?.includes('bridgeToken'), true);
+assert.equal(manifest.instanceConfigSchema?.properties?.bridgeToken?.format, 'secret-ref');
 
 const app = manifest.apps[0];
 assert.equal(app.schemaVersion, 1);
@@ -27,14 +29,10 @@ assert.equal(app.methods.length, 1);
 const method = app.methods[0];
 assert.equal(method.key, 'bridge');
 assert.equal(method.transport, 'plugin');
-assert.equal(method.auth, 'api_key');
+assert.equal(method.auth, 'none');
 assert.deepEqual(method.ownershipModes, ['customer']);
 assert.equal(method.tools.kind, 'static');
-assert.equal(method.credentialFields?.length, 1);
-assert.equal(method.credentialFields[0].key, 'token');
-assert.equal(method.credentialFields[0].type, 'password');
-assert.equal(method.credentialFields[0].required, true);
-assert.equal(method.credentialFields[0].secret, true);
+assert.equal(method.credentialFields, undefined);
 
 const tools = method.tools.list;
 const readTools = [

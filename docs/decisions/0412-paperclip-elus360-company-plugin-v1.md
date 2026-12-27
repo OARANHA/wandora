@@ -29,7 +29,7 @@ O plugin instalado apenas adiciona um tipo de connector ao catálogo (slug names
 
 ### Credencial e isolamento
 
-O método `bridge` usa `auth: "api_key"`, `ownershipModes: ["customer"]`, campo secreto `token` (`credentials.token`) preenchido no connect oficial. O Paperclip custodia o valor e entrega somente `runCtx.connection.credential.value` na chamada; o worker não lê o cofre, não cacheia e não devolve o token. Origem fixa `https://elus.wandora.com.br`; chamador não escolhe URL, tenant ou nome upstream.
+O método `bridge` usa `auth: "none"` e `ownershipModes: ["customer"]`. O plugin declara `secrets.read-ref` e `instanceConfigSchema` company-scoped com o campo `bridgeToken` no formato `secret-ref`; a configuração da empresa aponta para o segredo `wandora.elus360.bridge-token` já custodiado pelo Paperclip. O worker guarda apenas a referência, chama `ctx.secrets.resolve(ref, { companyId, configPath: "bridgeToken" })` a cada execução e não cacheia nem devolve o valor. O Paperclip registra o vínculo em `company_secret_bindings` e só resolve o segredo com contexto explícito da empresa. Origem fixa `https://elus.wandora.com.br`; chamador não escolhe URL, tenant ou nome upstream.
 
 ### Ativação Stripe
 
@@ -38,7 +38,7 @@ O pagamento confirma o direito de ativação; a ativação em si usa o caminho o
 - endpoint receptor verifica a assinatura Stripe sobre o corpo bruto (`Stripe-Signature`, tolerância curta) e rejeita o que não for `livemode=false` nesta fase;
 - evento elegível: `checkout.session.completed` / `invoice.paid` / `customer.subscription.created`, com `paperclip_company_id` em `client_reference_id` ou metadata da assinatura/sessão;
 - idempotência pelo ID do evento Stripe e por conexão existente da empresa para o app `elus360` (replay não duplica Connection/instalação);
-- a empresa alvo precisa ter o segredo `wandora.elus360.bridge-token` já custodiado; o ativador referencia o segredo existente, não recebe nem imprime o token;
+- a empresa alvo precisa ter o segredo `wandora.elus360.bridge-token` já custodiado; o ativador salva a config do plugin com `bridgeToken` como `secret_ref` apontando para esse segredo e referencia o vínculo existente, sem receber nem imprimir o token;
 - a Connection é finalizada com leituras + escritas habilitadas e as 4 escritas em Ask first; instalação preferencialmente por agente (Ana), nunca `all_agents` por padrão;
 - `livemode=true` e `STRIPE_MODE=production` falham fechado nesta fase; não há cobrança real nem ativação de produção.
 

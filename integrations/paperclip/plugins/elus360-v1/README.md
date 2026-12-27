@@ -5,13 +5,13 @@ Conector **oficial de plugin do Paperclip** para instalar o acesso ao ELUS360 po
 - plugin id: `wandora.elus360-v1`
 - versão: `0.1.0`
 - app do catálogo (namespaced pelo host): `plugin-<hex>-elus360`
-- método: `bridge` (`transport: "plugin"`, `auth: "api_key"`, `ownershipModes: ["customer"]`)
-- credencial: `credentials.token` → token de ponte ELUS360 (`dsk_...`), custodiado pelo cofre do Paperclip e resolvido só na chamada
+- método: `bridge` (`transport: "plugin"`, `auth: "none"`, `ownershipModes: ["customer"]`)
+- credencial: configuração company-scoped do plugin com `bridgeToken` no formato `secret-ref` → segredo `wandora.elus360.bridge-token` na custódia do Paperclip; o plugin guarda só a referência e resolve o valor apenas na chamada (`ctx.secrets.resolve`)
 - origem fixa em código: `https://elus.wandora.com.br` (nunca vem de argumento)
 
 ## Por que plugin connector
 
-O Paperclip instala o plugin uma vez na instância, mas **não dá ferramentas a ninguém só por instalar**. A empresa ganha acesso quando um operador cria uma Connection do app `elus360` para ela e instala essa Connection para a empresa ou para agentes escolhidos. Credenciais, grants, catálogo, políticas, instalação e auditoria continuam sendo autoridade nativa do Paperclip.
+O Paperclip instala o plugin uma vez na instância, mas **não dá ferramentas a ninguém só por instalar**. A empresa ganha acesso quando um operador configura a custódia da empresa (config do plugin com `secret_ref`), cria uma Connection do app `elus360` para ela e instala essa Connection para a empresa ou para agentes escolhidos. Credenciais, grants, catálogo, políticas, instalação e auditoria continuam sendo autoridade nativa do Paperclip.
 
 ## Catálogo V1 (12 ferramentas)
 
@@ -36,13 +36,14 @@ Essa ausência é verificada no build (`verify-artifact.mjs`) e nos testes; não
 ## Instalação por empresa (caminho oficial)
 
 1. Instale o pacote do plugin na instância pelo instalador oficial do Paperclip (`plugin install` / `upgrade`) e confirme `status=ready`.
-2. Na empresa, abra **Connectors** (ou use a API oficial) e conecte o app **ELUS360** pelo método `Token da ponte ELUS360`, informando o token `dsk_...` daquele tenant. O Paperclip grava o token no cofre e resolve só na chamada.
-3. Finalize a Connection com:
+2. Na empresa, garanta o segredo company-scoped `wandora.elus360.bridge-token` na tela **Secrets** (valor colado pelo dono) e salve a configuração do plugin vinculando `bridgeToken` a esse segredo via `secret_ref`: `POST /api/plugins/:pluginId/config` com `{"companyId": "...", "configJson": {"bridgeToken": {"type": "secret_ref", "secretId": "..."}}}`. O Paperclip grava o vínculo e resolve o valor só na chamada.
+3. Abra **Connectors** (ou use a API oficial) e conecte o app **ELUS360** pelo método `Conectar ELUS360 pela custódia do Paperclip` (sem credencial na Connection; a custódia é a configuração da empresa).
+4. Finalize a Connection com:
    - `enabledCatalogEntryIds`: as 8 leituras + as 4 escritas;
    - `askFirstCatalogEntryIds`: **as 4 escritas**;
    - `access`: `{"agentIds": ["<id do agente>"]}` (preferir agente específico; nunca `all_agents` por padrão);
    - `reviewedCatalogEntryIds`: os IDs de catálogo revisados (o app usa quarentena inicial).
-4. Confirme catálogo 12/12, perfil default-deny, escritas com política `require_approval`, leituras `allow` para o agente instalado.
+5. Confirme catálogo 12/12, perfil default-deny, escritas com política `require_approval`, leituras `allow` para o agente instalado.
 
 A API oficial usada nessa instalação é a mesma do caminho de Connectors:
 `POST /api/companies/:companyId/tools/apps/connect` → `GET /api/tool-connections/:connectionId/catalog` (ou `/catalog/refresh`) → `POST /api/companies/:companyId/tools/apps/:connectionId/finish`.
@@ -50,7 +51,7 @@ O `galleryKey` do plugin é o slug namespaced devolvido por `GET /api/companies/
 
 ## Segurança e limites
 
-- Token nunca aparece em prompt, Git, arquivo do plugin, log ou resposta de ferramenta; a mensagem de erro é normalizada (`provider-unauthorized`, `provider-error`, …).
+- Token nunca aparece em prompt, Git, arquivo do plugin, configuração (`secret_ref` é só a referência), log ou resposta de ferramenta; o valor é resolvido a cada chamada via `ctx.secrets.resolve` e a falha vira mensagem normalizada (`provider-unauthorized`, `provider-error`, …).
 - `fetch` usa o cliente HTTP do host (`ctx.http.fetch`, capability `http.outbound`), com timeout e `redirect: "error"`.
 - Escrita usa apenas handlers de CRM já existentes no MCP do ELUS360 (`mcp:write`, papel `agent`).
 - `quarantineNewEntries: true` e `reviewedTools` declarados no manifesto para o host classificar risco e exigir revisão de novas entradas.

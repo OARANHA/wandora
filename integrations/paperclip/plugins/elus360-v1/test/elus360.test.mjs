@@ -379,9 +379,10 @@ test('move_lead_stage mapeia motivos e projeta o lead', async () => {
 test('worker registra as 12 tools no connector elus360 e audita escrita aprovada sem logar argumento', async () => {
   const registered = new Map();
   const logs = [];
-  const fetched = [];
+  const fetches = [];
+  const resolved = [];
   const fetch = async (url, init) => {
-    fetched.push({ url, init });
+    fetches.push({ url, init });
     return {
       ok: true,
       status: 200,
@@ -393,6 +394,14 @@ test('worker registra as 12 tools no connector elus360 e audita escrita aprovada
     http: { fetch },
     activity: { log: async (entry) => { logs.push(entry); } },
     connectors: { register: (appSlug, name, fn) => registered.set(`${appSlug}:${name}`, fn) },
+    config: { get: async (companyId) => {
+      assert.equal(companyId, 'company-test');
+      return { bridgeToken: { type: 'secret_ref', secretId: 'secret-test' } };
+    } },
+    secrets: { resolve: async (ref, options) => {
+      resolved.push({ ref, options });
+      return TOKEN;
+    } },
     logger: { info() {}, warn() {}, error() {}, debug() {} },
   };
   await plugin.definition.setup(ctx);
@@ -409,8 +418,6 @@ test('worker registra as 12 tools no connector elus360 e audita escrita aprovada
       appSlug: 'elus360',
       methodKey: 'bridge',
       grantId: 'grant-test',
-      settings: {},
-      credential: { kind: 'api_key', value: TOKEN },
     },
   };
   const handler = registered.get('elus360:elus360_assign_conversation');
@@ -422,11 +429,25 @@ test('worker registra as 12 tools no connector elus360 e audita escrita aprovada
   assert.equal(logs[0].metadata.tool, 'elus360_assign_conversation');
   assert.ok(!JSON.stringify(logs[0]).includes(TOKEN));
   assert.ok(!JSON.stringify(logs[0]).includes(UUID));
+  assert.equal(resolved.length, 1);
+  assert.deepEqual(resolved[0].ref, { type: 'secret_ref', secretId: 'secret-test' });
+  assert.deepEqual(resolved[0].options, { companyId: 'company-test', configPath: 'bridgeToken' });
+  assert.ok(!JSON.stringify(fetches).includes(TOKEN));
+  assert.equal(fetches[0].init.headers.Authorization, `Bearer ${TOKEN}`);
 
   const readHandler = registered.get('elus360:elus360_count_conversations');
+  ctx.config.get = async () => ({});
   await assert.rejects(
-    readHandler({}, { ...runCtx, connection: { ...runCtx.connection, credential: undefined } }),
+    readHandler({}, runCtx),
     /elus360_missing-credential/,
   );
   assert.equal(logs.length, 1);
+
+  ctx.config.get = async () => ({ bridgeToken: 'not-a-secret-ref-uuid' });
+  await assert.rejects(
+    readHandler({}, runCtx),
+    /elus360_missing-credential/,
+  );
+  assert.equal(logs.length, 1);
+  assert.ok(!JSON.stringify(logs).includes(TOKEN));
 });
