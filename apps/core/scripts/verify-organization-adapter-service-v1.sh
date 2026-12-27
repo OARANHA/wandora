@@ -112,6 +112,10 @@ WORK_ADMISSION_VERIFIER="VERIFY_20260920_DIGITAL_EMPLOYEE_WORK_ADMISSION_V1.sql"
 docker cp "$VERIFIERS/$WORK_ADMISSION_VERIFIER" "$DB:/tmp/$WORK_ADMISSION_VERIFIER" >/dev/null
 docker exec "$DB" psql -v ON_ERROR_STOP=1 -U supabase_admin -d "$DB_NAME" -f "/tmp/$WORK_ADMISSION_VERIFIER"
 
+PROFILE_ONBOARDING_MIGRATION="20260923_019_customer_company_profile_onboarding_v1.sql"
+docker cp "$MIGRATIONS/$PROFILE_ONBOARDING_MIGRATION" "$DB:/tmp/$PROFILE_ONBOARDING_MIGRATION" >/dev/null
+docker exec "$DB" psql -v ON_ERROR_STOP=1 -U supabase_admin -d "$DB_NAME" -f "/tmp/$PROFILE_ONBOARDING_MIGRATION" >/dev/null
+
 PROVISIONING_MIGRATION="20260927_021_elus360_test_provisioning_v1.sql"
 docker cp "$MIGRATIONS/$PROVISIONING_MIGRATION" "$DB:/tmp/$PROVISIONING_MIGRATION" >/dev/null
 docker exec "$DB" psql -v ON_ERROR_STOP=1 -U supabase_admin -d "$DB_NAME" -f "/tmp/$PROVISIONING_MIGRATION" >/dev/null
