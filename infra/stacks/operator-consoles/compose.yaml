@@ -18,6 +18,7 @@ services:
     networks:
       - wandora-edge
       - wandora-core
+      - wandora-operator
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/__bridge_health"]
       interval: 30s
@@ -60,4 +61,6 @@ networks:
   wandora-edge:
     external: true
   wandora-core:
+    external: true
+  wandora-operator:
     external: true

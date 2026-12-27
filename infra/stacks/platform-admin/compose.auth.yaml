@@ -12,7 +12,11 @@ services:
       - ${WANDORA_PLATFORM_ADMIN_CLIENTS_FILE:?set WANDORA_PLATFORM_ADMIN_CLIENTS_FILE}:/run/secrets/platform_clients_snapshot:ro
     networks:
       - wandora-platform-auth-egress
+      - wandora-operator
 
 networks:
   wandora-platform-auth-egress:
     name: wandora-platform-auth-egress
+  wandora-operator:
+    name: wandora-operator
+    external: true

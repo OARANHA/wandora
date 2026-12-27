@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { AssignedTask } from '../agent-runtime/task-runtime.js';
 import { ModelCredentialUnavailableError } from '../agent-runtime/task-runtime.js';
+import {
+  parseModelSelectionInput,
+  type ModelSelectionInput,
+} from '../agent-runtime/model-catalog.js';
 import { PaperclipExecutionBindingError, type PaperclipExecutionService } from './service.js';
 import { FastReadIntentError } from '../semantic-routing/fast-read-intent.js';
 import type { PaperclipFastReadExecutionService } from './fast-read.js';
@@ -46,6 +50,7 @@ function parseBody(rawBody: string): {
   task: AssignedTask;
   fastRead: { intentToken: string; correlationId: string } | null;
   modelApiKey: string | null;
+  model: ModelSelectionInput | null;
 } | undefined {
   let value: unknown;
   try { value = JSON.parse(rawBody); } catch { return undefined; }
@@ -84,6 +89,12 @@ function parseBody(rawBody: string): {
     modelApiKey = normalized;
   }
 
+  let model: ModelSelectionInput | null = null;
+  if (value.model !== undefined && value.model !== null) {
+    model = parseModelSelectionInput(value.model);
+    if (!model) return undefined;
+  }
+
   return {
     paperclipAgentId,
     paperclipCompanyId,
@@ -92,6 +103,7 @@ function parseBody(rawBody: string): {
     task: { title: title ?? description!, description },
     fastRead,
     modelApiKey,
+    model,
   };
 }
 
@@ -169,6 +181,7 @@ export function createPaperclipExecutionHandler(deps: {
         workId: parsed.workId,
         task: parsed.task,
         ...(parsed.modelApiKey ? { modelApiKey: parsed.modelApiKey } : {}),
+        ...(parsed.model ? { model: parsed.model } : {}),
       });
       return { status: 200, body: result };
     } catch (error) {

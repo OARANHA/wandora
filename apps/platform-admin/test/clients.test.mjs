@@ -97,7 +97,7 @@ test('read-only clients route requires operator auth and rejects writes', async 
   const base = await listen(server);
   try {
     assert.equal((await fetch(`${base}/`)).status, 200);
-    assert.match(await (await fetch(`${base}/admin`)).text(), /Admin de clientes/);
+    assert.match(await (await fetch(`${base}/admin`)).text(), /Escritório do Aranha/);
     assert.equal((await fetch(`${base}/internal/v1/platform/clients`)).status, 401);
     assert.equal((await fetch(`${base}/internal/v1/platform/clients`, { headers: { authorization: `Bearer ${token('ordinary-tenant-owner')}` } })).status, 403);
     const response = await fetch(`${base}/internal/v1/platform/clients`, { headers: { authorization: `Bearer ${token('platform-operator')}` } });

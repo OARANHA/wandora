@@ -283,3 +283,66 @@ test('Paperclip execution handler exposes a bounded code for read-tool failure',
   });
   assert.deepEqual(response, { status: 422, body: { error: 'read-tool-failed' } });
 });
+
+test('Paperclip execution handler forwards only an allow-listed per-agent model selection', async () => {
+  const timestamp = String(Math.floor(NOW / 1000));
+  const received: unknown[] = [];
+  const handler = createPaperclipExecutionHandler({
+    secret: SECRET,
+    verifyRunIdentity: async () => ({
+      paperclipAgentId: AGENT,
+      paperclipCompanyId: COMPANY,
+      catalogKey: 'ana-commercial-v1' as const,
+    }),
+    service: {
+      execute: async (input: unknown) => {
+        received.push(input);
+        return { executionId: 'exec_model', model: 'wandora-supervised-v1', summary: 'ok', usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, totalTokens: 2 } };
+      },
+    },
+    now: () => NOW,
+  });
+
+  const withModel = JSON.stringify({
+    paperclipAgentId: AGENT,
+    paperclipCompanyId: COMPANY,
+    paperclipRunId: RUN,
+    task: { title: 'Ler conversas', description: null },
+    model: { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+  });
+  const ok = await handler({
+    rawBody: withModel,
+    timestamp,
+    signature: signPaperclipExecutionRequest(SECRET, timestamp, withModel),
+    runToken: 'opaque-run-token',
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(received.length, 1);
+  assert.deepEqual((received[0] as { model?: unknown }).model, {
+    providerId: 'deepinfra',
+    modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+  });
+
+  for (const model of [
+    { providerId: 'deepinfra', modelId: 'not-approved' },
+    { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214', baseUrl: 'https://evil.invalid/v1' },
+    { providerId: 'other', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+    'deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1214',
+  ]) {
+    const invalid = JSON.stringify({
+      paperclipAgentId: AGENT,
+      paperclipCompanyId: COMPANY,
+      paperclipRunId: RUN,
+      task: { title: 'Ler conversas', description: null },
+      model,
+    });
+    const rejected = await handler({
+      rawBody: invalid,
+      timestamp,
+      signature: signPaperclipExecutionRequest(SECRET, timestamp, invalid),
+      runToken: 'opaque-run-token',
+    });
+    assert.deepEqual(rejected, { status: 400, body: { error: 'invalid-execution-request' } });
+  }
+  assert.equal(received.length, 1);
+});

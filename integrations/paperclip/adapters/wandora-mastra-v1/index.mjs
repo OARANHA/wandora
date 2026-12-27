@@ -13,6 +13,13 @@ const ISSUE_COMPLETION_TIMEOUT_MS = 5000;
 const READ_TOOL_FAILURE_UNBLOCK_ACTION =
   'Resolve the read-tool failure, then create a fresh explicitly authorized Wandora customer work if another read is required.';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const APPROVED_MODEL_SELECTIONS = new Set([
+  'deepinfra\u0000deepseek-ai/DeepSeek-V4.1-Flash-1017',
+  'deepinfra\u0000deepseek-ai/DeepSeek-V4.1-Flash-1214',
+  'mistral\u0000mistral-small-2603',
+]);
+const MODEL_PROVIDER_RE = /^[a-z][a-z0-9_-]{1,40}$/;
+const MODEL_ID_RE = /^[A-Za-z0-9._/-]{1,160}$/;
 
 function requiredString(value, code, max = 4096) {
   const normalized = typeof value === 'string' ? value.trim() : '';
@@ -39,6 +46,28 @@ function executionModelApiKey(config) {
 
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function executionModelSelection(config) {
+  const raw = isRecord(config) ? config.model : undefined;
+  if (raw === undefined || raw === null) return null;
+  if (!isRecord(raw)) throw new Error('wandora_model_selection_invalid');
+  const keys = Object.keys(raw);
+  if (keys.length !== 2 || !keys.includes('providerId') || !keys.includes('modelId')) {
+    throw new Error('wandora_model_selection_invalid');
+  }
+  const providerId = raw.providerId;
+  const modelId = raw.modelId;
+  if (
+    typeof providerId !== 'string'
+    || typeof modelId !== 'string'
+    || !MODEL_PROVIDER_RE.test(providerId)
+    || !MODEL_ID_RE.test(modelId)
+    || !APPROVED_MODEL_SELECTIONS.has(`${providerId}\u0000${modelId}`)
+  ) {
+    throw new Error('wandora_model_selection_invalid');
+  }
+  return { providerId, modelId };
 }
 
 function nonNegativeInteger(value) {
@@ -394,6 +423,7 @@ export function createServerAdapter() {
       const paperclipCompanyId = requiredString(ctx.agent?.companyId, 'paperclip_company_id_required', 255);
       const paperclipRunId = requiredString(ctx.runId, 'paperclip_run_id_required', 255);
       const modelApiKey = executionModelApiKey(ctx.config);
+      const model = executionModelSelection(ctx.config);
       const fastRead = fastReadWake(ctx.context);
       const task = fastRead
         ? {
@@ -413,6 +443,7 @@ export function createServerAdapter() {
         paperclipCompanyId,
         paperclipRunId,
         task,
+        ...(model ? { model } : {}),
         ...(modelApiKey ? { modelApiKey } : {}),
         ...(fastRead ? {
           fastRead: {

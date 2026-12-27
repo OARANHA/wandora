@@ -78,6 +78,7 @@ jobs:
           grep -q 'target: /run/secrets/platform_clients_snapshot' <<<"$auth"
           grep -q 'read_only: true' <<<"$auth"
           grep -q 'wandora-platform-auth-egress' <<<"$auth"
+          grep -q 'wandora-operator' <<<"$auth"
           ! grep -q 'wandora-edge' <<<"$auth"
           ! grep -q 'WANDORA_PLATFORM_ADMIN_DB_' <<<"$auth"
           ! grep -q 'DATABASE_URL' <<<"$auth"

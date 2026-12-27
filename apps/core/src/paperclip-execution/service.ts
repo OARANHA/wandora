@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { EmployeeDevelopmentProjection } from '../agent-runtime/employee-development.js';
 import type { OrganizationGroundingProjection } from '../agent-runtime/organization-grounding.js';
 import type { AgentTaskRuntime, AssignedTask, NormalizedExecutionUsage, RuntimeReadTool } from '../agent-runtime/task-runtime.js';
+import type { ModelSelectionInput } from '../agent-runtime/model-catalog.js';
 import { paperclipManagedAgentRef } from '../organization-adapter/paperclip-provider.js';
 import type { PaperclipRunIdentity } from './paperclip-run-identity.js';
 import type { OrganizationAdapterService } from '../organization-adapter/service.js';
@@ -112,6 +113,7 @@ export class PaperclipExecutionService {
     workId?: string | null;
     task: AssignedTask;
     modelApiKey?: string;
+    model?: ModelSelectionInput;
   }): Promise<{ executionId: string; model: string; summary: string; usage: NormalizedExecutionUsage }> {
     const { organizationId, employee } = await this.resolveExecutionBinding(input.identity);
 
@@ -183,6 +185,7 @@ export class PaperclipExecutionService {
         grounding,
         ...(readTools.length > 0 ? { readTools } : {}),
         ...(input.modelApiKey ? { modelApiKey: input.modelApiKey } : {}),
+        ...(input.model ? { model: input.model } : {}),
       });
     } catch (error) {
       if (input.workId && this.workProjection) {

@@ -17,5 +17,6 @@
     "fastReadEnvelopePrefix": "WANDORA_FAST_READ_V1",
     "fastReadWorkId": null
   },
-  "executionModelCredential": "per-run WANDORA_MODEL_API_KEY resolved by Paperclip from company secret_ref custody"
+  "executionModelCredential": "per-run WANDORA_MODEL_API_KEY resolved by Paperclip from company secret_ref custody",
+  "perAgentModelSelection": "adapterConfig.model {providerId, modelId}; allow-listed by Core; key remains per-run secret_ref custody"
 }
