@@ -920,7 +920,8 @@ const ADMIN_PAGE = `<!doctype html>
     }) || null;
   }
 
-  function renderPluginAppLine(company, app) {
+  function renderPluginAppLine(company, app, options) {
+    options = options || {};
     var row = el('div', 'connector-row');
     var info = el('div', '');
     var title = el('div', 'cell-main');
@@ -939,12 +940,18 @@ const ADMIN_PAGE = `<!doctype html>
     if (app.kind === 'plugin') {
       var conn = findCompanyConnector(company, app);
       if (conn) {
-        right.appendChild(el('span', 'badge ' + (conn.enabled && conn.status === 'active' ? 'green' : 'yellow'), conn.enabled && conn.status === 'active' ? 'ELUS360 ativo' : 'ELUS360 ' + (labels[conn.status] || conn.status)));
-        if (state.actionsEnabled) {
-          var toggle = el('button', 'btn ghost small', conn.enabled ? 'Desligar' : 'Ligar');
-          toggle.type = 'button';
-          toggle.onclick = function () { toggleConnector(company, conn); };
-          right.appendChild(toggle);
+        var active = conn.enabled === true && conn.status === 'active';
+        var pluginBadge = active ? 'ELUS360 ativo' : (conn.enabled === false ? 'ELUS360 desligado' : 'ELUS360 ' + (labels[conn.status] || conn.status));
+        right.appendChild(el('span', 'badge ' + (active ? 'green' : 'yellow'), pluginBadge));
+        if (state.actionsEnabled && options.actions) {
+          if (options.packageAssigned) {
+            var toggle = el('button', 'btn ghost small', active ? 'Desativar plugin' : 'Ativar plugin');
+            toggle.type = 'button';
+            toggle.onclick = function () { toggleCompanyPlugin(company, app); };
+            right.appendChild(toggle);
+          } else {
+            right.appendChild(el('span', 'badge outline', 'aplique o pacote para controlar'));
+          }
         }
       } else {
         right.appendChild(el('span', 'badge outline', 'sem conexão ELUS360'));
@@ -1030,7 +1037,7 @@ const ADMIN_PAGE = `<!doctype html>
     var head = el('div', 'panel-head');
     var title = el('div');
     title.appendChild(el('h2', '', 'Plugins & pacotes desta empresa'));
-    title.appendChild(el('p', '', 'Aplicar pacote em teste, ligar/desligar conectores existentes e gerar checkout ELUS360 (Stripe modo teste). Tudo auditado.'));
+    title.appendChild(el('p', '', 'Aplicar pacote em teste, ativar/desativar plugins e conectores existentes e gerar checkout ELUS360 (Stripe modo teste). Tudo auditado.'));
     head.appendChild(title);
     panel.appendChild(head);
 
@@ -1086,7 +1093,7 @@ const ADMIN_PAGE = `<!doctype html>
     else if (pkg.id === 'clinica') panel.appendChild(el('p', 'small muted', 'Clínica: somente dados comerciais/agenda; prontuários e dados clínicos ficam isolados do CRM e dos agentes.'));
 
     pkg.apps.forEach(function (app) {
-      panel.appendChild(renderPluginAppLine(company, app));
+      panel.appendChild(renderPluginAppLine(company, app, { actions: true, packageAssigned: Boolean(assigned) }));
       if (app.kind === 'plugin') {
         var checkoutRow = el('div', 'connector-row');
         var cLeft = el('div', '');
@@ -1619,6 +1626,21 @@ const ADMIN_PAGE = `<!doctype html>
     });
   }
 
+  function toggleCompanyPlugin(company, app) {
+    var conn = findCompanyConnector(company, app);
+    if (!conn) {
+      toast('Plugin sem conexão nesta empresa. Gere o checkout de teste primeiro.', 'error');
+      return;
+    }
+    var next = !conn.enabled;
+    var body = el('div', '');
+    body.appendChild(el('p', '', (next ? 'Ativar' : 'Desativar') + ' o plugin "' + app.name + '" em ' + company.name + '? A ação registra quem, o quê e quando na auditoria.'));
+    body.appendChild(el('p', 'small', next ? 'As 4 escritas de CRM continuam em Ask first (aprovação no Paperclip). Nenhuma escrita financeira ou envio de mensagens é habilitado.' : 'O plugin fica desligado para todos os agentes desta empresa; as 4 escritas de CRM continuam em Ask first ao reativar.'));
+    openModal(next ? 'Ativar plugin' : 'Desativar plugin', body, next ? 'Ativar plugin' : 'Desativar plugin', !next, function () {
+      return postAction('internal/v1/platform/actions/company-plugin', { companyId: company.id, pluginSlug: app.slug, enabled: next }, next ? 'Plugin ativado e auditado.' : 'Plugin desativado e auditado.');
+    });
+  }
+
   function toggleConnector(company, connector) {
     var next = !connector.enabled;
     var body = el('div', '');
@@ -2010,6 +2032,8 @@ export function createPlatformAdminServer(config, options = {}) {
         });
       } else if (actionName === 'company-package') {
         outcome = await actionService.setCompanyPackage({ actor, companyId: body.companyId, segment: body.segment });
+      } else if (actionName === 'company-plugin') {
+        outcome = await actionService.setCompanyPlugin({ actor, companyId: body.companyId, pluginSlug: body.pluginSlug, enabled: body.enabled });
       } else {
         json(response, 404, { error: 'not-found' });
         return;
@@ -2155,7 +2179,7 @@ export function createPlatformAdminServer(config, options = {}) {
       const actor = await authorize(request, response);
       if (!actor) return;
       const actionName = url.pathname.slice('/internal/v1/platform/actions/'.length);
-      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'elus360-checkout', 'company-package'].includes(actionName)) {
+      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'elus360-checkout', 'company-package', 'company-plugin'].includes(actionName)) {
         json(response, 404, { error: 'not-found' });
         return;
       }

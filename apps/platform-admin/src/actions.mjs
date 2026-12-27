@@ -1,5 +1,5 @@
 import { appendAudit, buildAuditEntry } from './audit.mjs';
-import { findPackage, PACKAGE_IDS } from './packages.mjs';
+import { ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
 import { createElus360CheckoutSession, StripeSourceError } from './stripe.mjs';
 
@@ -195,6 +195,118 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
           after: { status: updated?.status ?? 'approved', financial },
         });
         return { result: { approvalId, status: updated?.status ?? 'approved', financial }, audit: record };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async setCompanyPlugin({ actor, companyId, pluginSlug, enabled }) {
+      if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
+      if (typeof pluginSlug !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(pluginSlug)) {
+        throw new ActionError('invalid-request', 400, 'Plugin inválido.');
+      }
+      if (typeof enabled !== 'boolean') throw new ActionError('invalid-request', 400, 'Estado do plugin inválido.');
+      if (!dataDir) throw new ActionError('package-store-unavailable', 503, 'Armazenamento de pacotes indisponível.');
+      const auditBase = {
+        actor, action: 'company.plugin',
+        target: { type: 'company', id: companyId, plugin: pluginSlug },
+        summary: `${enabled ? 'Ativar' : 'Desativar'} plugin ${pluginSlug}`,
+      };
+      try {
+        const assignments = await readPackageAssignments(dataDir);
+        const assignment = assignments[companyId];
+        const pkg = assignment ? findPackage(assignment.segment) : null;
+        if (!pkg) {
+          throw new ActionError('package-not-assigned', 409, 'Aplique o pacote do segmento à empresa antes de ativar/desativar plugins.');
+        }
+        const plugin = pkg.apps.find((app) => app.slug === pluginSlug && app.kind === 'plugin');
+        if (!plugin) {
+          throw new ActionError('plugin-not-in-package', 400, 'Plugin não pertence ao pacote aplicado.');
+        }
+        const current = await request('GET', `/api/companies/${companyId}`);
+        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Empresa não encontrada.');
+        if (current.status === 'archived') {
+          throw new ActionError('company-archived', 409, 'Empresa arquivada não pode ter plugin alterado.');
+        }
+        const connectionsPayload = await request('GET', `/api/companies/${companyId}/tools/connections`);
+        const connections = Array.isArray(connectionsPayload) ? connectionsPayload : connectionsPayload?.connections ?? [];
+        const connection = connections.find((item) => {
+          if (!item || item.status === 'archived') return false;
+          const source = item.config?.sourceTemplateKey
+            ?? item.transportConfig?.sourceTemplateKey
+            ?? item.sourceTemplateKey
+            ?? null;
+          return source === plugin.slug;
+        });
+        if (!connection || typeof connection.id !== 'string') {
+          throw new ActionError(
+            'plugin-connection-missing',
+            409,
+            'Plugin sem conexão nesta empresa. Para ELUS360, gere o checkout de teste e conclua o pagamento; conectores OAuth/API key entram pelo Paperclip.',
+          );
+        }
+        let approvalGuards = null;
+        if (enabled === true && plugin.slug === ELUS360_SLUG) {
+          const catalogPayload = await request('GET', `/api/tool-connections/${connection.id}/catalog`);
+          const entries = Array.isArray(catalogPayload)
+            ? catalogPayload
+            : catalogPayload?.catalog ?? catalogPayload?.entries ?? [];
+          const expected = new Set([...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval]);
+          const byName = new Map();
+          for (const entry of entries) {
+            const name = entry?.toolName ?? entry?.name;
+            if (typeof name !== 'string') continue;
+            if (byName.has(name)) {
+              throw new ActionError('plugin-catalog-invalid', 409, 'Catálogo do plugin com ferramenta duplicada.');
+            }
+            byName.set(name, entry);
+          }
+          const invalidCatalog = entries.some((entry) => entry?.riskLevel === 'destructive' || entry?.isDestructive === true)
+            || byName.size !== expected.size
+            || [...expected].some((name) => !byName.has(name));
+          if (invalidCatalog) {
+            throw new ActionError('plugin-catalog-invalid', 409, 'Catálogo do ELUS360 diferente da superfície revisada de 8 leituras e 4 escritas.');
+          }
+          const policiesPayload = await request('GET', `/api/companies/${companyId}/tools/policies`);
+          const policies = Array.isArray(policiesPayload) ? policiesPayload : policiesPayload?.policies ?? [];
+          const writeGuards = ELUS360_TOOLS.approval.map((name) => {
+            const entry = byName.get(name);
+            const catalogEntryId = entry?.id ?? entry?.catalogEntryId ?? null;
+            const guarded = typeof catalogEntryId === 'string' && policies.some((policy) => policy?.enabled !== false
+              && policy?.policyType === 'require_approval'
+              && (policy?.selectors?.catalogEntryId === catalogEntryId || policy?.config?.catalogEntryId === catalogEntryId));
+            return { tool: name, guarded };
+          });
+          if (writeGuards.some((item) => !item.guarded)) {
+            throw new ActionError(
+              'plugin-approval-guard-missing',
+              409,
+              'As 4 escritas do ELUS360 precisam estar em Ask first (require_approval) antes de ativar o plugin.',
+            );
+          }
+          approvalGuards = writeGuards.length;
+        }
+        const beforeEnabled = connection.enabled ?? null;
+        const updatedPayload = await request('PATCH', `/api/tool-connections/${connection.id}`, { enabled });
+        const updated = updatedPayload?.connection ?? updatedPayload ?? {};
+        const afterEnabled = typeof updated.enabled === 'boolean' ? updated.enabled : enabled;
+        const afterStatus = typeof updated.status === 'string' ? updated.status : (connection.status ?? null);
+        const changed = beforeEnabled !== afterEnabled;
+        const record = await writeAudit({
+          ...auditBase,
+          target: { type: 'company', id: companyId, plugin: plugin.slug, connectionId: connection.id },
+          summary: `${enabled ? 'Ativar' : 'Desativar'} plugin ${plugin.name} (${pkg.label})`,
+          before: { enabled: beforeEnabled, status: connection.status ?? null, approvalGuards },
+          after: { enabled: afterEnabled, status: afterStatus, approvalGuards, changed },
+        });
+        return {
+          result: {
+            companyId, pluginSlug: plugin.slug, pluginName: plugin.name, segment: pkg.id,
+            connectionId: connection.id, enabled: afterEnabled, status: afterStatus, changed, approvalGuards,
+          },
+          audit: record,
+        };
       } catch (error) {
         await failAudit(auditBase, error);
         throw error;

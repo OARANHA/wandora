@@ -10,6 +10,8 @@ import { createActionService, isFinancialApproval } from '../src/actions.mjs';
 import { readAudit, appendAudit, buildAuditEntry } from '../src/audit.mjs';
 import { loadConfig } from '../src/config.mjs';
 import { createPlatformAdminServer } from '../src/server.mjs';
+import { ELUS360_SLUG, ELUS360_TOOLS } from '../src/packages.mjs';
+import { writePackageAssignment } from '../src/package-store.mjs';
 
 const issuer = 'https://supabase.wandora.test/auth/v1';
 const audience = 'authenticated';
@@ -297,7 +299,17 @@ test('server exposes live office snapshot, audited action route and new dashboar
       ]);
     }
     if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/tools/connections') {
-      return jsonResponse({ connections: [{ id: 'k1', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: 'plugin-elus360' } }] });
+      return jsonResponse({ connections: [{ id: 'k1', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } }] });
+    }
+    if (path === '/api/tool-connections/k1') {
+      return jsonResponse({ id: 'k1', enabled: init.method === 'PATCH' ? body.enabled : true, status: 'active' });
+    }
+    if (path === '/api/tool-connections/k1/catalog') {
+      const names = [...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval];
+      return jsonResponse({ catalog: names.map((name, index) => ({ id: `cat-${index}`, toolName: name, name, riskLevel: ELUS360_TOOLS.read.includes(name) ? 'read' : 'write' })) });
+    }
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/tools/policies') {
+      return jsonResponse({ policies: ELUS360_TOOLS.approval.map((name, index) => ({ enabled: true, policyType: 'require_approval', selectors: { catalogEntryId: `cat-${ELUS360_TOOLS.read.length + index}` } })) });
     }
     if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/issues') return jsonResponse([]);
     if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/dashboard') return jsonResponse({ tasks: { open: 1, done: 2 }, costs: { monthSpendCents: 0, monthBudgetCents: 0 }, pendingApprovals: 0 });
@@ -337,7 +349,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'Aplicar pacote', 'Stripe modo teste']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     assert.equal(page.includes('id="token"'), false);
@@ -418,9 +430,34 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(checkoutBody.result.checkout.livemode, undefined);
     assert.equal(checkoutBody.audit.action, 'company.checkout.elus360');
     assert.equal(JSON.stringify(checkoutBody).includes(stripeKey), false);
+    const pluginOffResponse = await fetch(`${base}/internal/v1/platform/actions/company-plugin`, {
+      method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: false }),
+    });
+    assert.equal(pluginOffResponse.status, 200);
+    const pluginOff = await pluginOffResponse.json();
+    assert.equal(pluginOff.audit.action, 'company.plugin');
+    assert.equal(pluginOff.audit.actor.email, 'aranha@example.com');
+    assert.ok(Date.parse(pluginOff.audit.at) > 0);
+    assert.equal(pluginOff.audit.target.plugin, ELUS360_SLUG);
+    assert.deepEqual(pluginOff.audit.before, { enabled: true, status: 'active', approvalGuards: null });
+    assert.equal(pluginOff.audit.after.enabled, false);
+    assert.equal(pluginOff.result.changed, true);
+    const pluginOnResponse = await fetch(`${base}/internal/v1/platform/actions/company-plugin`, {
+      method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: true }),
+    });
+    assert.equal(pluginOnResponse.status, 200);
+    const pluginOn = await pluginOnResponse.json();
+    assert.equal(pluginOn.audit.action, 'company.plugin');
+    assert.equal(pluginOn.result.enabled, true);
+    assert.equal(pluginOn.result.approvalGuards, 4);
+    assert.equal(pluginOn.audit.after.approvalGuards, 4);
     const auditAfter = await (await fetch(`${base}/internal/v1/platform/audit`, { headers: { authorization: `Bearer ${operator}` } })).json();
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.checkout.elus360'));
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.package'));
+    assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.plugin' && entry.after.enabled === false));
+    assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.plugin' && entry.after.enabled === true));
   } finally {
     await close(server);
   }
@@ -500,6 +537,101 @@ test('checkout ELUS360 por empresa usa modo teste, client_reference_id e metadad
     }),
     (error) => error.code === 'stripe-live-data-rejected',
   );
+});
+
+test('plugin por empresa exige pacote aplicado, conexão existente e Ask first nas 4 escritas do ELUS360', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-plugin-action-'));
+  const dataDir = join(dir, 'data');
+  const auditFile = join(dir, 'audit.jsonl');
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  let connEnabled = true;
+  let policies = [];
+  let connections = [{
+    id: 'conn-elus', name: 'ELUS360', status: 'active', enabled: true,
+    config: { sourceTemplateKey: ELUS360_SLUG },
+  }];
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method: init.method, path, body });
+    if (path === `/api/companies/${companyId}`) return jsonResponse({ id: companyId, status: 'active' });
+    if (path === `/api/companies/${companyId}/tools/connections`) return jsonResponse({ connections });
+    if (path === '/api/tool-connections/conn-elus' && init.method === 'PATCH') {
+      connEnabled = body.enabled;
+      connections = [{ ...connections[0], enabled: connEnabled }];
+      return jsonResponse({ id: 'conn-elus', enabled: connEnabled, status: 'active' });
+    }
+    if (path === '/api/tool-connections/conn-elus/catalog') {
+      const names = [...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval];
+      return jsonResponse({ catalog: names.map((name, index) => ({
+        id: `cat-${index}`, toolName: name, name,
+        riskLevel: ELUS360_TOOLS.read.includes(name) ? 'read' : 'write',
+      })) });
+    }
+    if (path === `/api/companies/${companyId}/tools/policies`) return jsonResponse({ policies });
+    return jsonResponse({}, 404);
+  };
+  const service = createActionService({
+    apiBase: 'http://paperclip.test', getToken: () => 'operator-token-test', auditFile, dataDir,
+    fetchImpl: mockFetch, now: () => new Date(nowMs),
+  });
+  const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
+
+  await assert.rejects(
+    () => service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: false }),
+    (error) => error.code === 'package-not-assigned' && error.status === 409,
+  );
+  await writePackageAssignment(dataDir, companyId, { segment: 'clinica', updatedAt: new Date(nowMs).toISOString(), updatedBy: actor });
+  await assert.rejects(
+    () => service.setCompanyPlugin({ actor, companyId, pluginSlug: 'plugin-interno-x', enabled: false }),
+    (error) => error.code === 'plugin-not-in-package' && error.status === 400,
+  );
+  const disabled = await service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: false });
+  assert.equal(disabled.result.enabled, false);
+  assert.equal(disabled.result.segment, 'clinica');
+  assert.equal(disabled.audit.action, 'company.plugin');
+  assert.equal(disabled.audit.actor.email, 'aranha@example.com');
+  assert.ok(Date.parse(disabled.audit.at) > 0);
+  assert.equal(disabled.audit.target.plugin, ELUS360_SLUG);
+  assert.equal(disabled.audit.after.enabled, false);
+  assert.equal(JSON.stringify(disabled).includes('operator-token-test'), false);
+
+  policies = ELUS360_TOOLS.approval.slice(0, 3).map((name, index) => ({
+    enabled: true, policyType: 'require_approval', selectors: { catalogEntryId: `cat-${ELUS360_TOOLS.read.length + index}` },
+  }));
+  const patchesBefore = calls.filter((call) => call.method === 'PATCH').length;
+  await assert.rejects(
+    () => service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: true }),
+    (error) => error.code === 'plugin-approval-guard-missing' && error.status === 409,
+  );
+  assert.equal(calls.filter((call) => call.method === 'PATCH').length, patchesBefore);
+  assert.equal(connEnabled, false);
+
+  policies = ELUS360_TOOLS.approval.map((name, index) => ({
+    enabled: true, policyType: 'require_approval', selectors: { catalogEntryId: `cat-${ELUS360_TOOLS.read.length + index}` },
+  }));
+  const enabled = await service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: true });
+  assert.equal(enabled.result.enabled, true);
+  assert.equal(enabled.result.approvalGuards, 4);
+  assert.equal(enabled.audit.before.approvalGuards, 4);
+
+  connections = [];
+  await assert.rejects(
+    () => service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: false }),
+    (error) => error.code === 'plugin-connection-missing' && error.status === 409,
+  );
+  const entries = await readAudit(auditFile);
+  assert.ok(entries.some((entry) => entry.action === 'company.plugin' && entry.result === 'ok' && entry.before.enabled === true && entry.after.enabled === false));
+  assert.ok(entries.some((entry) => entry.action === 'company.plugin' && entry.result === 'error' && entry.error === 'plugin-approval-guard-missing'));
+  assert.ok(entries.some((entry) => entry.action === 'company.plugin' && entry.result === 'error' && entry.error === 'plugin-connection-missing'));
+  for (const entry of entries.filter((item) => item.action === 'company.plugin' && item.result === 'ok')) {
+    assert.equal(entry.actor.email, 'aranha@example.com');
+    assert.ok(entry.at && entry.target.id === companyId && entry.target.plugin === ELUS360_SLUG);
+  }
+  for (const secret of ['operator-token-test', 'secretId', 'bridge-token']) {
+    assert.equal((await readFile(auditFile, 'utf8')).includes(secret), false);
+  }
 });
 
 test('pacotes curados cobrem os tres segmentos, incluem ELUS360 e excluem financeiro e agregadores', async () => {
