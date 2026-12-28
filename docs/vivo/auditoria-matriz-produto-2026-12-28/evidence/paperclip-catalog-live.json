@@ -1,0 +1,61 @@
+{
+  "observed_at": "2026-12-28T21:48:48.811Z",
+  "paperclip": {
+    "version": "v2026.1221.0",
+    "commit": "f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7"
+  },
+  "companies_total": 6,
+  "gallery": {
+    "sample_company_short": "b98e1128",
+    "total_entries": 102,
+    "plugin_entries": 1,
+    "elus360_present": true,
+    "elus360_slug": "plugin-77616e646f72612e656c75733336302d7631-elus360",
+    "elus360_methods": [
+      {
+        "key": "bridge",
+        "transport": "plugin"
+      }
+    ],
+    "elus360_read_count": 8,
+    "elus360_write_count": 4,
+    "elus360_other_count": 0,
+    "elus360_read_tools": [
+      "elus360_count_conversations",
+      "elus360_list_conversations",
+      "elus360_get_conversation",
+      "elus360_get_conversation_history",
+      "elus360_count_leads",
+      "elus360_list_leads",
+      "elus360_list_human_cases",
+      "elus360_get_human_case"
+    ],
+    "elus360_write_tools": [
+      "elus360_assign_conversation",
+      "elus360_create_task",
+      "elus360_update_lead",
+      "elus360_move_lead_stage"
+    ],
+    "whatsapp_connector_entries": []
+  },
+  "elus360_active_companies": [
+    {
+      "company_short": "b98e1128",
+      "enabled": [
+        true
+      ],
+      "status": [
+        "active"
+      ]
+    },
+    {
+      "company_short": "32784eba",
+      "enabled": [
+        true
+      ],
+      "status": [
+        "active"
+      ]
+    }
+  ]
+}
