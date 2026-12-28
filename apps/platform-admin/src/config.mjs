@@ -70,6 +70,8 @@ export async function loadConfig(env = process.env) {
   const elusPriceId = optionalString(env, 'WANDORA_STRIPE_ELUS360_PRICE_ID', /^price_[A-Za-z0-9]{8,}$/, 120);
   const checkoutSuccessUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL', /^https?:\/\/\S+$/, 1024);
   const checkoutCancelUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL', /^https?:\/\/\S+$/, 1024);
+  const coreIdentityServicesUrl = optionalString(env, 'WANDORA_CORE_IDENTITY_SERVICES_URL', /^https?:\/\/\S+$/, 512);
+  const coreIdentityServicesTokenFile = optionalFile(env, 'WANDORA_CORE_IDENTITY_SERVICES_TOKEN_FILE');
 
   const extras = {};
   if (officeDataDir) extras.dataDir = officeDataDir;
@@ -79,6 +81,29 @@ export async function loadConfig(env = process.env) {
       throw new Error('WANDORA_PAPERCLIP_API_BASE and WANDORA_PAPERCLIP_AUTH_FILE must be set together.');
     }
     extras.paperclip = { apiBase: safeUrl(paperclipApiBase, 'WANDORA_PAPERCLIP_API_BASE'), authFile: paperclipAuthFile };
+  }
+  if (Boolean(coreIdentityServicesUrl) !== Boolean(coreIdentityServicesTokenFile)) {
+    throw new Error('WANDORA_CORE_IDENTITY_SERVICES_URL and WANDORA_CORE_IDENTITY_SERVICES_TOKEN_FILE must be set together.');
+  }
+  if (coreIdentityServicesUrl && coreIdentityServicesTokenFile) {
+    if (!coreIdentityServicesTokenFile.startsWith('/')) {
+      throw new Error('WANDORA_CORE_IDENTITY_SERVICES_TOKEN_FILE must be an absolute mounted file.');
+    }
+    const url = safeUrl(coreIdentityServicesUrl, 'WANDORA_CORE_IDENTITY_SERVICES_URL');
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== 'http:'
+      || parsed.hostname !== 'wandora-core'
+      || parsed.port !== '8788'
+      || parsed.pathname !== '/internal/v1/office/identity-services'
+      || parsed.search
+      || parsed.hash
+      || parsed.username
+      || parsed.password
+    ) {
+      throw new Error('WANDORA_CORE_IDENTITY_SERVICES_URL must target the private canonical Core Office projection route.');
+    }
+    extras.coreIdentity = { url: parsed.toString(), tokenFile: coreIdentityServicesTokenFile };
   }
   if (stripeKeyFile) {
     let stripeKey;

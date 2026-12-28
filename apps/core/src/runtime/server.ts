@@ -17,6 +17,10 @@ import type {
   Elus360ProvisioningRequest,
   Elus360ProvisioningResponse,
 } from '../provisioning/handler.js';
+import type {
+  OfficeIdentityServicesRequest,
+  OfficeIdentityServicesResponse,
+} from '../office-identity-services/handler.js';
 import {
   isHumanCompanyProfileMutationPath,
   isHumanDigitalEmployeeActivationPath,
@@ -55,6 +59,7 @@ export type RuntimeServerDeps = {
   handleGatewayInbound?: (request: GatewayIngressRequest) => Promise<GatewayIngressResponse>;
   handlePaperclipExecution?: (request: PaperclipExecutionRequest) => Promise<PaperclipExecutionResponse>;
   handleElus360Provisioning?: (request: Elus360ProvisioningRequest) => Promise<Elus360ProvisioningResponse>;
+  handleOfficeIdentityServices?: (request: OfficeIdentityServicesRequest) => Promise<OfficeIdentityServicesResponse>;
   handleHumanSupervision?: (request: HumanSupervisionRequest) => Promise<HumanSupervisionResponse>;
 };
 
@@ -172,6 +177,26 @@ export function createRuntimeServer(deps: RuntimeServerDeps): Server {
         } else {
           writeJson(response, 500, { error: 'internal-error' });
         }
+      }
+      return;
+    }
+
+    if (url.pathname === '/internal/v1/office/identity-services') {
+      if (request.method !== 'GET') {
+        writeJson(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      if (!deps.handleOfficeIdentityServices) {
+        writeJson(response, 404, { error: 'not-found' });
+        return;
+      }
+      try {
+        const result = await deps.handleOfficeIdentityServices({
+          authorization: header(request, 'authorization'),
+        });
+        writeJson(response, result.status, result.body);
+      } catch {
+        writeJson(response, 500, { error: 'internal-error' });
       }
       return;
     }

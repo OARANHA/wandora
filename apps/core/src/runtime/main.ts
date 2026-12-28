@@ -5,7 +5,12 @@ import { MastraSupervisedModelAgentRuntime } from '../agent-runtime/mastra-super
 import { PostgresOrganizationGroundingProjection } from '../agent-runtime/organization-grounding.js';
 import { PostgresAnaRepository } from '../ana/postgres-repository.js';
 import { AnaSupervisedIngressService } from '../ana/supervised-ingress.js';
+import { createEmployeeMailboxAdapterFromEnv } from '../employee-mailbox/adapter.js';
 import { Es256JwksHumanTokenVerifier } from '../human-auth/es256-jwks.js';
+import { createOfficeIdentityServicesHandler } from '../office-identity-services/handler.js';
+import { createPostgresIdentityServicesScopeRepository } from '../office-identity-services/postgres-scope-repository.js';
+import { createOfficeIdentityServicesProjectionService } from '../office-identity-services/projection.js';
+import { createOwnerWhatsappChannelAdapterFromEnv } from '../owner-whatsapp-channel/adapter.js';
 import { createPrivateGatewayClient } from '../messaging/private-gateway.js';
 import { createPaperclipExecutionHandler } from '../paperclip-execution/handler.js';
 import { createPaperclipRunIdentityClient } from '../paperclip-execution/paperclip-run-identity.js';
@@ -227,12 +232,29 @@ const handleHumanSupervision = humanReadService
     )
   : undefined;
 
+const handleOfficeIdentityServices = pool && config.officeIdentityProjection
+  ? (() => {
+      const mailboxAdapter = createEmployeeMailboxAdapterFromEnv(process.env, { audit: () => {} });
+      const ownerChannelAdapter = createOwnerWhatsappChannelAdapterFromEnv(process.env, { audit: () => {} });
+      const projectionService = createOfficeIdentityServicesProjectionService({
+        mailboxSource: mailboxAdapter,
+        ownerChannelSource: ownerChannelAdapter,
+        scopeRepository: createPostgresIdentityServicesScopeRepository(pool),
+      });
+      return createOfficeIdentityServicesHandler({
+        token: config.officeIdentityProjection.token,
+        service: projectionService,
+      });
+    })()
+  : undefined;
+
 const server = createRuntimeServer({
   mode: config.mode,
   checkReady,
   ...(handleGatewayInbound ? { handleGatewayInbound } : {}),
   ...(handlePaperclipExecution ? { handlePaperclipExecution } : {}),
   ...(handleElus360Provisioning ? { handleElus360Provisioning } : {}),
+  ...(handleOfficeIdentityServices ? { handleOfficeIdentityServices } : {}),
   ...(handleHumanSupervision ? { handleHumanSupervision } : {}),
 });
 server.listen(config.port, '0.0.0.0', () => {
@@ -243,6 +265,7 @@ server.listen(config.port, '0.0.0.0', () => {
     gatewayIngress: Boolean(handleGatewayInbound),
     paperclipExecutionBridge: Boolean(handlePaperclipExecution),
     elus360Provisioning: Boolean(handleElus360Provisioning),
+    officeIdentityProjection: Boolean(handleOfficeIdentityServices),
     humanApi: Boolean(handleHumanSupervision),
     customerCompanyOnboarding: Boolean(humanCompanyProfileService),
     humanSendProposal: Boolean(humanSendProposalService),

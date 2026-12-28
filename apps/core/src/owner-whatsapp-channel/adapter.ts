@@ -292,6 +292,12 @@ export type OwnerWhatsappChannelAdapter = {
     proposal: OwnerFrozenProposalInput;
   }): Promise<OwnerApprovalCardView>;
   decideFromMessage(message: OwnerInboundMessage): Promise<OwnerApprovalDecisionResult>;
+  /**
+   * Read-only projection for the Office identity sheet: organization ids that
+   * currently hold an active simulated binding. Never exposes phone numbers,
+   * hashes, user ids, binding ids or credentials.
+   */
+  listActiveSimulatedOrganizationIds(): string[];
 };
 
 export function createOwnerWhatsappChannelAdapter(
@@ -1169,6 +1175,17 @@ export function createOwnerWhatsappChannelAdapter(
       });
       processedMessages.set(processedKey, { kind: 'decision', fingerprint, result });
       return result;
+    },
+
+    listActiveSimulatedOrganizationIds() {
+      if (!provider) return [];
+      const organizations = new Set<string>();
+      for (const binding of bindingsById.values()) {
+        if (binding.status === 'active' && isValidId(binding.organizationId)) {
+          organizations.add(binding.organizationId);
+        }
+      }
+      return [...organizations].sort();
     },
   };
 }
