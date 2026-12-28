@@ -7,7 +7,7 @@ import {
   ensureOrganizationAdapterConfig,
 } from './paperclip.mjs';
 import { createMemoryStateStore } from './state.mjs';
-import { extractProvisioningMetadata } from './provisioning.mjs';
+import { eventMetadataCandidates, extractProvisioningMetadata } from './provisioning.mjs';
 
 export const ELIGIBLE_ELUS360_EVENT_TYPES = Object.freeze([
   'checkout.session.completed',
@@ -18,23 +18,12 @@ export const ELIGIBLE_ELUS360_EVENT_TYPES = Object.freeze([
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRODUCT = 'elus360';
 
-function companyIdFromMetadata(value) {
-  if (!value || typeof value !== 'object') return null;
-  const metadata = value.metadata;
-  if (!metadata || typeof metadata !== 'object') return null;
-  return typeof metadata.paperclip_company_id === 'string' ? metadata.paperclip_company_id : null;
-}
-
 export function extractCompanyIdFromEvent(event) {
   const object = event?.data?.object;
   if (!object || typeof object !== 'object') return null;
   const candidates = [
     object.client_reference_id,
-    companyIdFromMetadata(object),
-    companyIdFromMetadata(object.subscription_details),
-    companyIdFromMetadata(object.parent?.subscription_details),
-    object.subscription_details?.metadata?.paperclip_company_id,
-    object.parent?.subscription_details?.metadata?.paperclip_company_id,
+    ...eventMetadataCandidates(object).map((metadata) => metadata.paperclip_company_id),
   ];
   for (const candidate of candidates) {
     if (typeof candidate === 'string' && UUID_RE.test(candidate)) return candidate;
@@ -42,19 +31,13 @@ export function extractCompanyIdFromEvent(event) {
   return null;
 }
 
-function productMetadata(object) {
-  const candidates = [
-    object?.metadata,
-    object?.subscription_details?.metadata,
-    object?.parent?.subscription_details?.metadata,
-  ];
-  return candidates.find((metadata) => metadata && typeof metadata === 'object') ?? null;
-}
-
 export function isElus360ProductEvent(event) {
   const object = event?.data?.object;
-  const metadata = productMetadata(object);
-  return metadata?.product === PRODUCT;
+  const withProduct = eventMetadataCandidates(object).filter((metadata) => 'product' in metadata);
+  if (withProduct.length === 0) return false;
+  return withProduct.every((metadata) => (
+    typeof metadata.product === 'string' && metadata.product.trim() === PRODUCT
+  ));
 }
 
 export function extractInviteEmailFromEvent(event) {

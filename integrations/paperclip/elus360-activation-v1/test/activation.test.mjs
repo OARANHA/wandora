@@ -14,11 +14,13 @@ import {
 import {
   createStripeActivationService,
   extractCompanyIdFromEvent,
+  isElus360ProductEvent,
 } from '../src/handler.mjs';
 import {
   ProvisioningClientError,
   createCoreProvisioningClient,
   deriveOrganizationAdapterHmacSecret,
+  extractProvisioningMetadata,
   signElus360ProvisioningRequest,
 } from '../src/provisioning.mjs';
 
@@ -338,6 +340,76 @@ test('empresa extraida de checkout, invoice e subscription', () => {
   assert.equal(extractCompanyIdFromEvent({ data: { object: { metadata: { paperclip_company_id: 'not-a-uuid' } } } }), null);
 });
 
+function profileMetadata(email = 'cliente.provisioning@example.test') {
+  return {
+    paperclip_company_id: COMPANY,
+    product: 'elus360',
+    provisioning_version: 'elus360-v1',
+    prov_org: 'Wandora Provisioning E2E',
+    prov_entity: 'pj',
+    prov_legal: 'Wandora Provisioning E2E LTDA',
+    prov_tax: '11222333000181',
+    prov_resp: 'Responsavel Teste',
+    prov_email: email,
+    prov_phone: '11999999999',
+    prov_postal: '01001000',
+    prov_line1: 'Praca da Se',
+    prov_number: '1',
+    prov_district: 'Se',
+    prov_city: 'Sao Paulo',
+    prov_state: 'SP',
+    prov_timezone: 'America/Sao_Paulo',
+  };
+}
+
+function realisticInvoicePaidEvent(overrides = {}, metadataPatch = {}) {
+  const metadata = { ...profileMetadata('cliente.provisioning@example.test'), ...metadataPatch };
+  return {
+    id: 'evt_test_invoice_nested_1',
+    object: 'event',
+    type: 'invoice.paid',
+    livemode: false,
+    created: NOW,
+    data: {
+      object: {
+        id: 'in_test_nested_1',
+        customer_email: 'cliente.provisioning@example.test',
+        metadata: {},
+        subscription_details: { metadata },
+        parent: { subscription_details: { metadata } },
+        lines: { data: [{ id: 'il_test_1', metadata }] },
+      },
+    },
+    ...overrides,
+  };
+}
+
+test('produto e provisioning são reconhecidos com metadata vazio no topo e rico em subscription_details/lines', () => {
+  const checkout = { data: { object: { metadata: { ...profileMetadata(), product: 'elus360' } } } };
+  assert.equal(isElus360ProductEvent(checkout), true);
+  assert.equal(extractProvisioningMetadata(checkout).profile.organizationDisplayName, 'Wandora Provisioning E2E');
+
+  const invoice = realisticInvoicePaidEvent();
+  assert.equal(isElus360ProductEvent(invoice), true);
+  assert.equal(extractProvisioningMetadata(invoice).profile.contactEmail, 'cliente.provisioning@example.test');
+  assert.equal(extractCompanyIdFromEvent(invoice), COMPANY);
+});
+
+test('metadata vazio ou produto divergente continua fail-closed', () => {
+  assert.equal(isElus360ProductEvent({ data: { object: { metadata: {} } } }), false);
+  assert.equal(isElus360ProductEvent({ data: { object: { metadata: {}, subscription_details: { metadata: {} } } } }), false);
+  assert.equal(isElus360ProductEvent({ data: { object: { metadata: { product: 'funcionario-digital' } } } }), false);
+  assert.equal(isElus360ProductEvent({
+    data: {
+      object: {
+        metadata: { product: 'elus360' },
+        subscription_details: { metadata: { product: 'funcionario-digital' } },
+      },
+    },
+  }), false);
+  assert.equal(isElus360ProductEvent(realisticInvoicePaidEvent({}, { product: 'outro' })), false);
+});
+
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -548,25 +620,7 @@ test('servidor HTTP de ativacao expoe health, valida assinatura e sanitiza secre
 
 function provisioningEvent(id = 'evt_test_provisioning_1', email = 'cliente.provisioning@example.test') {
   const event = withEmail(stripeEvent({ id }), email);
-  event.data.object.metadata = {
-    paperclip_company_id: COMPANY,
-    product: 'elus360',
-    provisioning_version: 'elus360-v1',
-    prov_org: 'Wandora Provisioning E2E',
-    prov_entity: 'pj',
-    prov_legal: 'Wandora Provisioning E2E LTDA',
-    prov_tax: '11222333000181',
-    prov_resp: 'Responsavel Teste',
-    prov_email: email,
-    prov_phone: '11999999999',
-    prov_postal: '01001000',
-    prov_line1: 'Praca da Se',
-    prov_number: '1',
-    prov_district: 'Se',
-    prov_city: 'Sao Paulo',
-    prov_state: 'SP',
-    prov_timezone: 'America/Sao_Paulo',
-  };
+  event.data.object.metadata = profileMetadata(email);
   return event;
 }
 
@@ -647,6 +701,51 @@ test('checkout de teste com perfil cria núcleo pelo Core e é idempotente em re
   assert.equal(serialized.includes(PROVISIONING_SECRET), false);
   assert.equal(Object.keys(state.provisioning).length, 1);
   assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'completed');
+});
+
+test('invoice.paid com metadata vazio no topo e rico em subscription_details é aceito e não duplica no segundo evento', async () => {
+  const fake = makeFakeApi();
+  let invites = 0;
+  const store = createMemoryStateStore();
+  const client = makeFakeProvisioningClient();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { invites += 1; return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+  });
+  const first = await service.handleRawEvent(signed(provisioningEvent('evt_test_provisioning_checkout')));
+  assert.equal(first.status, 'processed');
+  assert.equal(first.provisioning.status, 'completed');
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1);
+  const postsAfterFirst = fake.calls.filter((call) => call.method === 'POST').length;
+
+  const invoice = await service.handleRawEvent(signed(realisticInvoicePaidEvent({ id: 'evt_test_invoice_nested_2' })));
+  assert.equal(invoice.status, 'processed');
+  assert.equal(invoice.activation.status, 'already_active');
+  assert.equal(invoice.invite.status, 'already-sent');
+  assert.equal(invoice.provisioning.status, 'completed');
+  assert.equal(invites, 1, 'invoice.paid não pode reenviar convite');
+  assert.equal(client.calls.length, 1, 'invoice.paid não pode repetir o Core');
+  assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFirst);
+});
+
+test('invoice.paid com produto divergente continua rejeitado sem chamar Paperclip', async () => {
+  const fake = makeFakeApi();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    nowSeconds: () => NOW,
+  });
+  const bad = realisticInvoicePaidEvent({ id: 'evt_test_invoice_wrong_product' }, { product: 'outro' });
+  await assert.rejects(
+    service.handleRawEvent(signed(bad)),
+    (error) => error instanceof ActivationError && error.code === 'product-not-eligible' && error.status === 422,
+  );
+  assert.equal(fake.calls.length, 0);
 });
 
 test('falha de provisionamento preserva ativação/convite e só repete o passo pendente no mesmo evento', async () => {
