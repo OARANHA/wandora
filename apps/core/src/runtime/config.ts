@@ -24,7 +24,10 @@ export type RuntimeAgentConfig =
       mode: 'mastra-supervised-model';
       model: {
         providerId: 'mistral' | 'deepinfra';
-        modelId: 'mistral-small-2603' | 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+        modelId:
+          | 'mistral-small-2603'
+          | 'deepseek-ai/DeepSeek-V4.1-Flash-1017'
+          | 'deepseek-ai/DeepSeek-V4.1-Flash-1214';
         baseUrl: 'https://api.mistral.ai/v1' | 'https://api.deepinfra.com/v1/openai';
         /** Present only for the legacy mounted-file Mistral path. DeepInfra credentials arrive per execution. */
         apiKey?: string;
@@ -480,9 +483,12 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
         },
       };
     } else if (providerId === 'deepinfra') {
-      if (modelId !== 'deepseek-ai/DeepSeek-V4.1-Flash-1017') {
+      if (
+        modelId !== 'deepseek-ai/DeepSeek-V4.1-Flash-1017'
+        && modelId !== 'deepseek-ai/DeepSeek-V4.1-Flash-1214'
+      ) {
         throw new Error(
-          'WANDORA_MODEL_ID must be deepseek-ai/DeepSeek-V4.1-Flash-1017 for the DeepInfra supervised runtime.',
+          'WANDORA_MODEL_ID must be deepseek-ai/DeepSeek-V4.1-Flash-1017 or deepseek-ai/DeepSeek-V4.1-Flash-1214 for the DeepInfra supervised runtime.',
         );
       }
       const baseUrl = (env.WANDORA_MODEL_BASE_URL ?? 'https://api.deepinfra.com/v1/openai')
@@ -501,7 +507,7 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
         mode: 'mastra-supervised-model',
         model: {
           providerId: 'deepinfra',
-          modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+          modelId,
           baseUrl: 'https://api.deepinfra.com/v1/openai',
           maxOutputTokens,
           requestTimeoutMs,

@@ -90,7 +90,7 @@ Approved configurations (ADR 0408):
 
 ```text
 provider = deepinfra
-model    = deepseek-ai/DeepSeek-V4.1-Flash-1017
+model    = deepseek-ai/DeepSeek-V4.1-Flash-1214 (official default; 1017 also accepted)
 base URL = https://api.deepinfra.com/v1/openai
 logical customer-facing model = wandora-supervised-v1
 ```

@@ -3,7 +3,7 @@ services:
     environment:
       WANDORA_AGENT_RUNTIME_MODE: mastra-supervised-model
       WANDORA_MODEL_PROVIDER: deepinfra
-      WANDORA_MODEL_ID: deepseek-ai/DeepSeek-V4.1-Flash-1017
+      WANDORA_MODEL_ID: deepseek-ai/DeepSeek-V4.1-Flash-1214
       WANDORA_MODEL_BASE_URL: https://api.deepinfra.com/v1/openai
       WANDORA_MODEL_MAX_OUTPUT_TOKENS: "768"
       WANDORA_MODEL_REQUEST_TIMEOUT_MS: "45000"
