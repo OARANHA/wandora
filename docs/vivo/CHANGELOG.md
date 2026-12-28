@@ -1,6 +1,6 @@
 # Changelog vendável da Wandora
 
-Última reconciliação: **2026-12-28** (relatórios de runtime de 27–28/12; #433, #434 e #435 sem deploy).
+Última reconciliação: **2026-12-28** (relatórios de runtime de 27–28/12; #431–#435 sem deploy; #435 mergeado em `d6e7fd2`).
 
 Este changelog começa na reconciliação de 2026-12-28. O histórico anterior está nos ADRs e no repositório.
 
@@ -46,12 +46,11 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 | Provisionamento pós-checkout em modo teste: pagamento → organização → Ana ativa e vinculada. | ADR 0422; E2E GREEN de 28/12 | Código em `main`; flag desligada em produção e ativador de produção sem provisionamento configurado. |
 | Perfil da empresa no checkout de teste, com validação e sem PII na auditoria. | ADR 0431; PR #433; CI 4/4 | Mergeado em `main`; sem deploy. |
 | Curadoria de Plugins & pacotes com cards, ícones reais e estado por empresa. | ADR 0432; PR #434; CI 4/4 | Mergeado em `main`; sem deploy. |
+| Auxiliares ocultos v1: somente leitura no Escritório, contador x/2 e vínculos não identificáveis. | ADR 0433; PR #435; CI 4/4; merge em `d6e7fd2` | Mergeado em `main`; sem deploy. Criação, invisibilidade no app, bloqueio de mensageria e teto de uso **não** estão implementados. |
 
 ## Em revisão
 
-| O que muda | Evidência | Observação |
-|---|---|---|
-| Auxiliares ocultos v1: somente leitura no Escritório, contador x/2 e vínculos não identificáveis. | ADR 0433; PR #435; CI 4/4 | PR aberto, sem merge/deploy. Criação, invisibilidade no app, bloqueio de mensageria e teto de uso **não** estão implementados. |
+Nenhum item no momento.
 
 ## Em desenho / não iniciado
 
@@ -67,10 +66,10 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 - **Provisionamento automático após o checkout**: testado em janela, não ativo em produção.
 - **Modelo padrão global 1214**: o ADR 0429 registra deploy, mas os relatórios de runtime de 28/12 mostram o Core restaurado em 1017; confirmar em runtime antes de anunciar como padrão.
 - **RAG vetorial, embeddings, chunking ou leitura automática de arquivos**: não existe. A base oficial é composta de fatos/regras aprovados e arquivos de evidência privados.
-- **Auxiliares ocultos completos**: apenas a leitura no Escritório está em revisão; o restante está em desenho.
+- **Auxiliares ocultos completos**: a leitura no Escritório está pronta em `main` (#435, `d6e7fd2`), sem deploy; criação, invisibilidade no app, bloqueio de mensageria e teto de uso continuam em desenho.
 - **Telegram, áudio/STT e caixa de e-mail da Ana**: não ativos.
 - **Prontuários/dados clínicos no CRM ou na IA**: fora da camada comercial; não oferecer como integração.
-- **Curadoria/ícones de plugins (#434) e auxiliares (#435) no Escritório**: ainda não deployados.
+- **Curadoria/ícones de plugins (#434) e leitura de auxiliares (#435) no Escritório**: ainda não deployados.
 
 ## Base de produção reconciliada
 

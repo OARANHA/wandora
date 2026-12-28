@@ -11,7 +11,7 @@ Esta camada **aponta** para as fontes de autoridade e registra o inventário e a
 5. `docs/CANONICAL_STATE.md`
 6. README/runbook do componente
 
-## Inventário do acervo (main `1097f93`, 2026-12-28)
+## Inventário do acervo (main `d6e7fd2`, 2026-12-28)
 
 | Área | Arquivos | Observação |
 |---|---:|---|
@@ -39,7 +39,7 @@ Mapa rápido:
 - **Escritório (Platform Admin)**: `office-v3-1910c054` (inclui o hardening #419 e o fail-closed do #422; não inclui #431/#432/#433/#434/#435).
 - **Ativador ELUS360**: `v1-d2fe2136` (fluxo checkout + webhook + ativação + convite; sem provisionamento pós-checkout configurado).
 - **Paperclip**: plugin ELUS360 `0.1.0` instalado; 8 leituras + 4 escritas Ask first.
-- **Main**: `1097f93` (merge do #434). Há features mergeadas e verdes que ainda não estão na base de produção; ver [CHANGELOG](../CHANGELOG.md).
+- **Main**: `d6e7fd2` (merge do #435; #433 e #434 já estavam em `main`). Há features mergeadas e verdes que ainda não estão na base de produção; ver [CHANGELOG](../CHANGELOG.md).
 
 ## Pendências de reconciliação
 

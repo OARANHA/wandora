@@ -15,11 +15,15 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 - **Curadoria de Plugins & pacotes** com cards, ícones reais e estado por empresa (PR #434; CI 4/4; sem deploy).
 - **Perfil da empresa no checkout de teste** (PR #433; CI 4/4; sem deploy).
 - **Aprovações nativas Ask first também no Escritório** (PRs #431/#432; E2E GREEN em janela; sem deploy).
+- **Auxiliares ocultos v1**: apenas leitura no Escritório (contador x/2, vínculos não identificáveis). PR #435 mergeado em `d6e7fd2`, CI 4/4; sem deploy.
 
 ## Em revisão
 
-- **Auxiliares ocultos v1**: apenas leitura no Escritório (contador x/2, vínculos não identificáveis). PR #435 aberto, CI 4/4, sem merge/deploy.
-- Criação, invisibilidade no app do cliente, bloqueio de mensageria e teto de uso são desenho (ADR 0433 §4), não implementação.
+Nenhum item no momento.
+
+## Em desenho
+
+- Criação, invisibilidade no app do cliente, bloqueio de mensageria e teto de uso (ADR 0433 §4), não implementação.
 
 ## Regras de operação
 

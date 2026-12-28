@@ -15,7 +15,7 @@ Para quem vai usar a Wandora no dia a dia do negócio, sem termos técnicos. O o
 - Fila unificada de **Aprovações** no app. Ela está pronta para deploy, mas ainda não está em produção; hoje a atenção humana aparece em Trabalho.
 - Enviar respostas a clientes pelo app. O envio está desligado em produção.
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
-- Auxiliares internos/ocultos: existe apenas uma leitura em revisão; não há criação nem ocultação no app.
+- Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
 
 ## Páginas desta camada (a produzir)
@@ -32,7 +32,7 @@ Cada página deve ter prints com dados sintéticos ou mascarados. Ver [prints/RE
 
 - Use nomes do negócio: empresa, equipe, funcionária, trabalho, conversa, aprovação, resultado, conhecimento.
 - Evite termos de infraestrutura, IDs internos, nomes de banco, provedor ou modelo.
-- Não prometa o que está em "Em revisão", "Em desenho" ou "Não anunciar" no [changelog](../CHANGELOG.md).
+- Não prometa o que está em "Pronto, aguardando deploy", "Em revisão", "Em desenho" ou "Não anunciar" no [changelog](../CHANGELOG.md).
 
 ## Fontes para conferir
 
