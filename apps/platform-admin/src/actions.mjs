@@ -656,14 +656,17 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
           });
         } catch (error) {
           if (error instanceof StripeSourceError) {
-            const status = error.code === 'stripe-email-invalid' || error.code === 'stripe-company-invalid' || error.code === 'stripe-url-invalid'
+            const status = error.code === 'stripe-email-invalid' || error.code === 'stripe-company-invalid' || error.code === 'stripe-url-invalid' || error.code === 'stripe-profile-invalid'
               ? 400
               : error.code === 'stripe-price-missing' || error.code === 'stripe-unavailable'
                 ? 503
                 : error.code === 'stripe-live-data-rejected' || error.code === 'stripe-product-mismatch' || error.code === 'stripe-price-inactive' || error.code === 'stripe-price-not-recurring'
                   ? 409
                   : 502;
-            throw new ActionError(error.code, status, 'Checkout ELUS360 recusado pela salvaguarda de teste.');
+            const message = error.code === 'stripe-profile-invalid'
+              ? 'Perfil da empresa inválido para o checkout.'
+              : 'Checkout ELUS360 recusado pela salvaguarda de teste.';
+            throw new ActionError(error.code, status, message);
           }
           throw error;
         }

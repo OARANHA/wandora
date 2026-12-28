@@ -1098,9 +1098,13 @@ const ADMIN_PAGE = `<!doctype html>
         var checkoutRow = el('div', 'connector-row');
         var cLeft = el('div', '');
         cLeft.appendChild(el('div', 'cell-main', 'Checkout ELUS360 por empresa (Stripe teste)'));
-        cLeft.appendChild(el('div', 'cell-sub', state.stripeCheckoutEnabled ? 'Gera uma sessão de Checkout com client_reference_id desta empresa; o webhook real de teste ativa o plugin e envia o convite de acesso.' : 'Checkout de teste não configurado neste ambiente.'));
+        cLeft.appendChild(el('div', 'cell-sub', state.stripeCheckoutEnabled
+          ? 'Gera uma sessão de Checkout com client_reference_id desta empresa. Com o perfil da empresa, o webhook real de teste também provisiona organização, perfil e Ana no Core; sem o perfil, ativa o plugin e envia o convite.'
+          : 'Checkout de teste não configurado neste ambiente.'));
         checkoutRow.appendChild(cLeft);
         var cRight = el('div', '');
+        var resultBox = el('div', '');
+        var profileBox = null;
         if (state.actionsEnabled && state.stripeCheckoutEnabled) {
           var email = document.createElement('input');
           email.type = 'email';
@@ -1110,16 +1114,80 @@ const ADMIN_PAGE = `<!doctype html>
           cRight.appendChild(email);
           var go = el('button', 'btn acid small', 'Gerar checkout (teste)');
           go.type = 'button';
-          go.onclick = function () { createCheckout(company, email, resultBox); };
           cRight.appendChild(go);
-          var resultBox = el('div', '');
+          profileBox = el('div', '');
+          profileBox.style.cssText = 'width:100%;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:12px 14px;margin:0 0 10px;';
+          var toggleLabel = el('label', '');
+          toggleLabel.style.cssText = 'display:flex;gap:8px;align-items:flex-start;font-size:.82rem;font-weight:700;cursor:pointer;';
+          var toggle = document.createElement('input');
+          toggle.type = 'checkbox';
+          toggle.setAttribute('data-checkout-profile-enable', 'true');
+          toggle.setAttribute('aria-label', 'Incluir perfil da empresa no checkout');
+          toggle.style.marginTop = '2px';
+          toggleLabel.appendChild(toggle);
+          toggleLabel.appendChild(el('span', '', 'Incluir perfil da empresa para provisionamento pós-pagamento (teste)'));
+          profileBox.appendChild(toggleLabel);
+          profileBox.appendChild(el('div', 'small muted', 'Os dados vão apenas para os metadados da sessão Stripe de teste e para o provisionamento no Core; não são gravados na auditoria.'));
+          var profileFields = el('div', 'grid');
+          profileFields.hidden = true;
+          profileFields.style.cssText = 'grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-top:12px;';
+          var addProfileField = function (name, label, required, type, placeholder, options, value) {
+            var field = el('label', 'field');
+            field.style.marginBottom = '0';
+            field.appendChild(el('span', '', label + (required ? ' *' : '')));
+            var input;
+            if (type === 'select') {
+              input = document.createElement('select');
+              (options || []).forEach(function (opt) {
+                var option = document.createElement('option');
+                option.value = opt[0];
+                option.textContent = opt[1];
+                input.appendChild(option);
+              });
+            } else {
+              input = document.createElement('input');
+              input.type = type;
+            }
+            input.setAttribute('data-checkout-profile-field', name);
+            input.setAttribute('data-checkout-profile-label', label);
+            if (required) input.setAttribute('data-checkout-profile-required', 'true');
+            if (placeholder) input.placeholder = placeholder;
+            if (value !== undefined) input.value = value;
+            field.appendChild(input);
+            profileFields.appendChild(field);
+          };
+          addProfileField('organizationDisplayName', 'Nome da empresa/organização', true, 'text', 'Como aparece para o cliente');
+          addProfileField('entityType', 'Tipo de pessoa', true, 'select', null, [['pj', 'Pessoa jurídica (PJ)'], ['pf', 'Pessoa física (PF)']]);
+          addProfileField('legalName', 'Razão social / nome completo', true, 'text', '');
+          addProfileField('taxId', 'CPF ou CNPJ', true, 'text', 'Somente números');
+          addProfileField('responsibleName', 'Responsável', true, 'text', '');
+          addProfileField('contactEmail', 'E-mail de contato', true, 'email', 'Também usado no convite');
+          addProfileField('phone', 'Telefone/WhatsApp', true, 'tel', 'DDD + número');
+          addProfileField('postalCode', 'CEP', true, 'text', 'Somente números');
+          addProfileField('addressLine1', 'Endereço', true, 'text', '');
+          addProfileField('addressNumber', 'Número', true, 'text', '');
+          addProfileField('addressComplement', 'Complemento', false, 'text', 'Opcional');
+          addProfileField('district', 'Bairro', true, 'text', '');
+          addProfileField('city', 'Cidade', true, 'text', '');
+          addProfileField('stateCode', 'UF', true, 'text', 'SP');
+          addProfileField('website', 'Site', false, 'text', 'Opcional');
+          addProfileField('businessSegment', 'Segmento', false, 'text', 'Opcional');
+          addProfileField('timezone', 'Fuso horário', true, 'text', 'America/Sao_Paulo', undefined, 'America/Sao_Paulo');
+          profileBox.appendChild(profileFields);
+          toggle.onchange = function () {
+            profileFields.hidden = !toggle.checked;
+            email.disabled = toggle.checked;
+            email.style.opacity = toggle.checked ? '.45' : '';
+          };
+          go.onclick = function () { createCheckout(company, email, profileBox, resultBox); };
           resultBox.style.marginTop = '8px';
-          cRight.appendChild(resultBox);
+          profileBox.appendChild(resultBox);
         } else {
           cRight.appendChild(el('span', 'badge outline', 'checkout indisponível'));
         }
         checkoutRow.appendChild(cRight);
         panel.appendChild(checkoutRow);
+        if (profileBox) panel.appendChild(profileBox);
       }
     });
     var excl = renderExcludedList(pkg.excluded);
@@ -1127,15 +1195,53 @@ const ADMIN_PAGE = `<!doctype html>
     return panel;
   }
 
-  async function createCheckout(company, emailInput, resultBox) {
+  function readCheckoutProfile(profileBox) {
+    var toggle = profileBox ? profileBox.querySelector('[data-checkout-profile-enable]') : null;
+    if (!toggle || !toggle.checked) return null;
+    var inputs = profileBox.querySelectorAll('[data-checkout-profile-field]');
+    var profile = {};
+    for (var i = 0; i < inputs.length; i++) {
+      var input = inputs[i];
+      var name = input.getAttribute('data-checkout-profile-field');
+      var label = input.getAttribute('data-checkout-profile-label') || name;
+      var required = input.getAttribute('data-checkout-profile-required') === 'true';
+      var value = String(input.value || '').trim();
+      if (required && !value) throw new Error('Preencha o campo "' + label + '" do perfil da empresa.');
+      if (input.type === 'email' && value) {
+        var at = value.indexOf('@');
+        if (at < 1 || value.indexOf('.', at + 1) < at + 2 || value.indexOf(' ') >= 0) {
+          throw new Error('Informe um e-mail de contato válido no perfil da empresa.');
+        }
+      }
+      profile[name] = value || null;
+    }
+    return profile;
+  }
+
+  async function createCheckout(company, emailInput, profileBox, resultBox) {
     if (state.busy) return;
+    var companyProfile;
+    try {
+      companyProfile = readCheckoutProfile(profileBox);
+    } catch (error) {
+      var profileMessage = error && error.message ? error.message : 'Perfil da empresa inválido.';
+      if (resultBox) {
+        resultBox.innerHTML = '';
+        resultBox.appendChild(el('span', 'small error', profileMessage));
+      }
+      toast(profileMessage, 'error');
+      return;
+    }
     state.busy = true;
     resultBox.innerHTML = '';
     resultBox.appendChild(el('span', 'small muted', 'Gerando checkout de teste...'));
     try {
+      var checkoutBody = { companyId: company.id };
+      if (companyProfile) checkoutBody.companyProfile = companyProfile;
+      else checkoutBody.customerEmail = emailInput && emailInput.value.trim() ? emailInput.value.trim() : null;
       var res = await apiFetch('internal/v1/platform/actions/elus360-checkout', {
         method: 'POST',
-        body: { companyId: company.id, customerEmail: emailInput && emailInput.value.trim() ? emailInput.value.trim() : null }
+        body: checkoutBody
       });
       resultBox.innerHTML = '';
       var checkout = res.result && res.result.checkout;
@@ -1150,7 +1256,9 @@ const ADMIN_PAGE = `<!doctype html>
         line.appendChild(link);
         resultBox.appendChild(line);
         resultBox.appendChild(el('div', 'small muted', (checkout.productName || 'ELUS360') + ' · ' + money(checkout.amountCents, checkout.currency) + (checkout.billingCycle === 'annual' ? ' /ano' : ' /mês') + ' · sessão ' + checkout.sessionId));
-        resultBox.appendChild(el('div', 'small muted', 'Use o cartão de teste 4242 4242 4242 4242. O webhook real de teste ativa o plugin e envia o convite de acesso.'));
+        resultBox.appendChild(el('div', 'small muted', companyProfile
+          ? 'Perfil de provisionamento incluído (dados fora da auditoria). Use o cartão de teste 4242 4242 4242 4242; o webhook provisiona organização, perfil e Ana no Core.'
+          : 'Use o cartão de teste 4242 4242 4242 4242. O webhook real de teste ativa o plugin e envia o convite de acesso.'));
       }
       toast('Checkout de teste gerado e auditado.', 'ok');
       await loadData(true);
