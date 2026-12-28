@@ -1,0 +1,43 @@
+# Camada 2 — Super admin (Aranha / operador)
+
+Para quem opera o Escritório e o console protegido. O objetivo é explicar o que existe, o que está pronto para deploy e o que ainda não pode ser usado.
+
+## O que já está disponível em produção
+
+- **Escritório** em `control.wandora.com.br/escritorio/`, atrás do Cloudflare Access e do login de superadmin.
+- Visão geral, empresas, ficha da empresa, saúde, auditoria e financeiro **somente em modo teste**.
+- Ações auditadas: pausar/liberar empresa, aplicar pacote de segmento, ativar/desativar o plugin ELUS360 com Ask first, ligar/desligar conector com guardas e trocar o modelo por agente dentro da allow-list.
+- Checkout ELUS360 de teste por empresa (versão em produção ainda sem coleta de perfil) e webhook real de teste.
+- Console Paperclip protegido como superfície operacional de empresas, agentes, plugins, aprovações e segredos.
+
+## O que está pronto em `main`, aguardando deploy
+
+- **Curadoria de Plugins & pacotes** com cards, ícones reais e estado por empresa (PR #434; CI 4/4; sem deploy).
+- **Perfil da empresa no checkout de teste** (PR #433; CI 4/4; sem deploy).
+- **Aprovações nativas Ask first também no Escritório** (PRs #431/#432; E2E GREEN em janela; sem deploy).
+
+## Em revisão
+
+- **Auxiliares ocultos v1**: apenas leitura no Escritório (contador x/2, vínculos não identificáveis). PR #435 aberto, CI 4/4, sem merge/deploy.
+- Criação, invisibilidade no app do cliente, bloqueio de mensageria e teto de uso são desenho (ADR 0433 §4), não implementação.
+
+## Regras de operação
+
+- Stripe somente teste. `livemode=true` é rejeitado antes de qualquer escrita.
+- Sem gasto não autorizado. Compra, cobrança, deploy e mudança em produção exigem autorização específica.
+- Segredo nunca em chat, Git, print, log, auditoria ou snapshot. Use a custódia do host/Paperclip.
+- Build fora da VPS da Wandora. Deploy é efeito separado, com evidência de saúde e rollback.
+- Dados clínicos e prontuários ficam fora do CRM comercial e da camada de IA.
+- Não use o Escritório para criar conexão de terceiro sem OAuth/API key; o painel não inventa credencial.
+
+## Páginas desta camada (a produzir)
+
+- `escritorio-visao-geral.md` — navegação, ficha da empresa, saúde e auditoria.
+- `pacotes-e-plugins.md` — pacotes por segmento, Ask first, ativar/desativar e limites.
+- `modelo-por-agente.md` — allow-list, custódia da chave e padrão global.
+- `auxiliares-ocultos.md` — o que existe hoje (leitura) e o que ainda é desenho.
+- `financeiro-teste.md` — o que o painel mostra e por que não é caixa real.
+
+## Fontes para conferir
+
+ADRs 0412–0419, 0422, 0429–0433; [CHANGELOG](../CHANGELOG.md); `docs/CANONICAL_STATE.md` e os ADRs recentes.

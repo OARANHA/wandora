@@ -1,0 +1,64 @@
+# Camada 4 — Engenharia
+
+Esta camada **aponta** para as fontes de autoridade e registra o inventário e as pendências de reconciliação. Ela não copia ADRs, não reescreve `docs/CANONICAL_STATE.md` e não substitui `AGENTS.md`.
+
+## Ordem de autoridade
+
+1. `AGENTS.md`
+2. ADRs aceitos em `docs/decisions/` (ADRs mais novos prevalecem sobre os antigos em conflito)
+3. `docs/CAPABILITY_AUTHORITY.md`
+4. `docs/architecture.md`
+5. `docs/CANONICAL_STATE.md`
+6. README/runbook do componente
+
+## Inventário do acervo (main `1097f93`, 2026-12-28)
+
+| Área | Arquivos | Observação |
+|---|---:|---|
+| `docs/decisions/` | 305 ADRs | 0001–0433, com lacunas: 0033, 0284–0402, 0409–0410, 0423–0428. O ADR 0434 é criado neste PR. |
+| `docs/infra/` | 21 | Runs de infraestrutura e ativações. |
+| `docs/operations/` | 14 | Preflights e execuções de produção. |
+| `docs/research/` | 6 | Pesquisa e mapas de capacidade. |
+| `docs/product/` | 5 | Jornada, experiência humana, contrato inbound, etc. |
+| `docs/e2e-bridge-paperclip-ce8344e-20261228/` | 6 | Único relatório E2E versionado no repo; registra o caso RED da ponte de aprovações. |
+| Topo de `docs/` | 7 | `CANONICAL_STATE.md`, `architecture.md`, `CAPABILITY_AUTHORITY.md`, `CAPABILITY_COLLISION_MATRIX.md`, `MASTRA_CAPABILITY_MAP.md`, `PAPERCLIP_CAPABILITY_MAP.md`, `WANDORA_PROJECT_SOURCE.md`. |
+| **Total** | **364** | Contagem antes deste PR. |
+
+Mapa rápido:
+
+- Decisão de produto/arquitetura: `docs/decisions/`.
+- Estado operacional e próximo passo: `docs/CANONICAL_STATE.md`.
+- Fronteira de autoridade entre Wandora e fornecedores: `docs/CAPABILITY_AUTHORITY.md` e ADR 0036.
+- Desenho de produto: `docs/product/`.
+- Evidência de execução: ADRs, `docs/operations/`, `docs/infra/` e relatórios E2E versionados.
+
+## Base de produção reconciliada (última evidência: 2026-12-28 07:52 UTC)
+
+- **Core**: `586373acbb51`; `WANDORA_MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1017` na evidência de runtime; envio de resposta desligado (`WANDORA_HUMAN_SEND_PROPOSAL_ENABLED=false`); sem ponte de aprovações ativa.
+- **Web**: `candidate-4e67366fbf5a`.
+- **Escritório (Platform Admin)**: `office-v3-1910c054` (inclui o hardening #419 e o fail-closed do #422; não inclui #431/#432/#433/#434/#435).
+- **Ativador ELUS360**: `v1-d2fe2136` (fluxo checkout + webhook + ativação + convite; sem provisionamento pós-checkout configurado).
+- **Paperclip**: plugin ELUS360 `0.1.0` instalado; 8 leituras + 4 escritas Ask first.
+- **Main**: `1097f93` (merge do #434). Há features mergeadas e verdes que ainda não estão na base de produção; ver [CHANGELOG](../CHANGELOG.md).
+
+## Pendências de reconciliação
+
+1. **`docs/CANONICAL_STATE.md` defasado**: o topo está no checkpoint do ADR 0405 e não há checkpoint reconciliado para 0406–0433. As menções a 0413/0429/0431 no arquivo são acidentais (hash/contexto antigo), não checkpoints. Atualizar em PR de engenharia próprio, sem reescrever o histórico.
+2. **ADR 0429 x runtime**: o ADR afirma "ACEITO / CI E DEPLOY EM PRODUÇÃO" para o modelo padrão global 1214, mas os relatórios de runtime de 28/12 mostram o Core restaurado em 1017 e o overlay do host com 1214 rejeitado pelo Core em produção. Confirmar o estado real antes de anunciar o padrão global; o modelo por agente 1214 está provado.
+3. **Relatórios GREEN fora do repo**: os E2Es GREEN de aprovações e provisionamento estão em relatórios de execução não versionados; o repo só tem o relatório RED `ce8344e`. Versionar ou referenciar a evidência em ADR/PR para auditoria futura, sem dados sensíveis.
+4. **Lacunas de ADR**: 0033, 0284–0402, 0409–0410 e 0423–0428. Não renumerar; apenas registrar a lacuna quando relevante.
+5. **Guias ainda sem prints**: a camada do dono tem o esqueleto e as regras de print; as páginas finais e capturas sintéticas ficam para os PRs seguintes.
+6. **Observabilidade Mastra**: módulo/CI verdes (ADR 0421), não ativado em produção; decisão de host/retensão/collector pendente.
+7. **Evals Mastra**: baseline offline em CI (ADR 0420) verde; não mede o modelo real de produção e não é feature vendável.
+
+## Checklist de engenharia para PR de feature
+
+- [ ] Atualizou `CHANGELOG.md` e a camada afetada?
+- [ ] O estado é compatível com a evidência de deploy/runtime, não só com o CI?
+- [ ] ADR novo/alterado e `CANONICAL_STATE.md` foram apontados quando aplicável?
+- [ ] Nenhum segredo, PII ou dado de cliente real entrou em doc, print ou exemplo?
+- [ ] A pendência que não couber neste PR virou o próximo PR pequeno?
+
+## Fontes
+
+`AGENTS.md`, `docs/CANONICAL_STATE.md`, `docs/architecture.md`, `docs/CAPABILITY_AUTHORITY.md`, `docs/decisions/0434-living-documentation-layers-v1.md`.

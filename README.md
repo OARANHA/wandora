@@ -49,6 +49,8 @@ Agents and contributors must read the repository authority in this order:
 4. `docs/architecture.md`;
 5. `docs/CANONICAL_STATE.md`.
 
+For human readers (business owner, super admin, Ana and engineering), the living entry point is [`docs/vivo/README.md`](docs/vivo/README.md). It is derivative and never replaces the authority list above.
+
 `docs/CANONICAL_STATE.md` records the exact current handoff and next executable slice so another chat/agent can resume without reconstructing prior decisions.
 
 ## Deployment model

@@ -15,6 +15,8 @@ Then, before changing code, infrastructure, product contracts or architecture, a
 5. `docs/CANONICAL_STATE.md`;
 6. the README/runbook for the component being changed.
 
+Product changes also follow the living-documentation rule in `docs/vivo/README.md`: every merged feature updates `docs/vivo/CHANGELOG.md` and the affected reader layer in the same PR or the next one; nothing is announced as available before deploy. `docs/vivo/` is derivative and never replaces this authority order, accepted ADRs or `docs/CANONICAL_STATE.md`.
+
 A handoff prompt or visible chat history is only a bridge into this process. It is never the source of truth.
 
 Before continuing previous work:
