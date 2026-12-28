@@ -24,7 +24,6 @@ import {
   isHumanDigitalEmployeeHirePath,
   isHumanDigitalEmployeeWorkPath,
   isHumanGroundingMutationPath,
-  isHumanProposalRejectPath,
   isHumanSendProposalPath,
   isHumanSupervisionPath,
   type HumanSupervisionRequest,
@@ -187,7 +186,6 @@ export function createRuntimeServer(deps: RuntimeServerDeps): Server {
           request.method === 'POST'
           && (
             isHumanSendProposalPath(url.pathname)
-            || isHumanProposalRejectPath(url.pathname)
             || isHumanDigitalEmployeeHirePath(url.pathname)
             || isHumanDigitalEmployeeActivationPath(url.pathname)
             || isHumanDigitalEmployeeWorkPath(url.pathname)

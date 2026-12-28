@@ -96,19 +96,6 @@ export function isHumanSendProposalPath(pathname: string): boolean {
   );
 }
 
-export function isHumanProposalRejectPath(pathname: string): boolean {
-  const match = REJECT_PROPOSAL_PATH_RE.exec(pathname);
-  return Boolean(
-    match
-    && match[1]
-    && match[2]
-    && match[3]
-    && UUID_RE.test(match[1])
-    && UUID_RE.test(match[2])
-    && UUID_RE.test(match[3])
-  );
-}
-
 export function isHumanDigitalEmployeeHirePath(pathname: string): boolean {
   const match = DIGITAL_EMPLOYEES_PATH_RE.exec(pathname);
   return Boolean(match?.[1] && UUID_RE.test(match[1]));
