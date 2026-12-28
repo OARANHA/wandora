@@ -29,7 +29,8 @@ A tela é somente leitura: não envia mensagens, não altera dados e não mexe e
 - Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
 - Mostrar plano contratado no app: o plano segue **não informado**. O ELUS360 já é projetado somente leitura a partir do journal v1; a divergência histórica da empresa Wandora (plugin habilitado ao vivo no Paperclip sem evento no journal) foi reconciliada e auditada em 28/12 21:06 UTC (ADR 0446) e a projeção agora retorna ativa. Empresas sem estado no journal continuam fail-closed (não informado). Não há cobrança ou pagamento.
-- Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, tela no app nem Escritório; não prometer.
+- Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, persistência nem tela de vínculo; não prometer.
+- **Meu Escritório** (em revisão, ADR 0447): a seção **MEU ESCRITÓRIO** na sidebar e a página `/office` vão mostrar os cartões de conexão (WhatsApp do dono, e-mail/Gmail, assistente pessoal ex.: Muse, outros aplicativos do pacote) com estado honesto **não configurado** ou **simulado**, e explicam o fluxo de vínculo do WhatsApp só como simulação. Sem botão de conectar, sem OAuth, sem envio, sem vínculo real e sem provedor; não anunciar como disponível antes de merge e deploy.
 
 ## Páginas desta camada (a produzir)
 

@@ -41,6 +41,7 @@ import {
   type PaperclipApprovalService,
 } from '../supervision/paperclip-approvals.js';
 import type { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
+import type { HumanOfficeConnectionsReadService } from '../supervision/human-office-connections.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONFIRMATION_VERSION_RE = /^sha256:[0-9a-f]{64}$/;
@@ -52,6 +53,7 @@ const PAPERCLIP_APPROVAL_DECISION_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\
 const DIGITAL_EMPLOYEES_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees$/;
 const STARTER_WORKFORCE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/starter-workforce$/;
 const OWNER_CONSOLE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/owner-console$/;
+const OFFICE_CONNECTIONS_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/office-connections$/;
 const DIGITAL_EMPLOYEE_ACTIVATE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/activate$/;
 const DIGITAL_EMPLOYEE_WORK_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/work$/;
 const DIGITAL_EMPLOYEE_DEVELOPMENT_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/development$/;
@@ -358,6 +360,7 @@ export function createHumanSupervisionHandler(
   employeeDevelopmentService?: HumanDigitalEmployeeDevelopmentService,
   paperclipApprovalService?: PaperclipApprovalService,
   ownerConsoleService?: HumanOwnerConsoleReadService,
+  officeConnectionsService?: HumanOfficeConnectionsReadService,
 ) {
   return async (request: HumanSupervisionRequest): Promise<HumanSupervisionResponse> => {
     try {
@@ -771,6 +774,25 @@ export function createHumanSupervisionHandler(
         const snapshot = await ownerConsoleService.getOwnerConsole(
           request.authorization,
           ownerConsoleOrganizationId,
+        );
+        return { status: 200, body: snapshot };
+      }
+
+      const officeConnectionsMatch = OFFICE_CONNECTIONS_PATH_RE.exec(request.pathname);
+      const officeConnectionsOrganizationId = officeConnectionsMatch?.[1];
+      if (officeConnectionsOrganizationId) {
+        if (!UUID_RE.test(officeConnectionsOrganizationId)) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.method !== 'GET') {
+          return { status: 405, body: { error: 'method-not-allowed' } };
+        }
+        if (!officeConnectionsService) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        const snapshot = await officeConnectionsService.getOfficeConnections(
+          request.authorization,
+          officeConnectionsOrganizationId,
         );
         return { status: 200, body: snapshot };
       }

@@ -10,6 +10,7 @@ import {
   MessageCircleMore,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Power,
   UsersRound,
 } from 'lucide-react';
@@ -24,6 +25,12 @@ const nav = [
   { to: '/approvals', label: 'Aprovações', icon: CheckCircle2 },
   { to: '/company', label: 'Empresa', icon: Building2 },
 ] as const;
+
+const officeNav = [
+  { to: '/office', label: 'Meu Escritório', icon: Plug },
+] as const;
+
+const allNav = [...nav, ...officeNav] as const;
 
 const SIDEBAR_COLLAPSED_KEY = 'wandora.ui.sidebar-collapsed';
 
@@ -136,6 +143,28 @@ function DesktopSidebar({
         </nav>
       </div>
 
+      <div className={`mt-4 ${collapsed ? 'px-3' : 'px-4'}`}>
+        {!collapsed ? (
+          <div className="wandora-mono px-2 text-[9px] text-[#09090b]/35">MEU ESCRITÓRIO</div>
+        ) : (
+          <div className="mx-2 border-t-2 border-[#09090b]/10" aria-hidden="true" />
+        )}
+        <nav aria-label="Meu Escritório" className="mt-2 flex flex-col gap-1.5">
+          {officeNav.map(({ to, label, icon: Icon }) => (
+            <Link
+              key={to}
+              to={to}
+              title={collapsed ? label : undefined}
+              aria-label={collapsed ? label : undefined}
+              className={`flex items-center rounded-xl border-2 border-transparent py-2.5 text-sm font-bold text-[#09090b]/45 transition hover:bg-[#f8f4e8] hover:text-[#09090b] [&.active]:border-[#09090b]/15 [&.active]:bg-[#f1f8c9] [&.active]:text-[#09090b] ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'}`}
+            >
+              <Icon className="size-[18px] shrink-0" strokeWidth={1.9} />
+              {!collapsed ? <span>{label}</span> : null}
+            </Link>
+          ))}
+        </nav>
+      </div>
+
       <div className={`mt-auto ${collapsed ? 'p-3' : 'p-4'}`}>
         {!collapsed ? (
           <div className="rounded-2xl bg-[#09090b] p-4 text-white">
@@ -237,7 +266,7 @@ function MobileNav() {
       {open ? (
         <div className="fixed inset-x-3 bottom-[78px] z-40 rounded-2xl border-2 border-[#09090b] bg-white p-2 wandora-pop lg:hidden">
           <div className="grid grid-cols-3 gap-1.5">
-            {nav.map(({ to, label, icon: Icon }) => (
+            {allNav.map(({ to, label, icon: Icon }) => (
               <Link
                 key={to}
                 to={to}

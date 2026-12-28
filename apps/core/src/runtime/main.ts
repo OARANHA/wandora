@@ -10,7 +10,10 @@ import { Es256JwksHumanTokenVerifier } from '../human-auth/es256-jwks.js';
 import { createOfficeIdentityServicesHandler } from '../office-identity-services/handler.js';
 import { createPostgresIdentityServicesScopeRepository } from '../office-identity-services/postgres-scope-repository.js';
 import { createOfficeIdentityServicesProjectionService } from '../office-identity-services/projection.js';
-import { createOwnerWhatsappChannelAdapterFromEnv } from '../owner-whatsapp-channel/adapter.js';
+import {
+  createOwnerWhatsappChannelAdapterFromEnv,
+  resolveOwnerWhatsappChannelConfig,
+} from '../owner-whatsapp-channel/adapter.js';
 import { createPrivateGatewayClient } from '../messaging/private-gateway.js';
 import { createPaperclipExecutionHandler } from '../paperclip-execution/handler.js';
 import { createPaperclipRunIdentityClient } from '../paperclip-execution/paperclip-run-identity.js';
@@ -25,6 +28,7 @@ import { HumanStarterWorkforceReadinessService } from '../supervision/human-star
 import { HumanGroundingService } from '../supervision/human-grounding.js';
 import { HumanSupervisionReadService } from '../supervision/human-read.js';
 import { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
+import { HumanOfficeConnectionsReadService } from '../supervision/human-office-connections.js';
 import { OwnerConsoleElus360FileProjection, ownerConsoleElus360StateFileFromEnv } from '../supervision/owner-console-plan.js';
 import { HumanSendProposalService } from '../supervision/human-send-proposal.js';
 import {
@@ -224,6 +228,17 @@ const ownerConsolePlanProjection = ownerConsoleElus360StateFile
 const humanOwnerConsoleService = pool && humanReadService
   ? new HumanOwnerConsoleReadService(pool, humanReadService, ownerConsolePlanProjection)
   : undefined;
+const ownerWhatsappSimulated = (() => {
+  try {
+    const ownerWhatsappConfig = resolveOwnerWhatsappChannelConfig(process.env);
+    return ownerWhatsappConfig.state === 'configured' && ownerWhatsappConfig.provider === 'simulated';
+  } catch {
+    return false;
+  }
+})();
+const humanOfficeConnectionsService = pool && humanReadService
+  ? new HumanOfficeConnectionsReadService(pool, humanReadService, ownerWhatsappSimulated)
+  : undefined;
 
 const handleHumanSupervision = humanReadService
   ? createHumanSupervisionHandler(
@@ -240,6 +255,7 @@ const handleHumanSupervision = humanReadService
       humanDigitalEmployeeDevelopmentService,
       paperclipApprovalService,
       humanOwnerConsoleService,
+      humanOfficeConnectionsService,
     )
   : undefined;
 

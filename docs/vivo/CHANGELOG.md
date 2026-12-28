@@ -62,13 +62,13 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 | O que muda | Evidência | Observação |
 |---|---|---|
-| Nenhum item em revisão nesta fatia. | — | O journal no liga/desliga do ELUS360 (ADR 0445) está em produção desde 28/12 20:19 UTC; a reconciliação histórica (ADR 0446) foi mergeada no #451, implantada às 21:05 UTC e aplicada às 21:06 UTC. |
+| **Meu Escritório na sidebar do cliente (ADR 0447)**: nova seção **MEU ESCRITÓRIO** com a página `/office` e quatro cartões de conexão em estado honesto (WhatsApp do dono, e-mail/Gmail, assistente pessoal ex.: Muse, outros aplicativos do pacote). O cartão do WhatsApp mostra o fluxo de vínculo da fase 1 simulada (código `CONECTAR XXXX-XXXX`, `APROVAR`/`RECUSAR <código>`, revogação) em linguagem simples e aponta para **Conversas**; não há botão de conectar. Rota Core somente leitura `GET /api/v1/organizations/:id/office-connections` em transação `READ ONLY` derivada da configuração real (não configurado/simulado) e bridge exato no nginx. | ADR 0447; PR #455 em revisão; testes locais e CI no SHA exato registrados no relatório | Em revisão: não anunciar como disponível; sem conexão real, OAuth, envio, provedor, migração ou gasto. |
 
 ## Em desenho / não iniciado
 
 - Criação guardada de auxiliares, invisibilidade no app do cliente, regra de nunca falar com dono/cliente, teto de uso e auditoria (ADR 0433 §4).
 - Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core em produção (ADR 0437, deploy 28/12). A ficha do Escritório mostra o estado como **não configurado** (ADR 0440, em produção desde 28/12); a projeção somente leitura simulada está em produção desde 28/12 (ADR 0442, PR #447) e provedor real, caixa, domínio/DNS seguem para depois de decisão do Aranha. Canal Telegram e áudio/STT seguem não iniciados.
-- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core em produção (ADR 0438, deploy 28/12). A ficha do Escritório mostra o estado como **não configurado** (ADR 0440, em produção desde 28/12); a projeção somente leitura simulada está em produção desde 28/12 (ADR 0442, PR #447); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app ficam para as fatias seguintes.
+- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core em produção (ADR 0438, deploy 28/12). A ficha do Escritório mostra o estado como **não configurado** (ADR 0440, em produção desde 28/12); a projeção somente leitura simulada está em produção desde 28/12 (ADR 0442, PR #447). A primeira tela do cliente sobre conexões (Meu Escritório) está em revisão (ADR 0447), somente leitura e sem botão de vínculo; persistência/migração, rota/webhook de vínculo, decider real na fila existente e provedor Meta em modo teste ficam para as fatias seguintes.
 - Outras frentes registradas em ADR sem implementação ou ativação em produção.
 
 ## Não anunciar como disponível
