@@ -120,6 +120,10 @@ assert(mismatchThrown, 'owner_console_wrong_company_payload_must_fail_closed');
 
 const malformedPlan = normalizeOwnerConsole({ ...payloadFor(ORG_A, 'A'), plan: { state: 'real-plan' } }, ORG_A);
 assert(malformedPlan.plan.state === 'unavailable', 'owner_console_unknown_plan_must_fail_closed');
+const activePlan = normalizeOwnerConsole({ ...payloadFor(ORG_A, 'A'), plan: { state: 'active' } }, ORG_A);
+assert(activePlan.plan.state === 'active', 'owner_console_active_plan_must_be_accepted');
+const unavailablePlan = normalizeOwnerConsole({ ...payloadFor(ORG_A, 'A'), plan: { state: 'unavailable' } }, ORG_A);
+assert(unavailablePlan.plan.state === 'unavailable', 'owner_console_unavailable_plan_must_be_accepted');
 
 const cleaned = normalizeOwnerConsole({
   ...payloadFor(ORG_A, 'A'),
@@ -141,6 +145,8 @@ for (const required of [
   'aprovações pendentes',
   'plano e ELUS360',
   'AINDA NÃO INFORMADO.',
+  'ELUS360 ATIVO.',
+  'ELUS360 está ativo nesta empresa',
   'O sistema ainda não guarda nem envia para este painel qual plano foi contratado nem se o ELUS360 está incluído',
   'não envia mensagens, não altera dados e não faz cobranças',
   'nenhum envio real é feito aqui',

@@ -31,6 +31,12 @@ export type OwnerConsolePendingApproval = {
   updatedAt: string;
 };
 
+export type OwnerConsolePlan = { state: 'not-configured' | 'active' | 'unavailable' };
+
+export interface OwnerConsolePlanProjection {
+  resolve(client: PoolClient, organizationId: string): Promise<OwnerConsolePlan>;
+}
+
 export type OwnerConsoleSnapshot = {
   company: {
     id: string;
@@ -40,7 +46,7 @@ export type OwnerConsoleSnapshot = {
   employees: OwnerConsoleEmployee[];
   recentWork: OwnerConsoleWorkItem[];
   pendingApprovals: OwnerConsolePendingApproval[];
-  plan: { state: 'not-configured' };
+  plan: OwnerConsolePlan;
 };
 
 type EmployeeRow = {
@@ -99,6 +105,7 @@ export class HumanOwnerConsoleReadService {
   constructor(
     private readonly pool: Pool,
     private readonly humanRead: HumanSupervisionReadService,
+    private readonly planProjection?: OwnerConsolePlanProjection,
   ) {}
 
   async getOwnerConsole(
@@ -237,6 +244,15 @@ export class HumanOwnerConsoleReadService {
         });
       }
 
+      let plan: OwnerConsolePlan = { state: 'not-configured' };
+      if (this.planProjection) {
+        try {
+          plan = await this.planProjection.resolve(client, organizationId);
+        } catch {
+          plan = { state: 'unavailable' };
+        }
+      }
+
       await client.query('COMMIT');
       return {
         company: {
@@ -247,7 +263,7 @@ export class HumanOwnerConsoleReadService {
         employees,
         recentWork,
         pendingApprovals,
-        plan: { state: 'not-configured' },
+        plan,
       };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
