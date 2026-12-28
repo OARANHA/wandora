@@ -25,6 +25,7 @@ import { HumanStarterWorkforceReadinessService } from '../supervision/human-star
 import { HumanGroundingService } from '../supervision/human-grounding.js';
 import { HumanSupervisionReadService } from '../supervision/human-read.js';
 import { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
+import { OwnerConsoleElus360FileProjection, ownerConsoleElus360StateFileFromEnv } from '../supervision/owner-console-plan.js';
 import { HumanSendProposalService } from '../supervision/human-send-proposal.js';
 import {
   PaperclipApprovalService,
@@ -216,8 +217,12 @@ const humanDigitalEmployeeWorkService = organizationAdapterService
   ? organizationAdapterService
   : undefined;
 
+const ownerConsoleElus360StateFile = ownerConsoleElus360StateFileFromEnv(process.env);
+const ownerConsolePlanProjection = ownerConsoleElus360StateFile
+  ? new OwnerConsoleElus360FileProjection(ownerConsoleElus360StateFile)
+  : undefined;
 const humanOwnerConsoleService = pool && humanReadService
-  ? new HumanOwnerConsoleReadService(pool, humanReadService)
+  ? new HumanOwnerConsoleReadService(pool, humanReadService, ownerConsolePlanProjection)
   : undefined;
 
 const handleHumanSupervision = humanReadService

@@ -17,7 +17,7 @@ O PR do **Console do dono v1** (ADR 0443) está em revisão e **não está em pr
 - **Sua funcionária**: quem trabalha com você, se está ativa ou pausada e que o trabalho é supervisionado.
 - **O que ela fez**: os trabalhos mais recentes registrados para a sua empresa, com estado e prévia do resultado.
 - **Aprovações pendentes**: o que está esperando a sua decisão (a mesma atenção humana que aparece em Trabalho), sem botão de aprovar ou enviar nesta tela.
-- **Plano e ELUS360**: aparece **não informado** enquanto o sistema não tiver uma fonte confiável para o plano da empresa. Nada de valor, preço ou botão de cobrança é inventado.
+- **Plano e ELUS360**: aparece **não informado** enquanto o sistema não tiver uma fonte confiável para o plano da empresa. A fatia 2 (ADR 0444) adiciona uma projeção fail-closed desligada por padrão; em produção o plano e o ELUS360 seguem **não informados**, sem valor, preço ou botão de cobrança.
 
 A tela é somente leitura: não envia mensagens, não altera dados e não mexe em dinheiro. Enquanto o PR não for mergeado e implantado, o painel disponível continua sendo o atual.
 
@@ -28,7 +28,7 @@ A tela é somente leitura: não envia mensagens, não altera dados e não mexe e
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
 - Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
-- Mostrar plano contratado ou inclusão do ELUS360 no app: não há fonte canônica no Core do cliente; o console em revisão mostra **não informado** e não tem cobrança ou pagamento.
+- Mostrar plano contratado ou inclusão do ELUS360 no app: o console em produção mostra **não informado**; a fonte canônica combinada (ativação + conexão viva do Paperclip) ainda não está ligada ao Core, e a projeção opcional segue desligada por padrão (ADR 0444). Não há cobrança ou pagamento.
 - Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, tela no app nem Escritório; não prometer.
 
 ## Páginas desta camada (a produzir)

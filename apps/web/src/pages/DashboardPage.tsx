@@ -325,11 +325,15 @@ export function DashboardPage() {
             <div className="min-w-0">
               <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">plano e ELUS360</div>
               <h2 className="wandora-display m-0 mt-2 text-[clamp(1.35rem,2vw,1.85rem)] leading-none">
-                {data.plan.state === 'not-configured' ? 'AINDA NÃO INFORMADO.' : 'NÃO DISPONÍVEL.'}
+                {data.plan.state === 'active' ? 'ELUS360 ATIVO.' : data.plan.state === 'not-configured' ? 'AINDA NÃO INFORMADO.' : 'NÃO DISPONÍVEL.'}
               </h2>
               <p className="m-0 mt-3 text-sm leading-6 text-[#09090b]/60">
-                O sistema ainda não guarda nem envia para este painel qual plano foi contratado nem se o ELUS360 está incluído na sua empresa.
-                Por isso nada é inventado aqui: não há valor de plano, botão de cobrança ou de pagamento nesta tela.
+                {data.plan.state === 'active'
+                  ? 'O ELUS360 está ativo nesta empresa, conforme o estado de ativação registrado no sistema. O plano contratado ainda não aparece porque não há fonte confiável ligada a este painel.'
+                  : data.plan.state === 'not-configured'
+                    ? 'O sistema ainda não guarda nem envia para este painel qual plano foi contratado nem se o ELUS360 está incluído na sua empresa.'
+                    : 'Não foi possível confirmar com segurança o plano ou o ELUS360 desta empresa agora.'}
+                {' '}Por isso nada é inventado aqui: não há valor de plano, botão de cobrança ou de pagamento nesta tela.
               </p>
               <p className="m-0 mt-3 text-xs leading-5 text-[#09090b]/50">
                 Para confirmar plano ou ELUS360, fale com a equipe da Wandora.
