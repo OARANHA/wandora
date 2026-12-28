@@ -167,10 +167,22 @@ function databaseError(error: unknown): Elus360ProvisioningError {
   return new Elus360ProvisioningError('provisioning-unavailable', 503, 'Provisionamento indisponível.');
 }
 
+export type Elus360ProvisioningRetryOptions = {
+  activationAttempts?: number;
+  activationDelayMs?: number;
+  sleep?: (delayMs: number) => Promise<void>;
+};
+
+const DEFAULT_ACTIVATION_ATTEMPTS = 8;
+const MAX_ACTIVATION_ATTEMPTS = 20;
+const DEFAULT_ACTIVATION_DELAY_MS = 250;
+const MAX_ACTIVATION_DELAY_MS = 2_000;
+
 export class Elus360ProvisioningService {
   constructor(
     private readonly pool: Pool,
     private readonly organizationAdapter: Elus360ProvisioningOrganizationAdapter,
+    private readonly retryOptions: Elus360ProvisioningRetryOptions = {},
   ) {}
 
   async provision(rawInput: Elus360ProvisioningInput): Promise<Elus360ProvisioningResult> {
@@ -276,43 +288,63 @@ export class Elus360ProvisioningService {
     }
 
     let employeeId = prepared.employeeId;
-    let employeeStatus: 'active' | 'paused';
-    try {
-      const ensured = await this.organizationAdapter.ensureCatalogEmployee({
-        organizationId: prepared.organizationId,
-        actorUserId: prepared.userId,
-        catalogKey: CATALOG_KEY,
-        idempotencyKey: `elus360-provision:${requestKey}`,
-      });
-      employeeId = ensured.id;
-      if (ensured.status === 'active') {
-        employeeStatus = 'active';
-      } else {
-        const activated = await this.organizationAdapter.activateCatalogEmployee({
+    let employeeStatus: 'active' | 'paused' | undefined;
+    const requestedAttempts = Math.trunc(this.retryOptions.activationAttempts ?? DEFAULT_ACTIVATION_ATTEMPTS);
+    const activationAttempts = Number.isFinite(requestedAttempts)
+      ? Math.min(MAX_ACTIVATION_ATTEMPTS, Math.max(1, requestedAttempts))
+      : DEFAULT_ACTIVATION_ATTEMPTS;
+    const requestedDelayMs = Math.trunc(this.retryOptions.activationDelayMs ?? DEFAULT_ACTIVATION_DELAY_MS);
+    const activationDelayMs = Number.isFinite(requestedDelayMs)
+      ? Math.min(MAX_ACTIVATION_DELAY_MS, Math.max(0, requestedDelayMs))
+      : DEFAULT_ACTIVATION_DELAY_MS;
+    const sleep = this.retryOptions.sleep ?? ((delayMs: number) => new Promise<void>((resolve) => {
+      setTimeout(resolve, delayMs);
+    }));
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const ensured = await this.organizationAdapter.ensureCatalogEmployee({
           organizationId: prepared.organizationId,
           actorUserId: prepared.userId,
-          employeeId: ensured.id,
+          catalogKey: CATALOG_KEY,
+          idempotencyKey: `elus360-provision:${requestKey}`,
         });
-        employeeId = activated.id;
-        employeeStatus = activated.status;
-      }
-    } catch (error) {
-      if (error instanceof OrganizationAdapterConflictError) {
-        throw new Elus360ProvisioningError('provisioning-conflict', 409, 'Vínculo da Ana em conflito com estado existente.');
-      }
-      if (error instanceof OrganizationAdapterUnavailableError) {
-        if (error.code === 'provider-operation-uncertain') {
-          throw new Elus360ProvisioningError('provider-operation-uncertain', 503, 'Reconciliação da Ana incerta; repetir a mesma requisição.');
+        employeeId = ensured.id;
+        if (ensured.status === 'active') {
+          employeeStatus = 'active';
+        } else {
+          const activated = await this.organizationAdapter.activateCatalogEmployee({
+            organizationId: prepared.organizationId,
+            actorUserId: prepared.userId,
+            employeeId: ensured.id,
+          });
+          employeeId = activated.id;
+          employeeStatus = activated.status;
         }
-        throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Organização sem vínculo configurado para a Ana.');
-      }
-      if (error instanceof DigitalEmployeeActivationError) {
-        if (error.code === 'provider-activation-uncertain') {
-          throw new Elus360ProvisioningError('provider-operation-uncertain', 503, 'Ativação da Ana incerta; repetir a mesma requisição.');
+        break;
+      } catch (error) {
+        if (error instanceof DigitalEmployeeActivationError
+          && error.code === 'provider-activation-uncertain'
+          && attempt < activationAttempts) {
+          if (activationDelayMs > 0) await sleep(activationDelayMs);
+          continue;
         }
-        throw new Elus360ProvisioningError('provisioning-conflict', 409, 'Ana não pôde ser ativada neste estado.');
+        if (error instanceof OrganizationAdapterConflictError) {
+          throw new Elus360ProvisioningError('provisioning-conflict', 409, 'Vínculo da Ana em conflito com estado existente.');
+        }
+        if (error instanceof OrganizationAdapterUnavailableError) {
+          if (error.code === 'provider-operation-uncertain') {
+            throw new Elus360ProvisioningError('provider-operation-uncertain', 503, 'Reconciliação da Ana incerta; repetir a mesma requisição.');
+          }
+          throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Organização sem vínculo configurado para a Ana.');
+        }
+        if (error instanceof DigitalEmployeeActivationError) {
+          if (error.code === 'provider-activation-uncertain') {
+            throw new Elus360ProvisioningError('provider-operation-uncertain', 503, 'Ativação da Ana incerta; repetir a mesma requisição.');
+          }
+          throw new Elus360ProvisioningError('provisioning-conflict', 409, 'Ana não pôde ser ativada neste estado.');
+        }
+        throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Provisionamento indisponível.');
       }
-      throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Provisionamento indisponível.');
     }
     if (!employeeId || employeeStatus !== 'active') {
       throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Ana não ficou ativa no provisionamento.');

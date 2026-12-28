@@ -20,6 +20,7 @@ class MemoryProvider implements OrganizationAdapterProvider {
   readonly provider = 'paperclip' as const;
   reconcileCalls = 0;
   activateCalls = 0;
+  activateFailures = 0;
   private readonly resources = new Map<string, string>();
 
   async reconcileCatalogEmployee(input: { providerCompanyRef: string; catalogKey: string }) {
@@ -35,6 +36,10 @@ class MemoryProvider implements OrganizationAdapterProvider {
 
   async activateCatalogEmployee(input: { providerCompanyRef: string; catalogKey: string }) {
     this.activateCalls += 1;
+    if (this.activateFailures > 0) {
+      this.activateFailures -= 1;
+      throw new Error('synthetic_agent_preparing');
+    }
     const key = `${input.providerCompanyRef}:${input.catalogKey}`;
     const ref = this.resources.get(key) ?? paperclipManagedAgentRef(input.providerCompanyRef, input.catalogKey);
     this.resources.set(key, ref);
@@ -179,4 +184,72 @@ test('readiness de provisionamento falha fechada quando falta EXECUTE em uma fun
     );
   }
   assert.deepEqual(await checkReady(), { ready: true });
+});
+
+test('Ana em preparing converge por retry limitado até idle sem registrar incerteza final', async () => {
+  await reset();
+  const provider = new MemoryProvider();
+  provider.activateFailures = 2;
+  const adapter = new OrganizationAdapterService(runtimePool, provider, undefined, undefined, () => new Date().toISOString());
+  const sleeps: number[] = [];
+  const service = new Elus360ProvisioningService(runtimePool, adapter, {
+    activationAttempts: 3,
+    activationDelayMs: 250,
+    sleep: async (delayMs) => { sleeps.push(delayMs); },
+  });
+  const companyId = randomUUID();
+  const supabaseUserId = randomUUID();
+  const result = await service.provision({
+    requestKey: `elus360:provision:${companyId}`,
+    paperclipCompanyId: companyId,
+    supabaseUserId,
+    profile: profile('prepare.retry@example.test'),
+  });
+  assert.equal(result.status, 'completed');
+  assert.equal(result.employeeStatus, 'active');
+  assert.equal(provider.activateCalls, 3);
+  assert.deepEqual(sleeps, [250]);
+  assert.deepEqual(await counts(), {
+    organizations: 1, memberships: 1, profiles: 1, employees: 1,
+    mappings: 1, employee_bindings: 1, hire_operations: 1, provisioning_requests: 1,
+  });
+});
+
+test('Ana que permanece em preparing falha fechada após tentativas limitadas e continua recuperável', async () => {
+  await reset();
+  const provider = new MemoryProvider();
+  provider.activateFailures = 99;
+  const adapter = new OrganizationAdapterService(runtimePool, provider, undefined, undefined, () => new Date().toISOString());
+  const sleeps: number[] = [];
+  const service = new Elus360ProvisioningService(runtimePool, adapter, {
+    activationAttempts: 2,
+    activationDelayMs: 10,
+    sleep: async (delayMs) => { sleeps.push(delayMs); },
+  });
+  const companyId = randomUUID();
+  const requestKey = `elus360:provision:${companyId}`;
+  await assert.rejects(
+    () => service.provision({
+      requestKey,
+      paperclipCompanyId: companyId,
+      supabaseUserId: randomUUID(),
+      profile: profile('prepare.exhausted@example.test'),
+    }),
+    (error: unknown) => error instanceof Elus360ProvisioningError
+      && error.code === 'provider-operation-uncertain'
+      && error.status === 503,
+  );
+  assert.equal(provider.activateCalls, 4, 'duas tentativas do serviço, cada uma com até duas chamadas do adapter');
+  assert.deepEqual(sleeps, [10]);
+  const requestRow = await fixturePool.query<{ status: string; organization_id: string }>(
+    'SELECT status, organization_id::text FROM wandora_private.elus360_provisioning_requests WHERE request_key=$1',
+    [requestKey],
+  );
+  assert.equal(requestRow.rows[0]?.status, 'core_ready');
+  const employeeRow = await fixturePool.query<{ status: string }>(
+    `SELECT status::text AS status FROM wandora.digital_employees
+      WHERE organization_id=$1 AND display_name='Ana'`,
+    [requestRow.rows[0]?.organization_id],
+  );
+  assert.equal(employeeRow.rows[0]?.status, 'paused');
 });

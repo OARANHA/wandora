@@ -113,14 +113,29 @@ export function validateProvisioningProfile(raw, expectedEmail = null) {
   };
 }
 
+function metadataRecord(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+export function eventMetadataCandidates(object) {
+  if (!metadataRecord(object)) return [];
+  const lines = Array.isArray(object.lines?.data) ? object.lines.data : [];
+  return [
+    object.metadata,
+    object.subscription_details?.metadata,
+    object.parent?.subscription_details?.metadata,
+    ...lines.map((line) => metadataRecord(line)?.metadata),
+  ].map(metadataRecord).filter(Boolean);
+}
+
 export function extractProvisioningMetadata(event, expectedEmail = null) {
   const object = event?.data?.object;
-  const candidates = [
-    object?.metadata,
-    object?.subscription_details?.metadata,
-    object?.parent?.subscription_details?.metadata,
-  ];
-  const metadata = candidates.find((value) => value && typeof value === 'object' && !Array.isArray(value));
+  const candidates = eventMetadataCandidates(object);
+  const metadata = candidates.find((value) => (
+    'provisioning_version' in value
+    || 'provisioning_profile' in value
+    || Object.keys(value).some((key) => key.startsWith('prov_'))
+  ));
   if (!metadata || metadata.provisioning_version !== PROVISIONING_VERSION) return null;
   const fieldMap = {
     org: 'organizationDisplayName',
