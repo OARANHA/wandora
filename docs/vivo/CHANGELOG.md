@@ -54,13 +54,15 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 ## Em revisão
 
-Nenhum item no momento.
+| O que muda | Evidência | Observação |
+|---|---|---|
+| Ficha de identidade do Escritório mostra a situação do e-mail da funcionária e do canal do dono no WhatsApp em linguagem simples: hoje aparece **Não configurado**, com o que está desligado e o que falta o Aranha decidir para ligar de verdade. Nenhum endereço, número ou vínculo real é inventado. | ADR 0440; PR em revisão (CI verde; sem merge) | Somente leitura no Escritório (superadmin, atrás do Access). Não cria caixa de e-mail, não conecta WhatsApp e não envia nada. |
 
 ## Em desenho / não iniciado
 
 - Criação guardada de auxiliares, invisibilidade no app do cliente, regra de nunca falar com dono/cliente, teto de uso e auditoria (ADR 0433 §4).
-- Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core em produção (ADR 0437, deploy 28/12); provedor real, caixa, domínio/DNS e ficha no Escritório ficam para a fatia seguinte. Canal Telegram e áudio/STT seguem não iniciados.
-- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core em produção (ADR 0438, deploy 28/12); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app/Escritório ficam para as fatias seguintes.
+- Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core em produção (ADR 0437, deploy 28/12). A ficha do Escritório já mostra o estado como **não configurado** (ADR 0440, em revisão); provedor real, caixa, domínio/DNS e projeção do Core para o snapshot ficam para as fatias seguintes. Canal Telegram e áudio/STT seguem não iniciados.
+- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core em produção (ADR 0438, deploy 28/12). A ficha do Escritório já mostra o estado como **não configurado** (ADR 0440, em revisão); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app ficam para as fatias seguintes.
 - Outras frentes registradas em ADR sem implementação ou ativação em produção.
 
 ## Não anunciar como disponível

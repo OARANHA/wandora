@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { PRODUCTS } from './clients.mjs';
+import { buildAgentIdentityServices, normalizeIdentityServices } from './identity-services.mjs';
 
 const PRODUCT_KEYS = new Set(PRODUCTS.map((product) => product.key));
 const PRODUCT_LABELS = new Map(PRODUCTS.map((product) => [product.key, product.label]));
@@ -330,7 +331,7 @@ const SOUL_ORIGIN_LABELS = {
   none: 'Sem alma/instruções registradas no snapshot',
 };
 
-function buildIdentitySheet(agent, agents, connectors, companyStatus) {
+function buildIdentitySheet(agent, agents, connectors, companyStatus, identityServices) {
   const source = agent.identitySource || (agent.reportsTo ? 'paperclip' : 'core');
   const kind = source === 'paperclip' ? 'internal' : source === 'core' ? 'visible' : 'unknown';
   const kindLabel = kind === 'internal' ? 'Agente interno' : kind === 'visible' ? 'Funcionária visível' : 'Origem não identificada';
@@ -478,6 +479,7 @@ function buildIdentitySheet(agent, agents, connectors, companyStatus) {
       updatedAt: agent.updatedAt,
       hasActivity: Boolean(agent.lastHeartbeatAt || agent.lastRunStatus),
     },
+    services: buildAgentIdentityServices(identityServices, agent, kind),
   };
 }
 
@@ -611,6 +613,7 @@ function normalizeCompany(value) {
     throw invalid('Company packages are invalid or duplicated.');
   }
   const agents = value.agents.map(normalizeAgent);
+  const identityServices = normalizeIdentityServices(value.identityServices, agents);
   const connectors = value.connectors.map(normalizeConnector);
   const workHistory = value.workHistory === undefined || value.workHistory === null ? [] : value.workHistory;
   if (!Array.isArray(workHistory) || workHistory.length > 50) throw invalid('Company work history is invalid.');
@@ -625,6 +628,7 @@ function normalizeCompany(value) {
     packages: value.packages.map((key) => ({ key, label: PRODUCT_LABELS.get(key) })),
     agents,
     hierarchyObservable,
+    identityServices,
     auxiliaries: buildAuxiliaryHierarchy(agents, hierarchyObservable),
     connectors,
     workHistory: workHistory.map(normalizeWorkItem),
@@ -632,7 +636,7 @@ function normalizeCompany(value) {
     costSummary: normalizeCostSummary(value.costSummary),
   };
   for (const agent of company.agents) {
-    agent.identity = buildIdentitySheet(agent, company.agents, company.connectors, company.status);
+    agent.identity = buildIdentitySheet(agent, company.agents, company.connectors, company.status, company.identityServices);
   }
   company.health = normalizeHealth(value.health, company);
   return company;
