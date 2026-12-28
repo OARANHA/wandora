@@ -68,6 +68,7 @@ function activationSummary(activation) {
     companyId: activation?.companyId ?? null,
     connectionId: activation?.connectionId ?? null,
     agentId: activation?.agentId ?? null,
+    ...(Array.isArray(activation?.agentIds) ? { agentIds: activation.agentIds } : {}),
     catalog: activation?.catalog ?? null,
   };
 }

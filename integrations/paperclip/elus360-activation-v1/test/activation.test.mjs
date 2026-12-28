@@ -99,6 +99,7 @@ function makeFakeApi({
   connections = [],
   catalogEntries = catalog(),
   config = null,
+  profileBindings = [{ targetType: 'agent', targetId: AGENT }],
   agents = [
     { id: AGENT, role: 'ceo', status: 'idle' },
     { id: OTHER_AGENT, role: 'general', status: 'paused' },
@@ -139,7 +140,7 @@ function makeFakeApi({
             id: 'prof1',
             defaultAction: 'deny',
             entries: state.catalogEntries.map((entry) => ({ catalogEntryId: entry.id })),
-            bindings: [{ targetType: 'agent', targetId: AGENT }],
+            bindings: [...profileBindings],
             metadata: { connectionId },
           }],
         };
@@ -227,6 +228,68 @@ test('evento de teste assinado: salva secret_ref, conecta, 8 leituras + 4 escrit
   assert.equal(finishCall.body.reviewedCatalogEntryIds, undefined);
   assert.deepEqual(finishCall.body.access, { agentIds: [AGENT] });
   assert.ok(!JSON.stringify({ result, calls }).includes('dsk_'));
+});
+
+const ANA_AGENT = '00000000-0000-4000-8000-000000000500';
+const ACTIVE_CONNECTION_ID = '00000000-0000-4000-8000-000000000901';
+const NEW_AGENT = '00000000-0000-4000-8000-000000000600';
+
+function fakeActiveConnection(options = {}) {
+  return makeFakeApi({
+    connections: [{
+      id: ACTIVE_CONNECTION_ID,
+      status: 'active',
+      enabled: true,
+      config: { sourceTemplateKey: GALLERY_SLUG },
+      transportConfig: { sourceTemplateKey: GALLERY_SLUG },
+    }],
+    config: { configJson: { bridgeToken: { type: 'secret_ref', secretId: SECRET_ID } } },
+    agents: [
+      { id: AGENT, role: 'ceo', status: 'idle' },
+      { id: ANA_AGENT, role: 'ceo', status: 'idle' },
+    ],
+    profileBindings: [{ targetType: 'agent', targetId: AGENT }],
+    ...options,
+  });
+}
+
+test('dois ceo e conexao ativa com binding: segundo evento retorna already_active sem POST finish e preserva binding', async () => {
+  const fake = fakeActiveConnection();
+  const result = await activateElus360ForCompany(fake.api, { companyId: COMPANY, resolveAgent: true });
+  assert.equal(result.status, 'already_active');
+  assert.equal(result.agentId, AGENT);
+  assert.deepEqual(result.agentIds, [AGENT]);
+  assert.equal(fake.calls.some((call) => call.method === 'POST'), false);
+});
+
+test('varios bindings existentes sao reportados sem remover nenhum', async () => {
+  const fake = fakeActiveConnection({
+    profileBindings: [
+      { targetType: 'agent', targetId: AGENT },
+      { targetType: 'agent', targetId: ANA_AGENT },
+    ],
+  });
+  const result = await activateElus360ForCompany(fake.api, { companyId: COMPANY, resolveAgent: true });
+  assert.equal(result.status, 'already_active');
+  assert.deepEqual(result.agentIds, [AGENT, ANA_AGENT]);
+  assert.equal(result.agentId, [...result.agentIds].sort()[0]);
+  assert.equal(fake.calls.some((call) => call.method === 'POST'), false);
+});
+
+test('agentId explicito novo em conexao ativa faz finish aditivo com os bindings existentes', async () => {
+  const fake = fakeActiveConnection();
+  const result = await activateElus360ForCompany(fake.api, {
+    companyId: COMPANY,
+    agentId: NEW_AGENT,
+    resolveAgent: false,
+  });
+  assert.equal(result.status, 'active_configured');
+  assert.equal(result.agentId, NEW_AGENT);
+  assert.deepEqual(result.agentIds, [AGENT, NEW_AGENT]);
+  const posts = fake.calls.filter((call) => call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].path, `/api/companies/${COMPANY}/tools/apps/${ACTIVE_CONNECTION_ID}/finish`);
+  assert.deepEqual(posts[0].body.access, { agentIds: [AGENT, NEW_AGENT] });
 });
 
 test('replay do mesmo evento e idempotente: nao duplica Connection nem install', async () => {
@@ -731,6 +794,47 @@ test('invoice.paid com metadata vazio no topo e rico em subscription_details é 
   assert.equal(invites, 1, 'invoice.paid não pode reenviar convite');
   assert.equal(client.calls.length, 1, 'invoice.paid não pode repetir o Core');
   assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFirst);
+});
+
+test('invoice.paid como segundo evento com dois ceo não chama finish e preserva o binding existente', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({
+    agents,
+    profileBindings: [{ targetType: 'agent', targetId: AGENT }],
+  });
+  let invites = 0;
+  const store = createMemoryStateStore();
+  const client = makeFakeProvisioningClient();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { invites += 1; return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+  });
+  const first = await service.handleRawEvent(signed(provisioningEvent('evt_test_two_ceo_checkout')));
+  assert.equal(first.status, 'processed');
+  assert.equal(first.activation.status, 'activated');
+  assert.equal(first.provisioning.status, 'completed');
+  const finishPostsAfterFirst = fake.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/finish')).length;
+  assert.equal(finishPostsAfterFirst, 1);
+  const postsAfterFirst = fake.calls.filter((call) => call.method === 'POST').length;
+
+  // Core creates the managed Ana after the checkout activation; now two agents have role ceo.
+  agents.push({ id: ANA_AGENT, role: 'ceo', status: 'idle' });
+
+  const second = await service.handleRawEvent(signed(realisticInvoicePaidEvent({ id: 'evt_test_two_ceo_invoice' }, { paperclip_company_id: COMPANY })));
+  assert.equal(second.status, 'processed');
+  assert.equal(second.activation.status, 'already_active');
+  assert.equal(second.activation.agentId, AGENT);
+  assert.deepEqual(second.activation.agentIds, [AGENT]);
+  assert.equal(second.invite.status, 'already-sent');
+  assert.equal(second.provisioning.status, 'completed');
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1);
+  assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFirst);
+  assert.equal(fake.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/finish')).length, finishPostsAfterFirst);
 });
 
 test('invoice.paid com produto divergente continua rejeitado sem chamar Paperclip', async () => {
