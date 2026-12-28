@@ -17,6 +17,10 @@ const APPROVAL_STATUSES = new Set(['pending', 'revision_requested', 'approved', 
 const FINANCIAL_PATTERN = /stripe|pagamento|payment|invoice|fatura|charge|cobran|refund|reembol|billing|finance|pre[cç]o|price|subscription|assinatura|transfer|pix|cart[aã]o|bank/i;
 const FORBIDDEN_KEYS = new Set(['secretId', 'accessToken', 'refreshToken', 'refresh_token', 'access_token', 'apiKey', 'password', 'authorization', 'secret']);
 export const AUXILIARY_CAP = 2;
+const IDENTITY_SOURCES = new Set(['core', 'paperclip', 'unknown']);
+const BUNDLE_MODES = new Set(['managed', 'external']);
+const INSTRUCTION_ORIGINS = new Set(['capabilities', 'plugin-managed', 'paperclip-bundle']);
+const SIGNAL_KEY = /^[A-Za-z0-9._:-]{1,120}$/;
 
 export class OfficeSourceError extends Error {
   constructor(code, message) {
@@ -79,6 +83,108 @@ function normalizeTokens(value) {
   return tokens;
 }
 
+function nullableBoolean(value, label) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'boolean') throw invalid(`${label} is invalid.`);
+  return value;
+}
+
+function normalizePermissions(value) {
+  if (value === undefined || value === null) return { canCreateAgents: null, canCreateSkills: null };
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid('Agent permissions are invalid.');
+  if (Object.keys(value).some((key) => !['canCreateAgents', 'canCreateSkills'].includes(key))) {
+    throw invalid('Agent permissions contain unsupported fields.');
+  }
+  return {
+    canCreateAgents: nullableBoolean(value.canCreateAgents, 'Agent canCreateAgents'),
+    canCreateSkills: nullableBoolean(value.canCreateSkills, 'Agent canCreateSkills'),
+  };
+}
+
+function normalizeAccess(value) {
+  if (value === undefined || value === null) return { canAssignTasks: null, taskAssignSource: null };
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid('Agent access is invalid.');
+  if (Object.keys(value).some((key) => !['canAssignTasks', 'taskAssignSource'].includes(key))) {
+    throw invalid('Agent access contains unsupported fields.');
+  }
+  if (!optionalString(value.taskAssignSource, 40, SIGNAL_KEY)) throw invalid('Agent task assignment source is invalid.');
+  return {
+    canAssignTasks: nullableBoolean(value.canAssignTasks, 'Agent canAssignTasks'),
+    taskAssignSource: value.taskAssignSource?.trim() || null,
+  };
+}
+
+function normalizeBudget(value) {
+  if (value === undefined || value === null) return { monthlyCents: null, spentCents: null };
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid('Agent budget is invalid.');
+  if (Object.keys(value).some((key) => !['monthlyCents', 'spentCents'].includes(key))) {
+    throw invalid('Agent budget contains unsupported fields.');
+  }
+  const cents = (raw, label) => {
+    if (raw === undefined || raw === null) return null;
+    if (!Number.isInteger(raw) || raw < 0 || raw > 1_000_000_000_000) throw invalid(`${label} is invalid.`);
+    return raw;
+  };
+  return {
+    monthlyCents: cents(value.monthlyCents, 'Agent monthly budget'),
+    spentCents: cents(value.spentCents, 'Agent spent budget'),
+  };
+}
+
+function normalizeSignals(value) {
+  const empty = {
+    mode: null, sector: null, runtimePending: null, reportsToRole: null,
+    setupAdapterPending: false, pluginKey: null, agentKey: null,
+  };
+  if (value === undefined || value === null) return empty;
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid('Agent signals are invalid.');
+  const allowed = Object.keys(empty);
+  if (Object.keys(value).some((key) => !allowed.includes(key))) throw invalid('Agent signals contain unsupported fields.');
+  for (const key of ['mode', 'sector', 'runtimePending', 'reportsToRole', 'pluginKey', 'agentKey']) {
+    const max = key === 'runtimePending' || key === 'pluginKey' || key === 'agentKey' ? 120 : 80;
+    if (!optionalString(value[key], max, SIGNAL_KEY)) throw invalid(`Agent signal ${key} is invalid.`);
+  }
+  if (value.setupAdapterPending !== undefined && typeof value.setupAdapterPending !== 'boolean') {
+    throw invalid('Agent setup pending signal is invalid.');
+  }
+  return {
+    mode: value.mode?.trim() || null,
+    sector: value.sector?.trim() || null,
+    runtimePending: value.runtimePending?.trim() || null,
+    reportsToRole: value.reportsToRole?.trim() || null,
+    setupAdapterPending: value.setupAdapterPending === true,
+    pluginKey: value.pluginKey?.trim() || null,
+    agentKey: value.agentKey?.trim() || null,
+  };
+}
+
+function normalizeBundle(value) {
+  const empty = { mode: null, entryFile: null, filePaths: [], hasFiles: false, entryText: null };
+  if (value === undefined || value === null) return empty;
+  if (typeof value !== 'object' || Array.isArray(value)) throw invalid('Agent instructions bundle is invalid.');
+  if (Object.keys(value).some((key) => !['mode', 'entryFile', 'filePaths', 'hasFiles', 'entryText'].includes(key))) {
+    throw invalid('Agent instructions bundle contains unsupported fields.');
+  }
+  if (value.mode !== undefined && value.mode !== null && !BUNDLE_MODES.has(value.mode)) {
+    throw invalid('Agent instructions bundle mode is invalid.');
+  }
+  if (!optionalString(value.entryFile, 120, /^[A-Za-z0-9._/-]+$/)) throw invalid('Agent instructions bundle entry is invalid.');
+  const filePaths = value.filePaths === undefined || value.filePaths === null ? [] : value.filePaths;
+  if (!Array.isArray(filePaths) || filePaths.length > 20
+    || filePaths.some((path) => typeof path !== 'string' || path.length > 160 || !/^[A-Za-z0-9._/-]+$/.test(path))) {
+    throw invalid('Agent instructions bundle files are invalid.');
+  }
+  if (value.hasFiles !== undefined && typeof value.hasFiles !== 'boolean') throw invalid('Agent instructions bundle flag is invalid.');
+  if (!optionalString(value.entryText, 4000)) throw invalid('Agent instructions bundle text is invalid.');
+  return {
+    mode: value.mode ?? null,
+    entryFile: value.entryFile?.trim() || null,
+    filePaths: [...new Set(filePaths)],
+    hasFiles: value.hasFiles === true || filePaths.length > 0,
+    entryText: value.entryText?.trim() || null,
+  };
+}
+
 function normalizeAgent(value) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid('Agent entry must be an object.');
   if (!IDENTITY.test(value.id ?? '') || !nonEmpty(value.name)) throw invalid('Agent id or name is invalid.');
@@ -88,9 +194,20 @@ function normalizeAgent(value) {
   if (!optionalString(value.adapterType, 80, SOURCE_KEY)) throw invalid('Agent adapter type is invalid.');
   if (!optionalString(value.reportsTo, 80, IDENTITY)) throw invalid('Agent manager reference is invalid.');
   if (!optionalString(value.instructions, 4000)) throw invalid('Agent instructions are invalid.');
+  if (!optionalString(value.instructionsOrigin, 40, SOURCE_KEY)) throw invalid('Agent instructions origin is invalid.');
+  if (value.instructionsOrigin !== undefined && value.instructionsOrigin !== null
+    && !INSTRUCTION_ORIGINS.has(value.instructionsOrigin.trim())) {
+    throw invalid('Agent instructions origin is invalid.');
+  }
+  if (value.identitySource !== undefined && value.identitySource !== null && !IDENTITY_SOURCES.has(value.identitySource)) {
+    throw invalid('Agent identity source is invalid.');
+  }
+  if (!optionalString(value.pauseReason, 60, SIGNAL_KEY)) throw invalid('Agent pause reason is invalid.');
   if (!optionalString(value.lastRunStatus, 40, SOURCE_KEY)) throw invalid('Agent last run status is invalid.');
-  if (value.lastHeartbeatAt !== undefined && value.lastHeartbeatAt !== null && !isoDate(value.lastHeartbeatAt)) {
-    throw invalid('Agent last heartbeat is invalid.');
+  for (const field of ['lastHeartbeatAt', 'updatedAt']) {
+    if (value[field] !== undefined && value[field] !== null && !isoDate(value[field])) {
+      throw invalid(`Agent ${field} is invalid.`);
+    }
   }
   if (!optionalCount(value.costCents)) throw invalid('Agent cost is invalid.');
   const keyCustody = value.keyCustody ?? 'not_applicable';
@@ -103,11 +220,20 @@ function normalizeAgent(value) {
     status: value.status,
     adapterType: value.adapterType?.trim() || null,
     reportsTo: value.reportsTo ?? null,
+    identitySource: value.identitySource ?? null,
     model: normalizeModel(value.model),
     keyCustody,
     instructions: value.instructions?.trim() || null,
+    instructionsOrigin: value.instructionsOrigin?.trim() || null,
     lastHeartbeatAt: value.lastHeartbeatAt ?? null,
+    updatedAt: value.updatedAt ?? null,
     lastRunStatus: value.lastRunStatus?.trim() || null,
+    pauseReason: value.pauseReason?.trim() || null,
+    permissions: normalizePermissions(value.permissions),
+    access: normalizeAccess(value.access),
+    budget: normalizeBudget(value.budget),
+    signals: normalizeSignals(value.signals),
+    bundle: normalizeBundle(value.bundle),
     tokens: normalizeTokens(value.tokens),
     costCents: value.costCents ?? null,
   };
@@ -190,6 +316,149 @@ function buildAuxiliaryHierarchy(agents, observable) {
     employee.overCap = employee.count > AUXILIARY_CAP;
   }
   return { identification: 'reliable', reason: null, cap: AUXILIARY_CAP, employees, unidentified };
+}
+const SOURCE_LABELS = {
+  core: 'Core / Wandora (funcionária visível)',
+  paperclip: 'Paperclip (agente interno)',
+  unknown: 'Origem não identificada no snapshot',
+};
+const SOUL_ORIGIN_LABELS = {
+  'core-mirror': 'Alma no Core/Wandora (resumo legível espelhado)',
+  'paperclip-bundle': 'Pacote de instruções gerenciado no Paperclip',
+  'paperclip-capabilities': 'Capacidades registradas no Paperclip',
+  'paperclip-plugin': 'Identidade gerenciada por plugin no Paperclip',
+  none: 'Sem alma/instruções registradas no snapshot',
+};
+
+function buildIdentitySheet(agent, agents, connectors, companyStatus) {
+  const source = agent.identitySource || (agent.reportsTo ? 'paperclip' : 'core');
+  const kind = source === 'paperclip' ? 'internal' : source === 'core' ? 'visible' : 'unknown';
+  const kindLabel = kind === 'internal' ? 'Agente interno' : kind === 'visible' ? 'Funcionária visível' : 'Origem não identificada';
+  const manager = agent.reportsTo ? agents.find((candidate) => candidate.id === agent.reportsTo) : null;
+  const soulText = agent.instructions || null;
+  let soulOrigin = 'none';
+  if (soulText) {
+    if (source === 'paperclip' && agent.instructionsOrigin === 'paperclip-bundle') soulOrigin = 'paperclip-bundle';
+    else if (source === 'paperclip' && agent.instructionsOrigin === 'plugin-managed') soulOrigin = 'paperclip-plugin';
+    else if (source === 'paperclip') soulOrigin = 'paperclip-capabilities';
+    else if (source === 'core') soulOrigin = 'core-mirror';
+    else soulOrigin = 'unknown';
+  }
+
+  const can = [];
+  const cannot = [];
+  const addUnique = (list, text) => { if (text && !list.includes(text)) list.push(text); };
+  const canCreate = agent.permissions.canCreateAgents;
+  const canAssign = agent.access.canAssignTasks;
+  if (canCreate === true) addUnique(can, 'Criar outros agentes');
+  if (canCreate === false) addUnique(cannot, 'Criar outros agentes');
+  if (canAssign === true) addUnique(can, 'Atribuir tarefas');
+  if (canAssign === false) addUnique(cannot, 'Atribuir tarefas');
+  if (agent.role === 'ceo') addUnique(can, 'Representar a empresa e assinar respostas');
+  if (kind === 'internal') {
+    addUnique(can, 'Executar trabalho interno supervisionado');
+    addUnique(cannot, 'Falar com o cliente final ou enviar mensagens externas');
+    addUnique(cannot, 'Aprovar em nome do dono');
+  }
+
+  const reviewFlags = [];
+  if (kind === 'internal' && (canCreate === true || canAssign === true)) {
+    reviewFlags.push({
+      code: 'excess-permission-internal',
+      message: 'Revisar permissões: setor interno supervisionado não deve criar agentes nem atribuir tarefas; isso passa pela Ana e pelo teto de auxiliares.',
+    });
+  }
+
+  const reasons = [];
+  if (agent.pauseReason === 'manual') reasons.push('Pausa manual no Paperclip');
+  else if (agent.pauseReason === 'setup') reasons.push('Pausado: setup do adaptador pendente no Paperclip');
+  else if (agent.pauseReason === 'budget') reasons.push('Pausado: orçamento mensal esgotado');
+  else if (agent.pauseReason) reasons.push(`Pausado no Paperclip (${agent.pauseReason})`);
+  else if (agent.status === 'paused') reasons.push('Pausado no Paperclip');
+  if (agent.budget.monthlyCents === 0) reasons.push('Orçamento mensal de US$ 0,00 (sem verba alocada)');
+  if (agent.signals.runtimePending === 'wandora_mastra_sector_binding') {
+    reasons.push('Sem binding de setor no Core (runtime pendente)');
+  } else if (agent.signals.runtimePending) {
+    reasons.push(`Runtime pendente no Core: ${agent.signals.runtimePending}`);
+  }
+  if (agent.signals.setupAdapterPending) reasons.push('Sem motor configurado (setup do adaptador pendente)');
+  if (agent.adapterType === 'process') reasons.push('Sem motor Wandora (adaptador process)');
+  if (companyStatus === 'paused') reasons.push('Empresa pausada');
+  if (agent.status === 'error') reasons.push('Agente em erro; verifique os logs no Paperclip');
+
+  let stateKey = 'unknown';
+  let stateLabel = 'Estado não identificado';
+  if (agent.status === 'error') { stateKey = 'error'; stateLabel = 'Erro'; }
+  else if (agent.status === 'archived') { stateKey = 'archived'; stateLabel = 'Arquivado'; }
+  else if (agent.status === 'paused') {
+    stateKey = agent.adapterType === 'process' ? 'paused-no-engine' : 'paused';
+    stateLabel = agent.adapterType === 'process' ? 'Pausado · sem motor' : 'Pausado';
+  } else if (agent.status === 'pending') { stateKey = 'pending'; stateLabel = 'Pendente'; }
+  else if (agent.adapterType === 'wandora_mastra') {
+    stateKey = 'active';
+    stateLabel = agent.status === 'running' ? 'Ativo · executando' : 'Ativo · ocioso';
+  } else {
+    stateKey = 'no-engine';
+    stateLabel = `Sem motor (${agent.adapterType || 'adaptador ausente'})`;
+  }
+
+  const activeConnectors = connectors
+    .filter((connector) => connector.enabled && connector.status === 'active')
+    .map((connector) => connector.name)
+    .slice(0, 20);
+  const pluginKeys = agent.signals.pluginKey ? [agent.signals.pluginKey] : [];
+
+  return {
+    kind,
+    kindLabel,
+    source,
+    sourceLabel: SOURCE_LABELS[source] || SOURCE_LABELS.unknown,
+    who: {
+      name: agent.name,
+      role: agent.role,
+      title: agent.title,
+      reportsTo: agent.reportsTo,
+      reportsToName: manager?.name || null,
+      reportsToLabel: manager
+        ? `${manager.name} (${manager.title || manager.role || 'gestor'})`
+        : agent.reportsTo ? 'gestor não encontrado no snapshot' : 'sem gestor (funcionária raiz)',
+    },
+    soul: {
+      text: soulText,
+      hasText: Boolean(soulText),
+      origin: soulOrigin,
+      originLabel: SOUL_ORIGIN_LABELS[soulOrigin] || SOUL_ORIGIN_LABELS.none,
+    },
+    can,
+    cannot,
+    permissionReview: {
+      needed: reviewFlags.length > 0,
+      flags: reviewFlags,
+    },
+    tools: {
+      connectors: activeConnectors,
+      pluginKeys,
+      note: 'Conexões e plugins ativos da empresa no snapshot; vínculo individual por agente não é inferido.',
+    },
+    state: {
+      key: stateKey,
+      label: stateLabel,
+      adapterType: agent.adapterType,
+      reasons: reasons.slice(0, 8),
+    },
+    cost: {
+      tokensTotal: agent.tokens?.total ?? 0,
+      costCents: agent.costCents,
+      budgetMonthlyCents: agent.budget.monthlyCents,
+      spentMonthlyCents: agent.budget.spentCents,
+    },
+    activity: {
+      lastHeartbeatAt: agent.lastHeartbeatAt,
+      lastRunStatus: agent.lastRunStatus,
+      updatedAt: agent.updatedAt,
+      hasActivity: Boolean(agent.lastHeartbeatAt || agent.lastRunStatus),
+    },
+  };
 }
 
 function normalizeConnector(value) {
@@ -342,6 +611,9 @@ function normalizeCompany(value) {
     approvals: approvals.map(normalizeApproval),
     costSummary: normalizeCostSummary(value.costSummary),
   };
+  for (const agent of company.agents) {
+    agent.identity = buildIdentitySheet(agent, company.agents, company.connectors, company.status);
+  }
   company.health = normalizeHealth(value.health, company);
   return company;
 }
