@@ -1,6 +1,8 @@
 import { statfsSync } from 'node:fs';
+import { isTestCompanyName } from './office.mjs';
 
 const SEVERITY_ORDER = { red: 0, yellow: 1, info: 2 };
+const isTestCompany = (company) => company?.test === true || isTestCompanyName(company?.name);
 
 export function collectDiskUsage(path, now = () => new Date()) {
   if (!path) return null;
@@ -32,6 +34,7 @@ const formatGb = (bytes) => `${(bytes / 1024 ** 3).toLocaleString('pt-BR', { max
 export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
   const alerts = [];
   for (const company of snapshot?.companies ?? []) {
+    const companyTest = isTestCompany(company);
     if (company.health.status === 'red') {
       alerts.push({
         code: 'company-critical',
@@ -41,6 +44,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
         detail: company.health.reasons?.length ? company.health.reasons.join(' · ') : 'Saúde em vermelho.',
         companyId: company.id,
         companyName: company.name,
+        test: companyTest,
       });
     }
     for (const agent of company.agents) {
@@ -54,6 +58,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
           companyId: company.id,
           companyName: company.name,
           agentId: agent.id,
+          test: companyTest,
         });
       }
     }
@@ -70,6 +75,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
           companyId: company.id,
           companyName: company.name,
           connectorId: connector.id,
+          test: companyTest,
         });
       }
     }
@@ -83,6 +89,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
         category: 'infraestrutura',
         title: 'Disco da VPS crítico',
         detail: `${disk.usedPercent.toLocaleString('pt-BR')}% usado · ${formatGb(disk.freeBytes)} livres de ${formatGb(disk.totalBytes)}.`,
+        test: false,
       });
     } else if (disk.usedPercent >= 85) {
       alerts.push({
@@ -91,6 +98,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
         category: 'infraestrutura',
         title: 'Disco da VPS em atenção',
         detail: `${disk.usedPercent.toLocaleString('pt-BR')}% usado · ${formatGb(disk.freeBytes)} livres de ${formatGb(disk.totalBytes)}.`,
+        test: false,
       });
     }
   } else if (disk && disk.available === false) {
@@ -100,6 +108,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
       category: 'infraestrutura',
       title: 'Disco da VPS indisponível',
       detail: 'Não foi possível ler o uso de disco do host.',
+      test: false,
     });
   }
 
@@ -110,6 +119,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
       category: 'financeiro',
       title: `${billing.overdueCount} cliente(s) em atraso`,
       detail: 'Cobrança Stripe em modo teste com faturas ou assinaturas atrasadas.',
+      test: true,
     });
   }
 
