@@ -2,7 +2,7 @@
 
 - Status: **EM REVISÃO (PR aberto, CI no SHA exato registrado no relatório da rodada; sem merge e sem deploy)**
 - Data: 2026-12-28
-- Base: `main` `dd997cf97710eeda27af2e2895479e1bd47c045c`
+- Base: `main` `dd997cf97710eeda27af2e2895479e1bd47c045c` (sincronizado com `main` `204e8d7f` após o merge do #454; o diff do #454 era apenas documentação viva)
 - Estende: ADR 0438 (canal do dono no WhatsApp, fase 1 simulada), ADR 0440/0442 (ficha de identidade e projeção somente leitura), ADR 0443 (console do dono somente leitura), ADR 0434 (documentação viva)
 - Direção do Aranha (2026-12-28): sidebar atual é a SEDE; abaixo dela, nova seção **MEU ESCRITÓRIO** para o dono conectar as coisas dele em linguagem simples. WhatsApp do dono, conectores gentis (leitura primeiro, revogáveis, auditados), e-mail/Gmail e outros aplicativos do pacote, cada um com estado honesto: conectado, não configurado ou simulado. Nunca fingir conexão real.
 
