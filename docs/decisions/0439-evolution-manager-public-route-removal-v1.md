@@ -1,6 +1,6 @@
 # ADR 0439 — Fechamento da rota pública do Manager da Evolution
 
-- Status: **ACEITO — ROTA PÚBLICA REMOVIDA DO TRAEFIK; MANAGER SOMENTE LOOPBACK**
+- Status: **ACEITO — ROTA PÚBLICA REMOVIDA E PROVADA EM PRODUÇÃO; MANAGER SOMENTE LOOPBACK**
 - Data: 2026-12-28
 - Base: `main` `1245b5b63d8bd8777ec0e3eace9127e58447e536`
 - Relaciona: ADR 0006 (Evolution atrás do Messaging Gateway), ADR 0013 (gateway inbound privado), ADR 0022 (outbound privado), ADR 0025 (Origin privado), ADR 0046 (superfícies de operador protegidas), ADR 0434 (documentação viva)
@@ -38,3 +38,12 @@ O rollback é a restauração do arquivo `manager.yml` a partir do backup da VPS
 - O acesso do operador (Aranha) passa a ser por túnel SSH/loopback ou console do Portainer na VPS.
 - Cloudflare Access deixa de ser pré-requisito para este hostname enquanto não houver rota pública; o registro DNS pode ser removido pelo operador quando conveniente, sem efeito sobre o serviço.
 - Nenhuma migração, mudança de dados, envio, gasto, preço, governança de IA ou alteração de Paperclip/Core/Web/Escritório é executada por esta decisão.
+
+## 6. Execução e evidência (2026-12-28)
+
+- Backup na VPS: `/opt/wandora/backups/manager-hardening-20261228T120722Z` (0700), com `manager.yml` (0600), hash SHA-256 `241578d0a15bfe5027483adcee4877542a7b5f52faa45efd2e79c8f8eaf35450` igual ao arquivo de origem, lista do diretório dinâmico e routers públicos antes da remoção.
+- Aplicação: remoção de `/opt/wandora/stacks/traefik/dynamic/manager.yml`; o Traefik recarregou por `watch` sem reiniciar; helper temporário removido.
+- Externo, sem autenticação: `https://manager.wandora.com.br/`, `/manager`, `/manager/login` e `/instance/fetchInstances` → HTTP **404** (`404 page not found` do Traefik, sem router). Antes: 200 no root, 301/200 no Manager e 401 na API sem chave.
+- Interno: loopback `127.0.0.1:8080` do container Evolution → root 200 e `/manager/login` 200 HTML; `wandora-messaging-gateway` → `http://wandora-evolution:8080/` 200; gateway `/healthz` 200; webhook da instância continua `http://wandora-messaging-gateway:8787` (`enabled=true`, `MESSAGES_UPSERT`) e instância `wandora-lab-01` segue `connectionStatus=open`.
+- Intactos (antes = depois): `wandora-core`, `wandora-web`, `wandora-platform-admin`, `wandora-elus360-activation`, `wandora-paperclip`, `wandora-evolution`, `wandora-messaging-gateway` e `wandora-traefik` running healthy, `restarts=0`, mesmo `started_at` e mesmas imagens; `/healthz` e `/readyz` do Core 200, Escritório interno `/healthz` e `/readyz` 200; `https://app.wandora.com.br/` 200 e `/login` 200; `control.wandora.com.br` e `/escritorio/` 302 para Cloudflare Access; contagens do Core/Postgres, migração 021 e Paperclip idênticas.
+- A chave da API Evolution não foi lida, exposta, rotacionada nem usada; não há evidência de comprometimento. O aviso de ACME para `memo.elus360.com.br` no log do Traefik durante o reload é de zona DNS fora do token atual e não afeta o certificado válido nem esta rota; fica como observação separada.

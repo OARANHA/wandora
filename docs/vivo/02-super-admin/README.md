@@ -9,6 +9,7 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 - Ações auditadas: pausar/liberar empresa, aplicar pacote de segmento, ativar/desativar o plugin ELUS360 com Ask first, ligar/desligar conector com guardas e trocar o modelo por agente dentro da allow-list.
 - Checkout ELUS360 de teste por empresa (versão em produção ainda sem coleta de perfil) e webhook real de teste.
 - Console Paperclip protegido como superfície operacional de empresas, agentes, plugins, aprovações e segredos.
+- Manager da Evolution (diagnóstico do WhatsApp) sem rota pública: acessível só por túnel SSH/loopback na VPS (ver abaixo).
 
 ## O que está pronto em `main`, aguardando deploy
 
@@ -24,6 +25,17 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 ## Em desenho
 
 - Criação, invisibilidade no app do cliente, bloqueio de mensageria e teto de uso (ADR 0433 §4), não implementação.
+
+## Acesso ao Manager da Evolution
+
+O endereço público `manager.wandora.com.br` não tem mais rota: não abre página nem API pela internet. Para usar o Manager, abra um túnel SSH até a VPS e acesse pelo navegador local:
+
+```sh
+ssh -N -L 18081:127.0.0.1:8081 <operador>@<vps>
+# depois abra: http://127.0.0.1:18081/manager
+```
+
+A porta local 18081 já é aceita pela configuração do Manager. A API privilegiada continua exigindo a chave do Evolution, que nunca deve ir para chat, log, print ou Git. O acesso de diagnóstico direto na VPS é `http://127.0.0.1:8081`. Fonte: ADR 0439.
 
 ## Regras de operação
 
