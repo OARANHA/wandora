@@ -101,6 +101,7 @@ export type PaperclipApprovalActionResponse = {
 
 export interface PaperclipApprovalsClient {
   listPendingApprovals(companyId: string): Promise<unknown[]>;
+  listPendingActionRequests(companyId: string): Promise<unknown[]>;
   listApprovalAudit(companyId: string): Promise<unknown[]>;
   getApproval(approvalId: string): Promise<unknown>;
   approveApproval(approvalId: string): Promise<unknown>;
@@ -113,15 +114,24 @@ type ParsedApproval = {
   id: string;
   companyId: string;
   status: string;
-  toolName: PaperclipApprovalToolName;
   actionRequestId: string;
   createdAt: string;
 };
 
+type ParsedActionRequest = {
+  id: string;
+  companyId: string;
+  status: string;
+  approvalId: string | null;
+  riskLevel: string | null;
+  createdAt: string;
+  canonicalArgumentsSummary: unknown;
+};
+
 type ParsedAuditDetails = {
-  approvalId: string;
+  approvalId: string | null;
   actionRequestId: string;
-  toolName: string;
+  upstreamToolName: string | null;
   argumentsSummary: unknown;
   employeeName: string | null;
 };
@@ -142,9 +152,10 @@ const isoDate = (value: unknown): string | null => {
   return new Date(value).toISOString();
 };
 
-const parseApproval = (value: unknown, expectedCompanyId: string): ParsedApproval | null => {
+const parseApproval = (value: unknown, expectedCompanyId: string, expectedId?: string): ParsedApproval | null => {
   if (!isRecord(value)) return null;
   const id = typeof value.id === 'string' && UUID_RE.test(value.id) ? value.id : null;
+  if (expectedId !== undefined && id !== expectedId) return null;
   const companyId = typeof value.companyId === 'string' && value.companyId === expectedCompanyId
     ? value.companyId
     : null;
@@ -155,8 +166,6 @@ const parseApproval = (value: unknown, expectedCompanyId: string): ParsedApprova
   const payload = value.payload;
   if (!isRecord(payload)) return null;
   if (payload.source !== 'tool_gateway') return null;
-  const toolName = typeof payload.tool === 'string' ? payload.tool : '';
-  if (!ALLOWED_TOOLS.has(toolName)) return null;
   const actionRequestId = typeof payload.actionRequestId === 'string' && UUID_RE.test(payload.actionRequestId)
     ? payload.actionRequestId
     : null;
@@ -165,35 +174,82 @@ const parseApproval = (value: unknown, expectedCompanyId: string): ParsedApprova
     id,
     companyId,
     status,
-    toolName: toolName as PaperclipApprovalToolName,
     actionRequestId,
     createdAt,
   };
 };
 
+const parseActionRequestItem = (value: unknown, expectedCompanyId: string): ParsedActionRequest | null => {
+  if (!isRecord(value) || !isRecord(value.request)) return null;
+  const request = value.request;
+  const id = typeof request.id === 'string' && UUID_RE.test(request.id) ? request.id : null;
+  const companyId = typeof request.companyId === 'string' && request.companyId === expectedCompanyId
+    ? request.companyId
+    : null;
+  const status = nonEmptyString(request.status, 40);
+  const createdAt = isoDate(request.createdAt);
+  if (!id || !companyId || !status || !createdAt) return null;
+  let approvalId: string | null = null;
+  if (request.approvalId !== null && request.approvalId !== undefined) {
+    if (typeof request.approvalId !== 'string' || !UUID_RE.test(request.approvalId)) return null;
+    approvalId = request.approvalId;
+  }
+  const riskLevel = typeof value.riskLevel === 'string' ? value.riskLevel : null;
+  return {
+    id,
+    companyId,
+    status,
+    approvalId,
+    riskLevel,
+    createdAt,
+    canonicalArgumentsSummary: request.canonicalArgumentsSummary,
+  };
+};
+
 const parseAuditEvent = (value: unknown): ParsedAuditDetails | null => {
   if (!isRecord(value) || !isRecord(value.details)) return null;
+  if (value.action !== 'tool_gateway.approval_requested') return null;
   const details = value.details;
-  const approvalId = typeof details.approvalId === 'string' && UUID_RE.test(details.approvalId)
-    ? details.approvalId
-    : null;
   const actionRequestId = typeof details.actionRequestId === 'string' && UUID_RE.test(details.actionRequestId)
     ? details.actionRequestId
     : null;
-  const toolName = typeof details.tool === 'string'
-    ? details.tool
-    : typeof details.toolName === 'string'
-      ? details.toolName
-      : '';
-  if (!approvalId || !actionRequestId || !ALLOWED_TOOLS.has(toolName)) return null;
+  if (!actionRequestId) return null;
+  let approvalId: string | null = null;
+  if (details.approvalId !== null && details.approvalId !== undefined && details.approvalId !== '') {
+    if (typeof details.approvalId !== 'string' || !UUID_RE.test(details.approvalId)) return null;
+    approvalId = details.approvalId;
+  }
+  const upstreamToolName = nonEmptyString(details.upstreamToolName, 200);
   const employeeName = nonEmptyString(value.agentDisplayName, 120);
   return {
     approvalId,
     actionRequestId,
-    toolName,
+    upstreamToolName,
     argumentsSummary: details.argumentsSummary,
     employeeName,
   };
+};
+
+const buildAuditMap = (events: unknown[]): Map<string, ParsedAuditDetails> => {
+  const map = new Map<string, ParsedAuditDetails>();
+  for (const event of events) {
+    const parsed = parseAuditEvent(event);
+    if (!parsed) continue;
+    const existing = map.get(parsed.actionRequestId);
+    if (existing) {
+      if (existing.approvalId !== parsed.approvalId || existing.upstreamToolName !== parsed.upstreamToolName) {
+        map.set(parsed.actionRequestId, { ...existing, upstreamToolName: null });
+      }
+      continue;
+    }
+    map.set(parsed.actionRequestId, parsed);
+  }
+  return map;
+};
+
+const allowedToolFromAudit = (audit: ParsedAuditDetails | undefined): PaperclipApprovalToolName | null => {
+  if (!audit?.upstreamToolName || !ALLOWED_TOOLS.has(audit.upstreamToolName)) return null;
+  return audit.upstreamToolName as PaperclipApprovalToolName;
 };
 
 const parseArguments = (value: unknown): Record<string, unknown> | null => {
@@ -286,24 +342,57 @@ const toolFields = (toolName: PaperclipApprovalToolName, args: Record<string, un
 
 const queueItemFromApproval = (
   approval: ParsedApproval,
-  details: ParsedAuditDetails | undefined,
+  audit: ParsedAuditDetails | undefined,
+  toolName: PaperclipApprovalToolName,
 ): PaperclipApprovalQueueItem => {
-  const args = details ? parseArguments(details.argumentsSummary) : null;
-  const fields = args ? toolFields(approval.toolName, args) : [];
+  const args = audit ? parseArguments(audit.argumentsSummary) : null;
+  const fields = args ? toolFields(toolName, args) : [];
   const detailsAvailable = fields.length > 0;
   return {
     source: 'paperclip',
     approvalId: approval.id,
     actionRequestId: approval.actionRequestId,
-    toolName: approval.toolName,
-    toolLabel: TOOL_LABELS[approval.toolName],
-    title: TOOL_LABELS[approval.toolName],
-    summary: `A funcionária digital pediu autorização para ${TOOL_ACTIONS[approval.toolName]} no CRM ELUS360.`,
-    employeeName: details?.employeeName ?? 'Funcionária digital',
+    toolName,
+    toolLabel: TOOL_LABELS[toolName],
+    title: TOOL_LABELS[toolName],
+    summary: `A funcionária digital pediu autorização para ${TOOL_ACTIONS[toolName]} no CRM ELUS360.`,
+    employeeName: audit?.employeeName ?? 'Funcionária digital',
     fields,
     createdAt: approval.createdAt,
     detailsAvailable,
   };
+};
+
+const queueItemFromActionRequest = (
+  actionRequest: ParsedActionRequest,
+  audit: ParsedAuditDetails | undefined,
+  toolName: PaperclipApprovalToolName,
+): PaperclipApprovalQueueItem => {
+  const args = parseArguments(actionRequest.canonicalArgumentsSummary);
+  const fields = args ? toolFields(toolName, args) : [];
+  const detailsAvailable = fields.length > 0;
+  return {
+    source: 'paperclip',
+    approvalId: actionRequest.id,
+    actionRequestId: actionRequest.id,
+    toolName,
+    toolLabel: TOOL_LABELS[toolName],
+    title: TOOL_LABELS[toolName],
+    summary: `A funcionária digital pediu autorização para ${TOOL_ACTIONS[toolName]} no CRM ELUS360.`,
+    employeeName: audit?.employeeName ?? 'Funcionária digital',
+    fields,
+    createdAt: actionRequest.createdAt,
+    detailsAvailable,
+  };
+};
+
+const executionStatusFromAction = (status: string): 'executed' | 'failed' | 'pending' => {
+  if (status === 'executed') return 'executed';
+  if (status === 'failed') return 'failed';
+  if (status === 'rejected' || status === 'denied' || status === 'cancelled' || status === 'expired') {
+    throw new PaperclipApprovalsClientError('conflict', 'Paperclip action was already decided.');
+  }
+  return 'pending';
 };
 
 const mapClientError = (error: unknown): PaperclipApprovalError => {
@@ -372,6 +461,16 @@ export function createPaperclipApprovalsClient(deps: {
         throw new PaperclipApprovalsClientError('invalid-response', 'Paperclip approvals list is invalid.');
       }
       return payload;
+    },
+    async listPendingActionRequests(companyId) {
+      const payload = await request(
+        'GET',
+        `/api/companies/${encoded(companyId)}/tools/action-requests?status=pending`,
+      );
+      if (!isRecord(payload) || !Array.isArray(payload.actionRequests)) {
+        throw new PaperclipApprovalsClientError('invalid-response', 'Paperclip action request list is invalid.');
+      }
+      return payload.actionRequests;
     },
     async listApprovalAudit(companyId) {
       const payload = await request(
@@ -528,28 +627,59 @@ export class PaperclipApprovalService {
     return companyRef;
   }
 
-  private async readApprovalDetails(
-    companyRef: string,
-    approvals: ParsedApproval[],
-  ): Promise<Map<string, ParsedAuditDetails>> {
-    const map = new Map<string, ParsedAuditDetails>();
-    if (approvals.length === 0) return map;
+  private async readAuditMap(companyRef: string): Promise<Map<string, ParsedAuditDetails>> {
     let events: unknown[];
     try {
       events = await this.client.listApprovalAudit(companyRef);
     } catch (error) {
-      if (error instanceof PaperclipApprovalsClientError && error.code === 'unavailable') return map;
       throw mapClientError(error);
     }
-    const expected = new Map(approvals.map((approval) => [approval.id, approval]));
-    for (const event of events) {
-      const parsed = parseAuditEvent(event);
-      if (!parsed) continue;
-      const approval = expected.get(parsed.approvalId);
-      if (!approval || approval.actionRequestId !== parsed.actionRequestId || approval.toolName !== parsed.toolName) continue;
-      if (!map.has(parsed.approvalId)) map.set(parsed.approvalId, parsed);
+    return buildAuditMap(events);
+  }
+
+  private async loadFormalApproval(companyRef: string, decisionId: string): Promise<ParsedApproval | null> {
+    if (!UUID_RE.test(decisionId)) return null;
+    let raw: unknown;
+    try {
+      raw = await this.client.getApproval(decisionId);
+    } catch (error) {
+      if (error instanceof PaperclipApprovalsClientError && error.code === 'not-found') return null;
+      throw mapClientError(error);
     }
-    return map;
+    const approval = parseApproval(raw, companyRef, decisionId);
+    if (!approval) throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+    return approval;
+  }
+
+  private async loadPendingActionRequests(companyRef: string): Promise<ParsedActionRequest[]> {
+    let raw: unknown[];
+    try {
+      raw = await this.client.listPendingActionRequests(companyRef);
+    } catch (error) {
+      throw mapClientError(error);
+    }
+    return raw
+      .map((value) => parseActionRequestItem(value, companyRef))
+      .filter((value): value is ParsedActionRequest => Boolean(value));
+  }
+
+  private async resolveActionOnlyDecision(companyRef: string, actionRequestId: string, auditMap: Map<string, ParsedAuditDetails>): Promise<{
+    audit: ParsedAuditDetails;
+    toolName: PaperclipApprovalToolName;
+    pending: ParsedActionRequest | null;
+  }> {
+    const audit = auditMap.get(actionRequestId);
+    if (!audit || audit.approvalId !== null) {
+      throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+    }
+    const toolName = allowedToolFromAudit(audit);
+    if (!toolName) throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+    const pendingItems = await this.loadPendingActionRequests(companyRef);
+    const pending = pendingItems.find((item) => item.id === actionRequestId && item.status === 'pending') ?? null;
+    if (pending && (pending.approvalId !== null || pending.riskLevel !== 'write')) {
+      throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+    }
+    return { audit, toolName, pending };
   }
 
   async listPendingApprovals(args: {
@@ -563,33 +693,48 @@ export class PaperclipApprovalService {
     });
     if (!companyRef) return [];
 
-    let raw: unknown[];
+    let rawApprovals: unknown[];
+    let rawActionRequests: unknown[];
     try {
-      raw = await this.client.listPendingApprovals(companyRef);
+      [rawApprovals, rawActionRequests] = await Promise.all([
+        this.client.listPendingApprovals(companyRef),
+        this.client.listPendingActionRequests(companyRef),
+      ]);
     } catch (error) {
       throw mapClientError(error);
     }
-    const approvals = raw
+    const approvals = rawApprovals
       .map((value) => parseApproval(value, companyRef))
       .filter((value): value is ParsedApproval => Boolean(value))
       .filter((approval) => approval.status === 'pending');
-    const details = await this.readApprovalDetails(companyRef, approvals);
-    return approvals
-      .map((approval) => queueItemFromApproval(approval, details.get(approval.id)))
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  }
+    const actionRequests = rawActionRequests
+      .map((value) => parseActionRequestItem(value, companyRef))
+      .filter((value): value is ParsedActionRequest => Boolean(value))
+      .filter((action) => action.status === 'pending')
+      .filter((action) => action.approvalId === null)
+      .filter((action) => action.riskLevel === 'write');
+    if (approvals.length === 0 && actionRequests.length === 0) return [];
 
-  private async loadEligibleApproval(companyRef: string, approvalId: string): Promise<ParsedApproval> {
-    if (!UUID_RE.test(approvalId)) throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
-    let raw: unknown;
-    try {
-      raw = await this.client.getApproval(approvalId);
-    } catch (error) {
-      throw mapClientError(error);
+    const auditMap = await this.readAuditMap(companyRef);
+    const items: PaperclipApprovalQueueItem[] = [];
+    const formalActionIds = new Set<string>();
+    for (const approval of approvals) {
+      const audit = auditMap.get(approval.actionRequestId);
+      if (!audit || audit.approvalId !== approval.id) continue;
+      const toolName = allowedToolFromAudit(audit);
+      if (!toolName) continue;
+      formalActionIds.add(approval.actionRequestId);
+      items.push(queueItemFromApproval(approval, audit, toolName));
     }
-    const approval = parseApproval(raw, companyRef);
-    if (!approval) throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
-    return approval;
+    for (const action of actionRequests) {
+      if (formalActionIds.has(action.id)) continue;
+      const audit = auditMap.get(action.id);
+      if (!audit || audit.approvalId !== null) continue;
+      const toolName = allowedToolFromAudit(audit);
+      if (!toolName) continue;
+      items.push(queueItemFromActionRequest(action, audit, toolName));
+    }
+    return items.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
   private async auditDecision(args: {
@@ -634,53 +779,96 @@ export class PaperclipApprovalService {
       return ref;
     });
 
-    const approval = await this.loadEligibleApproval(companyRef, args.approvalId);
-    if (approval.status === 'rejected' || approval.status === 'cancelled') {
-      throw new PaperclipApprovalError('already-decided', 409, 'Esta aprovação já foi recusada.');
+    const formal = await this.loadFormalApproval(companyRef, args.approvalId);
+    if (formal) {
+      if (formal.status === 'rejected' || formal.status === 'cancelled') {
+        throw new PaperclipApprovalError('already-decided', 409, 'Esta aprovação já foi recusada.');
+      }
+      if (formal.status !== 'pending' && formal.status !== 'approved') {
+        throw new PaperclipApprovalError('approval-not-pending', 409, 'Esta aprovação não está mais pendente.');
+      }
+      const auditMap = await this.readAuditMap(companyRef);
+      const audit = auditMap.get(formal.actionRequestId);
+      if (!audit || audit.approvalId !== formal.id) {
+        throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+      }
+      const toolName = allowedToolFromAudit(audit);
+      if (!toolName) throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+      const parsedArgs = parseArguments(audit.argumentsSummary);
+      const fields = parsedArgs ? toolFields(toolName, parsedArgs) : [];
+      if (!parsedArgs || fields.length === 0) {
+        throw new PaperclipApprovalError(
+          'details-unavailable',
+          409,
+          'Não foi possível carregar o que será gravado; atualize a fila antes de aprovar.',
+        );
+      }
+
+      const alreadyDecided = formal.status === 'approved';
+      let executionStatus: 'executed' | 'failed' | 'pending' = 'pending';
+      try {
+        if (!alreadyDecided) await this.client.approveApproval(formal.id);
+        const action = await this.client.approveActionRequest(companyRef, formal.actionRequestId);
+        executionStatus = executionStatusFromAction(action.status);
+      } catch (error) {
+        throw mapClientError(error);
+      }
+
+      await this.auditDecision({
+        organizationId: args.organizationId,
+        actorUserId,
+        toolName,
+        approvalId: formal.id,
+        decision: 'approve',
+        occurredAt: this.now(),
+      });
+      return {
+        status: 'approved',
+        approvalId: formal.id,
+        actionRequestId: formal.actionRequestId,
+        toolName,
+        alreadyDecided,
+        executionStatus,
+      };
     }
-    if (approval.status !== 'pending' && approval.status !== 'approved') {
-      throw new PaperclipApprovalError('approval-not-pending', 409, 'Esta aprovação não está mais pendente.');
-    }
-    const details = await this.readApprovalDetails(companyRef, [approval]);
-    const detail = details.get(approval.id);
-    const argsPresent = detail ? queueItemFromApproval(approval, detail).detailsAvailable : false;
-    if (!argsPresent) {
+
+    const auditMap = await this.readAuditMap(companyRef);
+    const { audit, toolName, pending } = await this.resolveActionOnlyDecision(
+      companyRef,
+      args.approvalId,
+      auditMap,
+    );
+    const detailsSource = pending ? pending.canonicalArgumentsSummary : audit.argumentsSummary;
+    const parsedArgs = parseArguments(detailsSource);
+    const fields = parsedArgs ? toolFields(toolName, parsedArgs) : [];
+    if (!parsedArgs || fields.length === 0) {
       throw new PaperclipApprovalError(
         'details-unavailable',
         409,
         'Não foi possível carregar o que será gravado; atualize a fila antes de aprovar.',
       );
     }
-
-    const alreadyDecided = approval.status === 'approved';
+    const alreadyDecided = pending === null;
     let executionStatus: 'executed' | 'failed' | 'pending' = 'pending';
     try {
-      if (!alreadyDecided) await this.client.approveApproval(approval.id);
-      const action = await this.client.approveActionRequest(companyRef, approval.actionRequestId);
-      if (action.status === 'executed') executionStatus = 'executed';
-      else if (action.status === 'failed') executionStatus = 'failed';
-      else if (action.status === 'rejected' || action.status === 'denied') {
-        throw new PaperclipApprovalsClientError('conflict', 'Paperclip action was already declined.');
-      } else {
-        executionStatus = 'pending';
-      }
+      const action = await this.client.approveActionRequest(companyRef, args.approvalId);
+      executionStatus = executionStatusFromAction(action.status);
     } catch (error) {
       throw mapClientError(error);
     }
-
     await this.auditDecision({
       organizationId: args.organizationId,
       actorUserId,
-      toolName: approval.toolName,
-      approvalId: approval.id,
+      toolName,
+      approvalId: args.approvalId,
       decision: 'approve',
       occurredAt: this.now(),
     });
     return {
       status: 'approved',
-      approvalId: approval.id,
-      actionRequestId: approval.actionRequestId,
-      toolName: approval.toolName,
+      approvalId: args.approvalId,
+      actionRequestId: args.approvalId,
+      toolName,
       alreadyDecided,
       executionStatus,
     };
@@ -699,41 +887,81 @@ export class PaperclipApprovalService {
       return ref;
     });
 
-    const approval = await this.loadEligibleApproval(companyRef, args.approvalId);
-    if (approval.status === 'approved') {
-      throw new PaperclipApprovalError('already-decided', 409, 'Esta aprovação já foi aprovada e não pode ser recusada.');
-    }
-    if (approval.status === 'cancelled') {
-      throw new PaperclipApprovalError('already-decided', 409, 'Esta aprovação foi retirada.');
-    }
-    if (approval.status !== 'pending' && approval.status !== 'revision_requested' && approval.status !== 'rejected') {
-      throw new PaperclipApprovalError('approval-not-pending', 409, 'Esta aprovação não está mais pendente.');
+    const formal = await this.loadFormalApproval(companyRef, args.approvalId);
+    if (formal) {
+      if (formal.status === 'approved') {
+        throw new PaperclipApprovalError('already-decided', 409, 'Esta aprovação já foi aprovada e não pode ser recusada.');
+      }
+      if (formal.status === 'cancelled') {
+        throw new PaperclipApprovalError('already-decided', 409, 'Esta aprovação foi retirada.');
+      }
+      if (formal.status !== 'pending' && formal.status !== 'revision_requested' && formal.status !== 'rejected') {
+        throw new PaperclipApprovalError('approval-not-pending', 409, 'Esta aprovação não está mais pendente.');
+      }
+      const auditMap = await this.readAuditMap(companyRef);
+      const audit = auditMap.get(formal.actionRequestId);
+      if (!audit || audit.approvalId !== formal.id) {
+        throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+      }
+      const toolName = allowedToolFromAudit(audit);
+      if (!toolName) throw new PaperclipApprovalError('not-found', 404, 'Aprovação não encontrada.');
+
+      const alreadyDecided = formal.status === 'rejected';
+      try {
+        const action = await this.client.declineActionRequest(companyRef, formal.actionRequestId);
+        if (action.status === 'approved' || action.status === 'executing' || action.status === 'executed' || action.status === 'failed') {
+          throw new PaperclipApprovalsClientError('conflict', 'Paperclip action was already approved.');
+        }
+        if (!alreadyDecided) await this.client.rejectApproval(formal.id);
+      } catch (error) {
+        throw mapClientError(error);
+      }
+
+      await this.auditDecision({
+        organizationId: args.organizationId,
+        actorUserId,
+        toolName,
+        approvalId: formal.id,
+        decision: 'reject',
+        occurredAt: this.now(),
+      });
+      return {
+        status: 'rejected',
+        approvalId: formal.id,
+        actionRequestId: formal.actionRequestId,
+        toolName,
+        alreadyDecided,
+      };
     }
 
-    const alreadyDecided = approval.status === 'rejected';
+    const auditMap = await this.readAuditMap(companyRef);
+    const { toolName, pending } = await this.resolveActionOnlyDecision(
+      companyRef,
+      args.approvalId,
+      auditMap,
+    );
+    const alreadyDecided = pending === null;
     try {
-      const action = await this.client.declineActionRequest(companyRef, approval.actionRequestId);
-      if (action.status === 'approved' || action.status === 'executing' || action.status === 'executed') {
+      const action = await this.client.declineActionRequest(companyRef, args.approvalId);
+      if (action.status === 'approved' || action.status === 'executing' || action.status === 'executed' || action.status === 'failed') {
         throw new PaperclipApprovalsClientError('conflict', 'Paperclip action was already approved.');
       }
-      if (!alreadyDecided) await this.client.rejectApproval(approval.id);
     } catch (error) {
       throw mapClientError(error);
     }
-
     await this.auditDecision({
       organizationId: args.organizationId,
       actorUserId,
-      toolName: approval.toolName,
-      approvalId: approval.id,
+      toolName,
+      approvalId: args.approvalId,
       decision: 'reject',
       occurredAt: this.now(),
     });
     return {
       status: 'rejected',
-      approvalId: approval.id,
-      actionRequestId: approval.actionRequestId,
-      toolName: approval.toolName,
+      approvalId: args.approvalId,
+      actionRequestId: args.approvalId,
+      toolName,
       alreadyDecided,
     };
   }

@@ -22,6 +22,7 @@ test('client calls only the canonical private Paperclip routes with bearer auth 
       body: init?.body ? JSON.parse(String(init.body)) : null,
     });
     if (url.pathname.endsWith('/approvals')) return json([{ id: APPROVAL }]);
+    if (url.pathname.endsWith('/tools/action-requests')) return json({ actionRequests: [{ request: { id: ACTION } }] });
     if (url.pathname === '/api/tool-gateway/audit') return json({ events: [] });
     if (url.pathname.startsWith('/api/tool-gateway/action-requests/')) return json({ status: 'executed' });
     return json({ id: APPROVAL, status: 'pending' });
@@ -31,6 +32,7 @@ test('client calls only the canonical private Paperclip routes with bearer auth 
   });
 
   assert.deepEqual(await client.listPendingApprovals(COMPANY), [{ id: APPROVAL }]);
+  assert.deepEqual(await client.listPendingActionRequests(COMPANY), [{ request: { id: ACTION } }]);
   assert.deepEqual(await client.listApprovalAudit(COMPANY), []);
   await client.getApproval(APPROVAL);
   await client.approveApproval(APPROVAL);
@@ -40,6 +42,7 @@ test('client calls only the canonical private Paperclip routes with bearer auth 
 
   assert.deepEqual(seen.map((call) => [call.method, call.path]), [
     ['GET', `/api/companies/${COMPANY}/approvals?status=pending`],
+    ['GET', `/api/companies/${COMPANY}/tools/action-requests?status=pending`],
     ['GET', `/api/tool-gateway/audit?companyId=${COMPANY}&outcome=asked_first&limit=100&window=all`],
     ['GET', `/api/approvals/${APPROVAL}`],
     ['POST', `/api/approvals/${APPROVAL}/approve`],
@@ -48,8 +51,8 @@ test('client calls only the canonical private Paperclip routes with bearer auth 
     ['POST', `/api/tool-gateway/action-requests/${ACTION}/decline`],
   ]);
   assert.ok(seen.every((call) => call.auth === `Bearer ${TOKEN}`));
-  assert.deepEqual(seen[5]?.body, { companyId: COMPANY });
   assert.deepEqual(seen[6]?.body, { companyId: COMPANY });
+  assert.deepEqual(seen[7]?.body, { companyId: COMPANY });
 });
 
 test('client maps auth, missing, conflict, invalid-response and network failures without leaking the token', async () => {
@@ -73,6 +76,10 @@ test('client maps auth, missing, conflict, invalid-response and network failures
   );
   await assert.rejects(
     () => make(async () => json({ not: 'array' })).listPendingApprovals(COMPANY),
+    (error) => error instanceof PaperclipApprovalsClientError && error.code === 'invalid-response',
+  );
+  await assert.rejects(
+    () => make(async () => json({ actionRequests: 'bad' })).listPendingActionRequests(COMPANY),
     (error) => error instanceof PaperclipApprovalsClientError && error.code === 'invalid-response',
   );
   await assert.rejects(

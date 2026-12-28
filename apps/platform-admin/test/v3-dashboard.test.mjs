@@ -317,6 +317,175 @@ test('Escritório recusa escrita com auditoria e só aprova tool gateway após e
   assert.equal(raw.includes('operator-token-test'), false);
 });
 
+test('Escritório aprova e recusa action-request Ask first com a mesma auditoria, sem executar ao recusar', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-action-request-'));
+  const auditFile = join(dir, 'audit.jsonl');
+  const companyId = 'company-a';
+  const actionApprove = '431c2546-a538-4965-ac2e-87ed320aa708';
+  const actionReject = 'd91056bb-00f9-40f6-b824-f8f823987516';
+  const actionNoDetails = 'b5cd8fb8-ffe4-4c0e-b3ea-c3b077213218';
+  const statuses = new Map([
+    [actionApprove, 'pending'],
+    [actionReject, 'pending'],
+    [actionNoDetails, 'pending'],
+  ]);
+  const executeCounts = new Map([[actionApprove, 0], [actionReject, 0], [actionNoDetails, 0]]);
+  const calls = [];
+  const actionItem = (id, summary) => ({
+    request: {
+      id,
+      companyId,
+      status: 'pending',
+      approvalId: null,
+      canonicalArgumentsSummary: summary,
+      requestedByAgentId: '96aa56f8-2b85-4585-92ce-540d5e890daf',
+      createdAt: '2026-12-27T08:03:00.000Z',
+    },
+    toolName: 'app.app-gallery-plugin-77616e646f72612e656c75733336302d7631-elus360--c17e0305:elus360-create-task',
+    riskLevel: 'write',
+  });
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    const body = init?.body ? JSON.parse(init.body) : null;
+    calls.push({ method: init?.method, path, body });
+    if (path.startsWith('/api/approvals/')) return jsonResponse({}, 404);
+    if (path === '/api/tool-gateway/audit') {
+      return jsonResponse({
+        events: [
+          {
+            action: 'tool_gateway.approval_requested',
+            agentDisplayName: 'Ana',
+            details: {
+              approvalId: null,
+              actionRequestId: actionApprove,
+              upstreamToolName: 'elus360_create_task',
+              argumentsSummary: { summary: JSON.stringify({ title: 'Tarefa aprovada', priority: 'high' }) },
+            },
+          },
+          {
+            action: 'tool_gateway.approval_requested',
+            agentDisplayName: 'Ana',
+            details: {
+              approvalId: null,
+              actionRequestId: actionReject,
+              upstreamToolName: 'elus360_update_lead',
+              argumentsSummary: { summary: JSON.stringify({ lead_id: 'lead-1', title: 'Lead atualizado' }) },
+            },
+          },
+          {
+            action: 'tool_gateway.approval_requested',
+            agentDisplayName: 'Ana',
+            details: {
+              approvalId: null,
+              actionRequestId: actionNoDetails,
+              upstreamToolName: 'elus360_create_task',
+              argumentsSummary: null,
+            },
+          },
+        ],
+      });
+    }
+    if (path === `/api/companies/${companyId}/tools/action-requests`) {
+      const items = [actionApprove, actionReject, actionNoDetails]
+        .filter((id) => statuses.get(id) === 'pending')
+        .map((id) => actionItem(
+          id,
+          id === actionNoDetails
+            ? null
+            : {
+                summary: JSON.stringify(id === actionApprove
+                  ? { title: 'Tarefa aprovada', priority: 'high' }
+                  : { lead_id: 'lead-1', title: 'Lead atualizado' }),
+              },
+        ));
+      return jsonResponse({ actionRequests: items });
+    }
+    const approveMatch = /^\/api\/tool-gateway\/action-requests\/([^/]+)\/approve$/.exec(path);
+    if (approveMatch) {
+      const id = approveMatch[1];
+      if (statuses.get(id) === 'rejected') return jsonResponse({ error: 'not pending' }, 409);
+      if (statuses.get(id) === 'pending') {
+        statuses.set(id, 'executed');
+        executeCounts.set(id, executeCounts.get(id) + 1);
+      }
+      return jsonResponse({ status: statuses.get(id) });
+    }
+    const declineMatch = /^\/api\/tool-gateway\/action-requests\/([^/]+)\/decline$/.exec(path);
+    if (declineMatch) {
+      const id = declineMatch[1];
+      if (['approved', 'executing', 'executed', 'failed'].includes(statuses.get(id))) {
+        return jsonResponse({ error: 'already approved' }, 409);
+      }
+      if (statuses.get(id) === 'pending') statuses.set(id, 'rejected');
+      return jsonResponse({ status: statuses.get(id) });
+    }
+    return jsonResponse({}, 404);
+  };
+  const service = createActionService({
+    apiBase: 'http://paperclip.test',
+    getToken: () => 'operator-token-test',
+    auditFile,
+    fetchImpl: mockFetch,
+    now: () => new Date(nowMs),
+  });
+  const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
+
+  const rejected = await service.rejectApproval({
+    actor,
+    approvalId: actionReject,
+    companyId,
+    decisionNote: 'dados errados',
+  });
+  assert.equal(rejected.result.status, 'rejected');
+  assert.equal(rejected.result.actionRequest, true);
+  assert.equal(rejected.result.alreadyRejected, false);
+  assert.equal(rejected.audit.action, 'approval.reject');
+  assert.equal(rejected.audit.target.id, actionReject);
+  assert.equal(statuses.get(actionReject), 'rejected');
+  assert.equal(executeCounts.get(actionReject), 0);
+  const decline = calls.find((call) => call.path.endsWith(`/action-requests/${actionReject}/decline`));
+  assert.deepEqual(decline.body, { companyId, reason: 'dados errados' });
+  assert.equal(calls.some((call) => call.path.startsWith('/api/approvals/') && call.method === 'POST'), false);
+
+  const replayReject = await service.rejectApproval({ actor, approvalId: actionReject, companyId });
+  assert.equal(replayReject.result.alreadyRejected, true);
+  assert.equal(executeCounts.get(actionReject), 0);
+
+  const approved = await service.approveApproval({ actor, approvalId: actionApprove, companyId });
+  assert.equal(approved.result.status, 'approved');
+  assert.equal(approved.result.actionRequest, true);
+  assert.equal(approved.result.executionStatus, 'executed');
+  assert.equal(approved.result.alreadyApproved, false);
+  assert.equal(approved.audit.action, 'approval.approve');
+  assert.equal(approved.audit.target.id, actionApprove);
+  assert.equal(statuses.get(actionApprove), 'executed');
+  assert.equal(executeCounts.get(actionApprove), 1);
+  const approveCall = calls.find((call) => call.path.endsWith(`/action-requests/${actionApprove}/approve`));
+  assert.deepEqual(approveCall.body, { companyId });
+
+  const replayApprove = await service.approveApproval({ actor, approvalId: actionApprove, companyId });
+  assert.equal(replayApprove.result.alreadyApproved, true);
+  assert.equal(replayApprove.result.executionStatus, 'executed');
+  assert.equal(executeCounts.get(actionApprove), 1);
+
+  await assert.rejects(
+    () => service.approveApproval({ actor, approvalId: actionNoDetails, companyId }),
+    (error) => error.code === 'details-unavailable' && error.status === 409,
+  );
+  assert.equal(statuses.get(actionNoDetails), 'pending');
+  assert.equal(executeCounts.get(actionNoDetails), 0);
+
+  await assert.rejects(
+    () => service.rejectApproval({ actor, approvalId: 'action-from-other-company', companyId }),
+    (error) => error.code === 'not-found' && error.status === 404,
+  );
+
+  const raw = await readFile(auditFile, 'utf8');
+  assert.equal(raw.includes('operator-token-test'), false);
+  assert.ok(raw.includes('"action":"approval.reject"'));
+  assert.ok(raw.includes('"action":"approval.approve"'));
+});
+
 test('ator inválido ou sem subject+email é recusado fail-closed antes de qualquer escrita', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'wandora-actor-'));
   const auditFile = join(dir, 'audit.jsonl');

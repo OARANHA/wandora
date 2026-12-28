@@ -1,0 +1,43 @@
+{
+  "login": {
+    "status": 200,
+    "body": "<redacted synthetic access token>"
+  },
+  "session": {
+    "status": 200,
+    "body": "{\"platformOperator\":true}"
+  },
+  "office": {
+    "status": 200,
+    "found": true,
+    "approvalFields": {
+      "approvals": [],
+      "pendingApprovals": null,
+      "approvalCount": null
+    },
+    "bodyKeys": [
+      "generatedAt",
+      "plugins",
+      "companies",
+      "summary",
+      "packages",
+      "packageAssignments",
+      "billing",
+      "disk",
+      "alerts",
+      "refresh"
+    ]
+  },
+  "audit_before": {
+    "status": 200,
+    "body": "{\"entries\":[]}"
+  },
+  "reject_action_request_id": {
+    "status": 404,
+    "body": "{\"error\":\"not-found\",\"message\":\"Recurso não encontrado no Paperclip.\"}"
+  },
+  "audit_after": {
+    "status": 200,
+    "body": "{\"entries\":[]}"
+  }
+}
