@@ -1,6 +1,6 @@
 # Changelog vendável da Wandora
 
-Última reconciliação: **2026-12-28** (deploy da janela de 28/12 ~09:41 UTC sobre `main 349c1ad1`: Core, Web e Escritório com #431–#436 em produção; #437 apenas documentação).
+Última reconciliação: **2026-12-28** (deploy da janela de 28/12 ~11:41 UTC sobre `main dbf4c90b`: Core, Web e Escritório com #439–#441 em produção; #437/#438 apenas documentação).
 
 Este changelog começa na reconciliação de 2026-12-28. O histórico anterior está nos ADRs e no repositório.
 
@@ -38,6 +38,8 @@ A base de conhecimento da empresa é oficial e versionada, mas **não é um pipe
 | Checkout de teste coleta o perfil da empresa para o provisionamento pós-checkout em modo teste (sem PII na auditoria). | Super admin / operação | ADR 0431; PR #433; deploy 28/12; Stripe somente teste |
 | Core com o modelo padrão global normalizado para `deepseek-ai/DeepSeek-V4.1-Flash-1214` (ADR 0429), mantendo 1017 na allow-list. | Super admin / operação | ADR 0429; runtime 28/12 após deploy |
 | Código da fila de aprovações e da ponte Paperclip instalado em Core/Web (#431/#432), com a ponte e o envio real **desligados** em produção; nenhuma decisão real executada. | Operação interna | ADR 0430; runtime 28/12 |
+| Remediação de permissões dos setores internos no Paperclip (v1 parcial, #439): ficha de identidade trata permissão ilegível como negada e alerta o resíduo de `tasks:assign` por `simple_default`; script de remediação versionado no Escritório. Parcial: `canAssignTasks` efetivo segue `true` por `simple_default` (bloqueio upstream); não anunciar como concluído. | Super admin / operação | ADR 0436; PR #439; deploy 28/12; runtime 28/12 |
+| Caixa de e-mail por funcionária e canal do dono no WhatsApp (fase 1): esqueletos simulados no Core instalados na imagem de produção, sem provedor, credencial, caixa, domínio/DNS, webhook, rota ou envio real. | Operação interna (código instalado) | ADRs 0437 e 0438; PRs #440/#441; deploy 28/12 |
 
 Ressalvas: o piloto de compra é **somente Stripe teste**, não cria automaticamente a Ana no Core e não configura o provisionamento pós-checkout em produção. Leitura do CRM está provada; as 4 escritas estão configuradas em Ask first, mas ainda não foram executadas com credencial real. A ponte de aprovações Paperclip e o envio supervisionado seguem com flag desligada em produção.
 
@@ -51,17 +53,13 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 ## Em revisão
 
-| O que muda | Evidência | Observação |
-|---|---|---|
-| Remediação de permissões dos setores internos Vendas e General no Paperclip: `canCreateAgents=false` e remoção do grant `tasks:assign`, com config/CLI versionadas, ficha fail-closed e alerta de resíduo. | ADR 0436; PR aberto; escrita oficial de 28/12 com auditoria nativa | Parcial: `canAssignTasks` efetivo segue `true` por `simple_default` do Paperclip v2026.1221.0 (bloqueio upstream documentado). Não anunciar como concluído. |
-| Caixa de e-mail por funcionária (fase 1): desenho completo e esqueleto do adapter estreito no Core com provedor simulado em memória, falha fechada sem provedor, aprovação Ask first do dono, limites de leitura, isolamento por empresa e auditoria de intenção. | ADR 0437; PR aberto; 8/8 testes locais no Core | Só esqueleto simulado: nenhum provedor real, credencial, caixa, domínio/DNS, envio ou integração com o Escritório. Não anunciar como disponível. |
-| Canal do dono no WhatsApp (fase 1): desenho e esqueleto simulado no Core para vínculo dono↔número por código de uso único com hash/TTL/tentativas/revogação e comando `APROVAR`/`RECUSAR <código>` ligado à intenção congelada, com isolamento por empresa, papel `owner`, falha fechada sem provedor e auditoria sem PII. | ADR 0438; PR aberto; 11/11 testes locais no Core | Só esqueleto simulado: nenhum provedor Meta, credencial, webhook, rota, tabela, envio real ou tela no app/Escritório. Não anunciar como disponível. |
+Nenhum item no momento.
 
 ## Em desenho / não iniciado
 
 - Criação guardada de auxiliares, invisibilidade no app do cliente, regra de nunca falar com dono/cliente, teto de uso e auditoria (ADR 0433 §4).
-- Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core (ADR 0437); provedor real, caixa, domínio/DNS e ficha no Escritório ficam para a fatia seguinte. Canal Telegram e áudio/STT seguem não iniciados.
-- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core (ADR 0438); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app/Escritório ficam para as fatias seguintes.
+- Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core em produção (ADR 0437, deploy 28/12); provedor real, caixa, domínio/DNS e ficha no Escritório ficam para a fatia seguinte. Canal Telegram e áudio/STT seguem não iniciados.
+- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core em produção (ADR 0438, deploy 28/12); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app/Escritório ficam para as fatias seguintes.
 - Outras frentes registradas em ADR sem implementação ou ativação em produção.
 
 ## Não anunciar como disponível
@@ -72,7 +70,9 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 - **Provisionamento automático após o checkout**: testado em janela, não ativo em produção.
 - **RAG vetorial, embeddings, chunking ou leitura automática de arquivos**: não existe. A base oficial é composta de fatos/regras aprovados e arquivos de evidência privados.
 - **Auxiliares ocultos completos**: a leitura no Escritório está em produção desde 28/12 (#435/#436); criação, invisibilidade no app, bloqueio de mensageria e teto de uso continuam em desenho.
-- **Telegram, áudio/STT e caixa de e-mail da Ana**: não ativos.
+- **Telegram e áudio/STT**: não ativos.
+- **Caixa de e-mail da Ana e canal do dono no WhatsApp**: apenas esqueletos simulados no Core (#440/#441), sem provedor, credencial, caixa, DNS, webhook, rota ou envio real.
+- **Remediação de permissões do Paperclip (#439) como concluída**: parcial; `canAssignTasks` efetivo segue `true` por `simple_default` do Paperclip v2026.1221.0 (bloqueio upstream documentado).
 - **Prontuários/dados clínicos no CRM ou na IA**: fora da camada comercial; não oferecer como integração.
 
 ## Base de produção reconciliada
