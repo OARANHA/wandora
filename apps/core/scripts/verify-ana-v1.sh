@@ -132,6 +132,7 @@ docker run --rm --network "$NET" -v "$CORE:/app" -w /app \
       ! -name "paperclip-execution-service.integration.test.ts" \
       ! -name "paperclip-approvals.integration.test.ts" \
       ! -name "elus360-provisioning.integration.test.ts" \
+      ! -name "human-owner-console.integration.test.ts" \
       -print | sort | tr "\n" " ")"
     test -n "$BASE_TESTS"
     node --import tsx --test --test-concurrency=1 $BASE_TESTS

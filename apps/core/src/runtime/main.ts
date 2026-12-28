@@ -24,6 +24,7 @@ import { HumanDigitalEmployeesReadService } from '../supervision/human-digital-e
 import { HumanStarterWorkforceReadinessService } from '../supervision/human-starter-workforce-readiness.js';
 import { HumanGroundingService } from '../supervision/human-grounding.js';
 import { HumanSupervisionReadService } from '../supervision/human-read.js';
+import { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
 import { HumanSendProposalService } from '../supervision/human-send-proposal.js';
 import {
   PaperclipApprovalService,
@@ -215,6 +216,10 @@ const humanDigitalEmployeeWorkService = organizationAdapterService
   ? organizationAdapterService
   : undefined;
 
+const humanOwnerConsoleService = pool && humanReadService
+  ? new HumanOwnerConsoleReadService(pool, humanReadService)
+  : undefined;
+
 const handleHumanSupervision = humanReadService
   ? createHumanSupervisionHandler(
       humanReadService,
@@ -229,6 +234,7 @@ const handleHumanSupervision = humanReadService
       humanStarterWorkforceReadinessService,
       humanDigitalEmployeeDevelopmentService,
       paperclipApprovalService,
+      humanOwnerConsoleService,
     )
   : undefined;
 

@@ -134,7 +134,7 @@ docker run --rm --network "$NET" -v "$CORE:/app" -w /app \
   -e FIXTURE_DATABASE_URL="postgresql://wandora_fixture_admin_test:${FIXTURE_PASSWORD}@${DB}:5432/${DB_NAME}" \
   -e READINESS_ADMIN_DATABASE_URL="postgresql://wandora_readiness_admin_test:${FIXTURE_PASSWORD}@${DB}:5432/${DB_NAME}" \
   "$NODE_IMAGE" sh -lc \
-  'npm ci --ignore-scripts >/dev/null && npm run typecheck && node --import tsx --test --test-concurrency=1 test/organization-adapter-service.integration.test.ts test/organization-adapter-runtime-e2e.integration.test.ts test/organization-adapter-activation.integration.test.ts test/organization-adapter-work.integration.test.ts test/human-digital-employee-activation-read.integration.test.ts test/paperclip-execution-service.integration.test.ts test/paperclip-approvals.integration.test.ts test/elus360-provisioning.integration.test.ts'
+  'npm ci --ignore-scripts >/dev/null && npm run typecheck && node --import tsx --test --test-concurrency=1 test/organization-adapter-service.integration.test.ts test/human-owner-console.integration.test.ts test/organization-adapter-runtime-e2e.integration.test.ts test/organization-adapter-activation.integration.test.ts test/organization-adapter-work.integration.test.ts test/human-digital-employee-activation-read.integration.test.ts test/paperclip-execution-service.integration.test.ts test/paperclip-approvals.integration.test.ts test/elus360-provisioning.integration.test.ts'
 
 echo "ORGANIZATION_ADAPTER_SERVICE_CONTRACT_V1_VERIFY_OK"
 echo "ORGANIZATION_ADAPTER_RUNTIME_E2E_V1_VERIFY_OK"

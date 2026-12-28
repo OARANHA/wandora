@@ -10,6 +10,17 @@ Para quem vai usar a Wandora no dia a dia do negócio, sem termos técnicos. O o
 - Ensinar a empresa em **Empresa > Regras da Casa** e **Informações da empresa**: criar, corrigir com histórico, retirar, anexar arquivo privado e baixar.
 - Acompanhar o desenvolvimento da Ana nos 4 marcos: Papel, Comportamento, Prática e Experiência.
 
+## Em revisão, ainda não disponível: painel inicial somente leitura
+
+O PR do **Console do dono v1** (ADR 0443) está em revisão e **não está em produção**. Quando for aprovado e implantado, a página inicial passa a mostrar em linguagem simples:
+
+- **Sua funcionária**: quem trabalha com você, se está ativa ou pausada e que o trabalho é supervisionado.
+- **O que ela fez**: os trabalhos mais recentes registrados para a sua empresa, com estado e prévia do resultado.
+- **Aprovações pendentes**: o que está esperando a sua decisão (a mesma atenção humana que aparece em Trabalho), sem botão de aprovar ou enviar nesta tela.
+- **Plano e ELUS360**: aparece **não informado** enquanto o sistema não tiver uma fonte confiável para o plano da empresa. Nada de valor, preço ou botão de cobrança é inventado.
+
+A tela é somente leitura: não envia mensagens, não altera dados e não mexe em dinheiro. Enquanto o PR não for mergeado e implantado, o painel disponível continua sendo o atual.
+
 ## O que ainda não está disponível (não prometer)
 
 - Fila unificada de **Aprovações** no app. Ela está pronta para deploy, mas ainda não está em produção; hoje a atenção humana aparece em Trabalho.
@@ -17,6 +28,7 @@ Para quem vai usar a Wandora no dia a dia do negócio, sem termos técnicos. O o
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
 - Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
+- Mostrar plano contratado ou inclusão do ELUS360 no app: não há fonte canônica no Core do cliente; o console em revisão mostra **não informado** e não tem cobrança ou pagamento.
 - Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, tela no app nem Escritório; não prometer.
 
 ## Páginas desta camada (a produzir)

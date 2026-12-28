@@ -1,6 +1,6 @@
 # Changelog vendável da Wandora
 
-Última reconciliação: **2026-12-28** (deploy da janela de 28/12 14:34 UTC sobre `main 8653e65`: apenas o Escritório foi reimplantado com o #446, pacotes de nicho v1 fail-closed; Core e Web seguem na mesma imagem de `dbf4c90b`; #444 e #443 já em vigor).
+Última reconciliação: **2026-12-28** (janela de deploy de 28/12 15:10 UTC sobre `main 929a1f5`: Core e Escritório reimplantados com o #447, projeção somente leitura do Core para a ficha de identidade **habilitada** com token de serviço no arquivo montado; o Web segue na imagem de `dbf4c90b` até a próxima janela. Antes, às 14:34 UTC, o Escritório recebeu o #446 (pacotes de nicho v1 fail-closed)).
 
 Este changelog começa na reconciliação de 2026-12-28. O histórico anterior está nos ADRs e no repositório.
 
@@ -43,6 +43,7 @@ A base de conhecimento da empresa é oficial e versionada, mas **não é um pipe
 | Manager da Evolution (WhatsApp) fechado para a internet: a página e a API não respondem mais pelo endereço público (404). O Aranha acessa apenas por túnel SSH para a VPS, na porta local 18081 (`http://127.0.0.1:18081/manager`), ou pelo loopback da VPS; o caminho interno do messaging segue funcionando. | Aranha / operação | ADR 0439; PR #443 mergeado; 404 verificado 28/12 |
 | Ficha de identidade do Escritório mostra a situação do e-mail da funcionária e do canal do dono no WhatsApp em linguagem simples: em produção aparece **Não configurado**, com o que está desligado e o que falta o Aranha decidir para ligar de verdade. Nenhum endereço, número ou vínculo real é inventado. | Super admin / operação | ADR 0440; PR #444; deploy e runtime 28/12 |
 | Pacotes de nicho v1 no Escritório: cards por segmento (elétrica/serviços, loja/comércio, clínica) com o que a equipe interna pode fazer, slots de regra do dono, limites e ferramentas do pacote curado. A capacidade efetiva aparece **bloqueada (fail-closed)** e **não há botão nem rota de ativar/desativar pacote de nicho**; o pacote de ferramentas do segmento e os controles de conector/plugin continuam reais e auditados. | Super admin / operação | ADR 0441; PR #446; deploy 28/12; runtime 28/12 |
+| Projeção somente leitura do Core para a ficha de identidade (ADR 0442): rota interna `/internal/v1/office/identity-services` habilitada no Core e consumida pelo Escritório com token de serviço em arquivo montado e restrito, distinto dos demais segredos. Sem token e com token errado retorna 401; com token retorna 200 no contrato estrito (só simulado ou não configurado, sem telefone, credencial, PII, caixa ou envio real). Em produção não há estado simulado configurado, então a ficha segue **Não configurado**; a projeção está ligada e o caminho interno provado. | Super admin / operação | ADR 0442; PR #447; deploy 28/12 15:10 UTC; evidência local da rota e snapshot |
 
 Ressalvas: o piloto de compra é **somente Stripe teste**, não cria automaticamente a Ana no Core e não configura o provisionamento pós-checkout em produção. Leitura do CRM está provada; as 4 escritas estão configuradas em Ask first, mas ainda não foram executadas com credencial real. A ponte de aprovações Paperclip e o envio supervisionado seguem com flag desligada em produção.
 
@@ -58,7 +59,7 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 | O que muda | Evidência | Observação |
 |---|---|---|
-| **Projeção somente leitura do Core para a ficha de identidade**: o Core expõe ao Escritório, por empresa/agente e atrás de token de serviço no rede interno, apenas o estado **simulado** de e-mail da funcionária (`@simulado.wandora.invalid`) e do canal do dono, no contrato `identityServices` já validado. Sem provedor, credencial, caixa real, número, vínculo, DNS ou envio real; em produção a ficha continua **Não configurado** até deploy e decisão do Aranha. | ADR 0442; testes locais; CI do PR | Simulado não é disponível: não anunciar caixa de e-mail nem WhatsApp do dono como ativos. Dado fora do contrato continua caindo em **não configurado** sem exibição. |
+| **Console do dono leigo v1 (somente leitura)**: o painel inicial passa a mostrar, em linguagem simples, a funcionária, o que ela fez, as aprovações pendentes reais e o plano/ELUS360 como **não informado** (fail-closed). O endpoint `owner-console` é somente leitura, exige vínculo ativo na empresa e foi testado contra 401/403 e vazamento entre empresas; não há botão de envio, aprovação, cobrança ou escrita financeira. | ADR 0443; PR aberto; testes Web/Core em CI | Ainda **não disponível**: só anunciar depois de merge e deploy. Plano/ELUS360 real ainda não tem fonte canônica; não prometer plano, preço ou cobrança no app. |
 
 ## Em desenho / não iniciado
 
@@ -76,7 +77,8 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 - **RAG vetorial, embeddings, chunking ou leitura automática de arquivos**: não existe. A base oficial é composta de fatos/regras aprovados e arquivos de evidência privados.
 - **Auxiliares ocultos completos**: a leitura no Escritório está em produção desde 28/12 (#435/#436); criação, invisibilidade no app, bloqueio de mensageria e teto de uso continuam em desenho.
 - **Telegram e áudio/STT**: não ativos.
-- **Caixa de e-mail da Ana e canal do dono no WhatsApp**: apenas esqueletos simulados no Core (#440/#441) e projeção somente leitura simulada em revisão (#ADR 0442), sem provedor, credencial, caixa real, número, DNS, webhook, vínculo ou envio real.
+- **Caixa de e-mail da Ana e canal do dono no WhatsApp**: apenas esqueletos simulados no Core (#440/#441) e projeção somente leitura simulada instalada em produção (#447) mas sem nenhum estado simulado configurado; sem provedor, credencial, caixa real, número, DNS, webhook, vínculo ou envio real. A ficha segue **Não configurado**.
+- **Plano, preço ou ELUS360 dentro do app do cliente**: não existe fonte canônica no Core nem tela disponível; o painel em revisão mostra **não informado** e não tem botão de cobrança ou pagamento. Não prometer plano incluído, valor ou assinatura pelo app.
 - **Remediação de permissões do Paperclip (#439) como concluída**: parcial; `canAssignTasks` efetivo segue `true` por `simple_default` do Paperclip v2026.1221.0 (bloqueio upstream documentado).
 - **Prontuários/dados clínicos no CRM ou na IA**: fora da camada comercial; não oferecer como integração.
 
