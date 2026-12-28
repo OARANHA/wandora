@@ -4,6 +4,7 @@ import { mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { Script } from 'node:vm';
 import { computeAlerts, collectDiskUsage } from '../src/health.mjs';
 import { fetchStripeBilling, assertStripeTestKey, createElus360CheckoutSession } from '../src/stripe.mjs';
 import { createActionService, isFinancialApproval } from '../src/actions.mjs';
@@ -143,6 +144,7 @@ test('Stripe integration only accepts test mode, rejects live data and summarize
 
 test('control actions validate, call Paperclip, preserve secret refs and write audit trail', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'wandora-actions-'));
+  const dataDir = join(dir, 'data');
   const auditFile = join(dir, 'audit.jsonl');
   const calls = [];
   const mockFetch = async (url, init) => {
@@ -165,7 +167,17 @@ test('control actions validate, call Paperclip, preserve secret refs and write a
       return jsonResponse({ id: 'a1', adapterType: 'wandora_mastra', adapterConfig: body.adapterConfig });
     }
     if (path === '/api/tool-connections/k1') {
-      return jsonResponse({ id: 'k1', enabled: init.method === 'PATCH' ? body.enabled : true, status: 'active' });
+      if (init.method === 'PATCH') return jsonResponse({ id: 'k1', companyId: 'b98e1128-54df-42ce-ac38-823162af3741', enabled: body.enabled, status: 'active' });
+      return jsonResponse({
+        id: 'k1', companyId: 'b98e1128-54df-42ce-ac38-823162af3741', applicationId: 'app-cal-1',
+        enabled: true, status: 'active', config: { sourceTemplateKey: 'google-calendar', connectionMethodKey: 'customer-read-oauth' },
+      });
+    }
+    if (path === '/api/tool-connections/k1/catalog') {
+      return jsonResponse({ catalog: [{ id: 'cat-cal-read', toolName: 'get-event', riskLevel: 'read' }] });
+    }
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/tools/policies') {
+      return jsonResponse({ policies: [] });
     }
     if (path === '/api/approvals/ap1') {
       return jsonResponse({ id: 'ap1', type: 'request_board_approval', status: 'pending', payload: { toolName: 'stripe_create_refund', action: 'refund' } });
@@ -180,10 +192,12 @@ test('control actions validate, call Paperclip, preserve secret refs and write a
     apiBase: 'http://paperclip.test',
     getToken: () => 'operator-token-test',
     auditFile,
+    dataDir,
     fetchImpl: mockFetch,
     now: () => new Date(nowMs),
   });
   const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
+  await writePackageAssignment(dataDir, 'b98e1128-54df-42ce-ac38-823162af3741', { segment: 'eletrica-servicos', updatedAt: new Date(nowMs).toISOString(), updatedBy: actor });
 
   const company = await service.setCompanyStatus({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', status: 'active' });
   assert.equal(company.result.status, 'active');
@@ -204,9 +218,11 @@ test('control actions validate, call Paperclip, preserve secret refs and write a
     (error) => error.code === 'model-not-allowed' && error.status === 400,
   );
 
-  const connector = await service.setConnectorEnabled({ actor, connectionId: 'k1', enabled: false });
+  const connector = await service.setConnectorEnabled({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', connectionId: 'k1', enabled: false });
   assert.equal(connector.result.enabled, false);
   assert.equal(connector.audit.action, 'connector.enabled');
+  assert.equal(connector.audit.target.app, 'google-calendar');
+  assert.equal(connector.audit.target.method, 'customer-read-oauth');
 
   await assert.rejects(
     () => service.approveApproval({ actor, approvalId: 'ap1', decisionNote: 'tentativa', aranhaConfirmed: false }),
@@ -673,7 +689,8 @@ test('server exposes live office snapshot, audited action route and new dashboar
       return jsonResponse({ connections: [{ id: 'k1', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } }] });
     }
     if (path === '/api/tool-connections/k1') {
-      return jsonResponse({ id: 'k1', enabled: init.method === 'PATCH' ? body.enabled : true, status: 'active' });
+      if (init.method === 'PATCH') return jsonResponse({ id: 'k1', enabled: body.enabled, status: 'active' });
+      return jsonResponse({ id: 'k1', enabled: true, status: 'active' });
     }
     if (path === '/api/tool-connections/k1/catalog') {
       const names = [...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval];
@@ -720,13 +737,29 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(page);
+    assert.ok(scriptMatch);
+    assert.doesNotThrow(() => new Script(scriptMatch[1]));
+    const iconResponse = await fetch(`${base}/assets/brands/google-calendar.svg`);
+    assert.equal(iconResponse.status, 200);
+    assert.match(iconResponse.headers.get('content-type'), /image\/svg\+xml/);
+    assert.ok((await iconResponse.text()).includes('<svg'));
+    assert.equal((await fetch(`${base}/assets/brands/..%2Fpackage.json`)).status, 404);
+    assert.equal((await fetch(`${base}/assets/brands/unknown.svg`)).status, 404);
+    assert.equal((await fetch(`${base}/assets/brands/google-calendar.svg`, { method: 'POST' })).status, 405);
     assert.equal(page.includes('id="token"'), false);
     assert.match(page, /Superadmin conectado/);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/agent-model`, { method: 'POST' })).status, 401);
-    assert.equal((await fetch(`${base}/internal/v1/platform/actions/agent-model`, { headers: { authorization: `Bearer ${operator}` } })).status, 405);
+    assert.equal((await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+    assert.equal((await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${makeToken('ordinary-tenant-owner', 'dono@example.com')}`, 'content-type': 'application/json' },
+      body: '{}',
+    })).status, 403);
+    assert.equal((await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, { headers: { authorization: `Bearer ${operator}` } })).status, 405);
 
     const refreshed = await fetch(`${base}/internal/v1/platform/refresh`, {
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' }, body: '{}',
@@ -740,6 +773,9 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(office.actionsEnabled, true);
     assert.equal(office.allowedModels.length, 3);
     assert.equal(office.packages.length, 3);
+    assert.equal(office.catalogReference.totalEntries, 102);
+    assert.equal(office.catalogReference.builtInApps + office.catalogReference.pluginApps, office.catalogReference.totalEntries);
+    assert.ok(office.packages.every((pkg) => pkg.apps.every((app) => app.icon && app.descriptionPt && app.descriptionPt.length > 30)));
     assert.ok(office.packages.some((pkg) => pkg.id === 'clinica' && pkg.apps.some((app) => app.slug === 'google-calendar')));
     assert.equal(office.stripeCheckoutEnabled, true);
     assert.ok(Array.isArray(office.alerts) && office.alerts.some((alert) => alert.code === 'agent-stopped'));
@@ -794,6 +830,12 @@ test('server exposes live office snapshot, audited action route and new dashboar
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
       body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', segment: 'inexistente' }),
     })).status, 400);
+    const connectorWithoutCompany = await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, {
+      method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ connectionId: 'k1', enabled: false }),
+    });
+    assert.equal(connectorWithoutCompany.status, 400);
+    assert.equal((await connectorWithoutCompany.json()).error, 'invalid-request');
 
     const checkoutResponse = await fetch(`${base}/internal/v1/platform/actions/elus360-checkout`, {
       method: 'POST',
@@ -1233,4 +1275,205 @@ test('pacotes curados cobrem os tres segmentos, incluem ELUS360 e excluem financ
   const loja = PACKAGES.find((pkg) => pkg.id === 'loja-comercio');
   assert.equal(loja.apps.some((app) => app.slug === 'shopify' && app.methods.includes('storefront-mcp')), true);
   assert.equal(loja.excluded.some((item) => item.slug === 'shopify' && item.method === 'ucp-commerce'), true);
+});
+
+test('conector por empresa exige pacote, isolamento, método curado e Ask first/bloqueio do catálogo', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-connector-guards-'));
+  const dataDir = join(dir, 'data');
+  const auditFile = join(dir, 'audit.jsonl');
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  const otherCompanyId = '5d7ec217-118c-4292-8136-0a9ab16926ea';
+  let connection = {
+    id: 'conn-cal', companyId, applicationId: 'app-cal-1', enabled: true, status: 'active',
+    config: { sourceTemplateKey: 'google-calendar', connectionMethodKey: 'customer-read-oauth' },
+  };
+  let catalog = [
+    { id: 'cat-r', toolName: 'get-event', riskLevel: 'read' },
+    { id: 'cat-w', toolName: 'create-event', riskLevel: 'write' },
+    { id: 'cat-d', toolName: 'delete-event', riskLevel: 'destructive' },
+  ];
+  let policies = [];
+  let patches = 0;
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (path === '/api/tool-connections/conn-cal') {
+      if (init.method === 'PATCH') {
+        patches += 1;
+        connection = { ...connection, enabled: body.enabled };
+        return jsonResponse({ id: connection.id, companyId, enabled: body.enabled, status: 'active' });
+      }
+      return jsonResponse(connection);
+    }
+    if (path === '/api/tool-connections/conn-cal/catalog') return jsonResponse({ catalog });
+    if (path === `/api/companies/${companyId}/tools/policies`) return jsonResponse({ policies });
+    return jsonResponse({}, 404);
+  };
+  const service = createActionService({
+    apiBase: 'http://paperclip.test', getToken: () => 'operator-token-test', auditFile, dataDir,
+    fetchImpl: mockFetch, now: () => new Date(nowMs),
+  });
+  const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
+
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: false }),
+    (error) => error.code === 'package-not-assigned' && error.status === 409,
+  );
+  await writePackageAssignment(dataDir, companyId, { segment: 'eletrica-servicos', updatedAt: new Date(nowMs).toISOString(), updatedBy: actor });
+  await writePackageAssignment(dataDir, otherCompanyId, { segment: 'eletrica-servicos', updatedAt: new Date(nowMs).toISOString(), updatedBy: actor });
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId: otherCompanyId, connectionId: 'conn-cal', enabled: false }),
+    (error) => error.code === 'connection-company-mismatch' && error.status === 403,
+  );
+  connection = { ...connection, config: { ...connection.config, sourceTemplateKey: 'stripe' } };
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: false }),
+    (error) => error.code === 'connector-not-in-package' && error.status === 400,
+  );
+  connection = { ...connection, config: { ...connection.config, sourceTemplateKey: 'google-calendar', connectionMethodKey: 'local' } };
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: false }),
+    (error) => error.code === 'connector-method-not-allowed' && error.status === 409,
+  );
+  connection = { ...connection, config: { ...connection.config, connectionMethodKey: 'customer-read-oauth' } };
+  policies = [];
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true }),
+    (error) => error.code === 'connector-approval-guard-missing' && error.status === 409,
+  );
+  policies = [
+    { id: 'p-allow', policyType: 'allow', priority: 10, enabled: true, selectors: { catalogEntryId: 'cat-w' } },
+    { id: 'p-req', policyType: 'require_approval', priority: 50, enabled: true, selectors: { catalogEntryId: 'cat-w' } },
+  ];
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true }),
+    (error) => error.code === 'connector-approval-guard-missing' && error.status === 409,
+  );
+  policies = [
+    { id: 'p-intent', policyType: 'require_approval', priority: 10, enabled: true, selectors: { catalogEntryId: 'cat-w' }, config: { source: 'connection_intent' } },
+    { id: 'p-block', policyType: 'block', priority: 50, enabled: true, selectors: { toolName: 'delete-event' } },
+  ];
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true }),
+    (error) => error.code === 'connector-approval-guard-missing' && error.status === 409,
+  );
+  policies = [
+    { id: 'p-req', policyType: 'require_approval', priority: 50, enabled: true, selectors: { catalogEntryId: 'cat-w' } },
+  ];
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true }),
+    (error) => error.code === 'connector-destructive-guard-missing' && error.status === 409,
+  );
+  assert.equal(patches, 0);
+  policies = [
+    { id: 'p-req', policyType: 'require_approval', priority: 50, enabled: true, selectors: { catalogEntryId: 'cat-w' } },
+    { id: 'p-block', policyType: 'block', priority: 50, enabled: true, selectors: { toolName: 'delete-event' } },
+  ];
+  const enabled = await service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true });
+  assert.equal(enabled.result.enabled, true);
+  assert.equal(enabled.result.method, 'customer-read-oauth');
+  assert.equal(enabled.result.guards.totalTools, 3);
+  assert.equal(enabled.result.guards.writeTools, 1);
+  assert.equal(enabled.result.guards.destructiveTools, 1);
+  assert.equal(enabled.result.guards.guards.length, 2);
+  assert.equal(enabled.audit.action, 'connector.enabled');
+  assert.equal(enabled.audit.actor.email, 'aranha@example.com');
+  assert.ok(Date.parse(enabled.audit.at) > 0);
+  assert.equal(enabled.audit.target.app, 'google-calendar');
+  assert.equal(enabled.audit.target.method, 'customer-read-oauth');
+  assert.equal(patches, 1);
+  // Desligar não precisa de catálogo nem de guarda: só reduz capacidade.
+  catalog = [];
+  const disabled = await service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: false });
+  assert.equal(disabled.result.enabled, false);
+  assert.equal(disabled.result.guards, null);
+  assert.equal(patches, 2);
+  // Ligações seguintes com catálogo vazio, inválido ou risco desconhecido falham fechado.
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true }),
+    (error) => error.code === 'connector-catalog-empty' && error.status === 409,
+  );
+  catalog = [{ id: 'cat-x', toolName: 'x', riskLevel: 'unknown' }];
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true }),
+    (error) => error.code === 'connector-catalog-invalid' && error.status === 409,
+  );
+  catalog = [{ id: 'cat-x', riskLevel: 'read' }];
+  await assert.rejects(
+    () => service.setConnectorEnabled({ actor, companyId, connectionId: 'conn-cal', enabled: true }),
+    (error) => error.code === 'connector-catalog-invalid' && error.status === 409,
+  );
+  const entries = await readAudit(auditFile);
+  assert.ok(entries.some((entry) => entry.action === 'connector.enabled' && entry.result === 'ok' && entry.after.enabled === true && entry.after.guards.guards.length === 2));
+  assert.ok(entries.some((entry) => entry.action === 'connector.enabled' && entry.result === 'error' && entry.error === 'connector-approval-guard-missing'));
+  assert.ok(entries.some((entry) => entry.action === 'connector.enabled' && entry.result === 'error' && entry.error === 'connector-destructive-guard-missing'));
+  assert.ok(entries.some((entry) => entry.action === 'connector.enabled' && entry.result === 'error' && entry.error === 'connection-company-mismatch'));
+  const raw = await readFile(auditFile, 'utf8');
+  for (const secret of ['operator-token-test', 'secretId', 'bridge-token']) {
+    assert.equal(raw.includes(secret), false);
+    assert.equal(JSON.stringify(enabled).includes(secret), false);
+  }
+});
+
+test('curadoria de plugins usa catálogo vivo, ícones locais e exclusões por risco sem liberar o catálogo inteiro', async () => {
+  const { PACKAGES, CATALOG_REFERENCE, allowedConnectionMethods } = await import('../src/packages.mjs');
+  assert.equal(CATALOG_REFERENCE.totalEntries, 102);
+  assert.equal(CATALOG_REFERENCE.builtInApps, 101);
+  assert.equal(CATALOG_REFERENCE.pluginApps, 1);
+  assert.equal(CATALOG_REFERENCE.builtInApps + CATALOG_REFERENCE.pluginApps, CATALOG_REFERENCE.totalEntries);
+  assert.equal(CATALOG_REFERENCE.defaultPolicy.includes('default-deny'), true);
+  const expectedMethods = {
+    [ELUS360_SLUG]: ['bridge'],
+    'google-calendar': ['customer-read-oauth', 'customer-write-oauth'],
+    'google-sheets': ['customer-read-oauth', 'customer-write-oauth'],
+    'gmail': ['customer-read-oauth', 'customer-draft-oauth'],
+    'shopify': ['storefront-mcp'],
+  };
+  const expectedRisks = {
+    [ELUS360_SLUG]: { bridge: 'S3' },
+    'google-calendar': { 'customer-read-oauth': 'S3', 'customer-write-oauth': 'S4' },
+    'google-sheets': { 'customer-read-oauth': 'S3', 'customer-write-oauth': 'S4' },
+    'gmail': { 'customer-read-oauth': 'S3', 'customer-draft-oauth': 'S4' },
+    'shopify': { 'storefront-mcp': 'S3' },
+  };
+  const forbiddenApps = ['stripe', 'aws', 'supabase', '1password', 'zapier', 'composio', 'arcade', 'executor', 'google-workspace-closed-beta'];
+  for (const pkg of PACKAGES) {
+    assert.ok(pkg.apps.length <= 4);
+    assert.ok(pkg.excluded.some((item) => item.category === 'financeiro' && item.slug === 'stripe'));
+    assert.ok(pkg.excluded.some((item) => item.category === 'agregador'));
+    assert.ok(pkg.excluded.some((item) => item.category === 'infraestrutura'));
+    assert.ok(pkg.excluded.some((item) => item.category === 'metodo' && item.slug === 'google-sheets' && item.method === 'local'));
+    assert.ok(pkg.excluded.some((item) => item.category === 'comercio' && item.slug === 'shopify' && item.method === 'ucp-commerce'));
+    for (const item of pkg.excluded) {
+      assert.ok(typeof item.reason === 'string' && item.reason.length > 20);
+      assert.ok(typeof item.category === 'string' && item.category.length > 0);
+    }
+    for (const app of pkg.apps) {
+      assert.equal(forbiddenApps.includes(app.slug), false);
+      assert.ok(app.icon && app.descriptionPt && app.descriptionPt.length > 30);
+      assert.ok(app.justification && app.justification.length > 20);
+      assert.deepEqual(allowedConnectionMethods(app).sort(), expectedMethods[app.slug].sort());
+      assert.deepEqual(app.methodRiskTiers, expectedRisks[app.slug]);
+      for (const excludedMethod of app.excludedMethods || []) {
+        assert.equal(allowedConnectionMethods(app).includes(excludedMethod), false);
+      }
+      const icon = await readFile(new URL(`../src/brands/apps/${app.icon}`, import.meta.url), 'utf8');
+      assert.ok(icon.includes('<svg'));
+      assert.equal(/<script/i.test(icon), false);
+      assert.equal(/href=["']https?:/i.test(icon), false);
+      if (app.kind === 'plugin') {
+        assert.equal(app.slug, ELUS360_SLUG);
+        assert.equal(app.readTools, 8);
+        assert.equal(app.approvalTools, 4);
+        assert.ok(app.writePolicy.includes('Ask first'));
+      }
+    }
+  }
+  const clinica = PACKAGES.find((pkg) => pkg.id === 'clinica');
+  assert.equal(clinica.apps.length, 2);
+  assert.ok(clinica.excluded.some((item) => item.category === 'dados-clinicos' && item.slug === 'google-drive'));
+  assert.ok(clinica.excluded.some((item) => item.category === 'dados-clinicos' && item.slug === 'gmail'));
+  assert.ok(clinica.excluded.some((item) => item.category === 'dados-clinicos' && item.slug === 'google-sheets'));
+  assert.equal(clinica.apps.some((app) => app.slug === 'gmail'), false);
+  assert.equal(clinica.apps.some((app) => app.slug === 'google-sheets'), false);
 });

@@ -1,5 +1,5 @@
 import { appendAudit, buildAuditEntry, normalizeAuditActor } from './audit.mjs';
-import { ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
+import { allowedConnectionMethods, ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
 import { createElus360CheckoutSession, StripeSourceError } from './stripe.mjs';
 import {
@@ -30,6 +30,128 @@ export class ActionError extends Error {
 }
 
 const isAllowedModel = (providerId, modelId) => MODEL_ALLOWLIST.has(`${providerId}/${modelId}`);
+
+const POLICY_SELECTOR_FIELDS = Object.freeze([
+  ['catalogEntryId', 'catalogEntryIds', 'catalogEntryId'],
+  ['toolName', 'toolNames', 'toolName'],
+  ['riskLevel', 'riskLevels', 'riskLevel'],
+  ['connectionId', 'connectionIds', 'connectionId'],
+  ['applicationId', 'applicationIds', 'applicationId'],
+]);
+const KNOWN_POLICY_SELECTOR_KEYS = new Set(POLICY_SELECTOR_FIELDS.flatMap(([single, many]) => [single, many]));
+const CONNECTOR_RISK_LEVELS = new Set(['read', 'write', 'destructive']);
+
+function connectionSourceKey(connection) {
+  const raw = connection?.config?.sourceTemplateKey
+    ?? connection?.transportConfig?.sourceTemplateKey
+    ?? connection?.sourceTemplateKey
+    ?? null;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+function connectionMethodKey(connection) {
+  const raw = connection?.config?.connectionMethodKey
+    ?? connection?.transportConfig?.connectionMethodKey
+    ?? connection?.connectionMethodKey
+    ?? null;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+function policyMatchesEntry(policy, entry, context) {
+  const selector = policy?.selectors && typeof policy.selectors === 'object' && !Array.isArray(policy.selectors)
+    ? policy.selectors
+    : {};
+  const config = policy?.config && typeof policy.config === 'object' && !Array.isArray(policy.config)
+    ? policy.config
+    : {};
+  const values = {
+    catalogEntryId: entry.catalogEntryId ?? entry.id ?? null,
+    toolName: entry.toolName ?? entry.name ?? null,
+    riskLevel: entry.riskLevel ?? null,
+    connectionId: context.connectionId ?? null,
+    applicationId: context.applicationId ?? null,
+  };
+  for (const [single, many, valueKey] of POLICY_SELECTOR_FIELDS) {
+    let singleValue = selector[single];
+    if ((singleValue === undefined || singleValue === null || singleValue === '')
+      && single === 'catalogEntryId') {
+      singleValue = config.catalogEntryId;
+    }
+    const manyValues = Array.isArray(selector[many])
+      ? selector[many].filter((value) => typeof value === 'string' && value.trim().length > 0)
+      : [];
+    const hasSingle = typeof singleValue === 'string' && singleValue.trim().length > 0;
+    if (!hasSingle && manyValues.length === 0) continue;
+    const actual = values[valueKey];
+    if (hasSingle && actual !== singleValue) return false;
+    if (manyValues.length > 0 && !manyValues.includes(actual)) return false;
+  }
+  for (const [key, raw] of Object.entries(selector)) {
+    if (KNOWN_POLICY_SELECTOR_KEYS.has(key)) continue;
+    if (raw === null || raw === undefined) continue;
+    if (typeof raw === 'string' && raw.trim() === '') continue;
+    if (Array.isArray(raw) && raw.length === 0) continue;
+    if (typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length === 0) continue;
+    // Selector fora do contexto verificado (ex.: agente específico) não conta como guarda universal.
+    return false;
+  }
+  return true;
+}
+
+function policyOrder(left, right) {
+  const priority = (left?.priority ?? 100) - (right?.priority ?? 100);
+  if (priority !== 0) return priority;
+  return (Date.parse(left?.createdAt ?? '') || 0) - (Date.parse(right?.createdAt ?? '') || 0);
+}
+
+function effectivePolicyGuard(policies, entry, context) {
+  const matching = policies
+    .filter((policy) => policy && policy.enabled !== false
+      && !(policy.config && typeof policy.config === 'object' && policy.config.source === 'connection_intent')
+      && !(policy.conditions && typeof policy.conditions === 'object' && Object.keys(policy.conditions).length > 0)
+      && policyMatchesEntry(policy, entry, context))
+    .sort(policyOrder);
+  const block = matching.find((policy) => policy.policyType === 'block');
+  if (block) return { guarded: true, guard: 'block', policyId: block.id ?? null };
+  if (entry.riskLevel === 'read') return { guarded: true, guard: 'read', policyId: null };
+  if (entry.riskLevel === 'destructive') return { guarded: false };
+  for (const policy of matching) {
+    if (policy.policyType === 'require_approval') {
+      return { guarded: true, guard: 'require_approval', policyId: policy.id ?? null };
+    }
+    if (policy.policyType === 'allow' || policy.policyType === 'trust_rule') return { guarded: false };
+  }
+  return { guarded: false };
+}
+
+function normalizeConnectorCatalog(payload) {
+  const entries = Array.isArray(payload) ? payload : Array.isArray(payload?.catalog) ? payload.catalog : null;
+  if (!entries) throw new ActionError('connector-catalog-invalid', 409, 'Catálogo do conector inválido no Paperclip.');
+  if (entries.length === 0) {
+    throw new ActionError('connector-catalog-empty', 409, 'Catálogo do conector vazio; atualize o catálogo no Paperclip antes de ligar.');
+  }
+  const seen = new Set();
+  const list = [];
+  for (const entry of entries) {
+    const rawName = entry?.toolName ?? entry?.name;
+    const toolName = typeof rawName === 'string' ? rawName.trim() : '';
+    if (!toolName) throw new ActionError('connector-catalog-invalid', 409, 'Ferramenta sem nome no catálogo do conector.');
+    if (seen.has(toolName)) throw new ActionError('connector-catalog-invalid', 409, 'Catálogo do conector com ferramenta duplicada.');
+    const riskRaw = entry?.riskLevel;
+    if (!CONNECTOR_RISK_LEVELS.has(riskRaw)) {
+      throw new ActionError('connector-catalog-invalid', 409, 'Ferramenta com risco inválido no catálogo do conector.');
+    }
+    const destructive = riskRaw === 'destructive' || entry?.isDestructive === true;
+    const item = {
+      id: typeof entry?.id === 'string' && entry.id ? entry.id : (typeof entry?.catalogEntryId === 'string' && entry.catalogEntryId ? entry.catalogEntryId : null),
+      toolName,
+      riskLevel: destructive ? 'destructive' : riskRaw,
+    };
+    seen.add(toolName);
+    list.push(item);
+  }
+  return list;
+}
 
 function requireOperatorActor(actor) {
   try {
@@ -308,23 +430,96 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       }
     },
 
-    async setConnectorEnabled({ actor, connectionId, enabled }) {
+    async setConnectorEnabled({ actor, companyId, connectionId, enabled }) {
       const operator = requireOperatorActor(actor);
+      if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
       if (!IDENTITY.test(connectionId ?? '')) throw new ActionError('invalid-request', 400, 'Conector inválido.');
       if (typeof enabled !== 'boolean') throw new ActionError('invalid-request', 400, 'Estado do conector inválido.');
+      if (!dataDir) throw new ActionError('package-store-unavailable', 503, 'Armazenamento de pacotes indisponível.');
       const auditBase = {
-        actor: operator, action: 'connector.enabled', target: { type: 'connector', id: connectionId },
+        actor: operator, action: 'connector.enabled', target: { type: 'company', id: companyId, connector: connectionId },
         summary: enabled ? 'Ligar conector' : 'Desligar conector',
       };
       try {
-        const current = await request('GET', `/api/tool-connections/${connectionId}`);
+        const assignments = await readPackageAssignments(dataDir);
+        const assignment = assignments[companyId];
+        const pkg = assignment ? findPackage(assignment.segment) : null;
+        if (!pkg) {
+          throw new ActionError('package-not-assigned', 409, 'Aplique o pacote do segmento à empresa antes de ligar/desligar conectores.');
+        }
+        const current = await request('GET', `/api/tool-connections/${connectionId}`, undefined, { allowNotFound: true });
+        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Conector não encontrado no Paperclip.');
+        if (current.companyId !== companyId) {
+          throw new ActionError('connection-company-mismatch', 403, 'Este conector não pertence à empresa informada.');
+        }
+        if (current.status === 'archived') {
+          throw new ActionError('connection-archived', 409, 'Conector arquivado não pode ser alterado.');
+        }
+        const source = connectionSourceKey(current);
+        const app = pkg.apps.find((item) => item.kind === 'connector' && item.slug === source) ?? null;
+        if (!app) {
+          throw new ActionError('connector-not-in-package', 400, 'Conector fora do pacote curado aplicado à empresa.');
+        }
+        const method = connectionMethodKey(current);
+        const allowedMethods = allowedConnectionMethods(app);
+        if (!method) {
+          throw new ActionError('connector-method-missing', 409, 'Conector sem método identificado no Paperclip.');
+        }
+        if (!allowedMethods.includes(method)) {
+          throw new ActionError('connector-method-not-allowed', 409, 'Método do conector fora da curadoria do pacote (não é leitura nem escrita Ask first aprovada).');
+        }
+        let guardSummary = null;
+        if (enabled === true) {
+          const catalogEntries = normalizeConnectorCatalog(
+            await request('GET', `/api/tool-connections/${connectionId}/catalog`),
+          );
+          const policiesPayload = await request('GET', `/api/companies/${companyId}/tools/policies`);
+          const policies = Array.isArray(policiesPayload) ? policiesPayload : policiesPayload?.policies ?? [];
+          const context = {
+            connectionId,
+            applicationId: typeof current.applicationId === 'string' ? current.applicationId : null,
+          };
+          const guardChecks = [];
+          for (const entry of catalogEntries) {
+            if (entry.riskLevel === 'read') continue;
+            const guard = effectivePolicyGuard(policies, entry, context);
+            if (!guard.guarded) {
+              const code = entry.riskLevel === 'destructive'
+                ? 'connector-destructive-guard-missing'
+                : 'connector-approval-guard-missing';
+              const message = entry.riskLevel === 'destructive'
+                ? 'Ferramenta destrutiva do conector precisa de política de bloqueio (block) antes de ligar.'
+                : 'Escrita do conector precisa de Ask first (require_approval) antes de ligar.';
+              throw new ActionError(code, 409, message);
+            }
+            guardChecks.push({ tool: entry.toolName, risk: entry.riskLevel, guard: guard.guard });
+          }
+          guardSummary = {
+            totalTools: catalogEntries.length,
+            readTools: catalogEntries.filter((entry) => entry.riskLevel === 'read').length,
+            writeTools: guardChecks.filter((entry) => entry.risk === 'write').length,
+            destructiveTools: guardChecks.filter((entry) => entry.risk === 'destructive').length,
+            guards: guardChecks,
+          };
+        }
+        const beforeEnabled = current.enabled ?? null;
         const updated = await request('PATCH', `/api/tool-connections/${connectionId}`, { enabled });
+        const afterEnabled = typeof updated?.enabled === 'boolean' ? updated.enabled : enabled;
+        const afterStatus = typeof updated?.status === 'string' ? updated.status : (current.status ?? null);
         const record = await writeAudit({
           ...auditBase,
-          before: { enabled: current?.enabled ?? null, status: current?.status ?? null },
-          after: { enabled: updated?.enabled ?? enabled, status: updated?.status ?? null },
+          target: { type: 'company', id: companyId, connector: connectionId, app: app.slug, method },
+          summary: `${enabled ? 'Ligar' : 'Desligar'} conector ${app.name} (${pkg.label})`,
+          before: { enabled: beforeEnabled, status: current.status ?? null, method },
+          after: { enabled: afterEnabled, status: afterStatus, method, changed: beforeEnabled !== afterEnabled, guards: guardSummary },
         });
-        return { result: { connectionId, enabled: updated?.enabled ?? enabled, status: updated?.status ?? null }, audit: record };
+        return {
+          result: {
+            companyId, connectionId, appSlug: app.slug, appName: app.name, segment: pkg.id, method,
+            enabled: afterEnabled, status: afterStatus, changed: beforeEnabled !== afterEnabled, guards: guardSummary,
+          },
+          audit: record,
+        };
       } catch (error) {
         await failAudit(auditBase, error);
         throw error;

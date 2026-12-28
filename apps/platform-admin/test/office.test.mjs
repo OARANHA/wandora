@@ -186,7 +186,7 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
     if (path.endsWith('/tools/connections')) {
       return new Response(JSON.stringify({
         connections: [
-          { id: 'db8fd179-c63d-4eb2-821b-b2c685b0e4b2', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: 'plugin-elus360' } },
+          { id: 'db8fd179-c63d-4eb2-821b-b2c685b0e4b2', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: 'plugin-elus360', connectionMethodKey: 'bridge' } },
         ],
       }), { status: 200 });
     }
@@ -229,6 +229,7 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
   assert.deepEqual(snapshot.companies[0].agents[0].tokens, { input: 100, output: 20, cached: 10, total: 120 });
   assert.equal(snapshot.companies[0].agents[0].lastRunStatus, 'succeeded');
   assert.equal(snapshot.companies[0].connectors[0].source, 'plugin-elus360');
+  assert.equal(snapshot.companies[0].connectors[0].method, 'bridge');
   assert.equal(snapshot.companies[0].workHistory.length, 1);
   assert.equal(snapshot.companies[0].workHistory[0].identifier, 'WANAA-9');
   assert.equal(snapshot.companies[0].approvals.length, 1);

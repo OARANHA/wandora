@@ -70,6 +70,13 @@ function connectorSource(connection) {
   return typeof raw === 'string' && SAFE_SOURCE.test(raw) ? raw : null;
 }
 
+function connectorMethod(connection) {
+  const raw = connection?.config?.connectionMethodKey
+    ?? connection?.transportConfig?.connectionMethodKey
+    ?? connection?.connectionMethodKey;
+  return typeof raw === 'string' && SAFE_SOURCE.test(raw) ? raw : null;
+}
+
 function normalizeConnections(value) {
   const list = Array.isArray(value) ? value : Array.isArray(value?.connections) ? value.connections : [];
   return list
@@ -80,6 +87,7 @@ function normalizeConnections(value) {
       status: typeof connection.status === 'string' ? connection.status : 'unknown',
       enabled: connection.enabled === true,
       source: connectorSource(connection),
+      method: connectorMethod(connection),
       installedAgents: Number.isInteger(connection.installedAgents) ? connection.installedAgents : null,
       askFirstTools: Number.isInteger(connection.askFirstTools) ? connection.askFirstTools : null,
     }));
