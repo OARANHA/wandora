@@ -22,7 +22,7 @@ Para quem ensina a Ana e mantém o conteúdo que ela usa para atender, qualifica
 - Pipeline RAG vetorial, embeddings, chunking ou retrieval automático.
 - Leitura automática do conteúdo dos arquivos anexados pelo runtime. Hoje o arquivo é evidência; o fato/regra associado é o que entra no grounding.
 - Memória Mastra canônica como fonte de verdade.
-- Caixa de e-mail própria da Ana, áudio/STT e Telegram.
+- Caixa de e-mail própria da Ana: existe apenas o desenho e o esqueleto simulado do adapter no Core, sem provedor real, sem caixa e sem envio (ADR 0437). Áudio/STT e Telegram seguem fora.
 - Catálogo de vendas separado da base oficial da empresa.
 
 ## Como manter a base de vendas
@@ -42,4 +42,4 @@ Para quem ensina a Ana e mantém o conteúdo que ela usa para atender, qualifica
 
 ## Fontes para conferir
 
-ADRs 0169–0197 (grounding e arquivos), 0264–0274 (desenvolvimento), 0408/0413 (modelo e custódia), 0412 (plugin ELUS360), 0430–0433 (aprovações e auxiliares).
+ADRs 0169–0197 (grounding e arquivos), 0264–0274 (desenvolvimento), 0408/0413 (modelo e custódia), 0412 (plugin ELUS360), 0430–0433 (aprovações e auxiliares), 0437 (e-mail da funcionária, fase 1).
