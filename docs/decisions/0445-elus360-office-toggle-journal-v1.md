@@ -1,6 +1,6 @@
 # ADR 0445 — Ligar/desligar o ELUS360 no Escritório registra no journal v1 e desativação explícita no console
 
-- Status: **IMPLEMENTADO EM CÓDIGO / PR ABERTO SEM MERGE E SEM DEPLOY**
+- Status: **IMPLEMENTADO E DEPLOYADO** (PR #450 mergeado em `3dd297e49965`; deploy em 2026-12-28 20:19 UTC com Core, Web e Escritório recreados, journal montado `rw` no Escritório e `ro` no Core com a projeção ligada em leitura; sem alternar empresa real)
 - Data: 2026-12-28
 - Base: `main` `984e711dd8d1758671f3bd9758dd0891f01ee1ab` (merge do PR #449)
 - Estende: ADR 0416, ADR 0419, ADR 0444
