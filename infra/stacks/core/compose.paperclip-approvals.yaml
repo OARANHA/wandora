@@ -1,0 +1,8 @@
+services:
+  core:
+    environment:
+      WANDORA_PAPERCLIP_APPROVALS_BRIDGE_ENABLED: "true"
+      WANDORA_PAPERCLIP_APPROVALS_API_BASE: "http://wandora-paperclip:3100"
+      WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE: "/run/secrets/paperclip_operator_auth.json"
+    volumes:
+      - "${WANDORA_PAPERCLIP_APPROVALS_AUTH_HOST_FILE:?required}:/run/secrets/paperclip_operator_auth.json:ro"

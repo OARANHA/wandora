@@ -230,6 +230,93 @@ test('control actions validate, call Paperclip, preserve secret refs and write a
   assert.ok(calls.every((call) => call.authorization === 'Bearer operator-token-test'));
 });
 
+test('Escritório recusa escrita com auditoria e só aprova tool gateway após executar a ação nativa', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-approval-bridge-'));
+  const auditFile = join(dir, 'audit.jsonl');
+  const calls = [];
+  const approvals = new Map([
+    ['tg-approve', { id: 'tg-approve', companyId: 'company-a', type: 'request_board_approval', status: 'pending', payload: { source: 'tool_gateway', tool: 'elus360_create_task', actionRequestId: 'action-approve' } }],
+    ['tg-reject', { id: 'tg-reject', companyId: 'company-a', type: 'request_board_approval', status: 'pending', payload: { source: 'tool_gateway', tool: 'elus360_update_lead', actionRequestId: 'action-reject' } }],
+    ['generic-reject', { id: 'generic-reject', companyId: 'company-a', type: 'request_board_approval', status: 'pending', payload: { title: 'Escrita comum' } }],
+    ['finance-reject', { id: 'finance-reject', companyId: 'company-a', type: 'request_board_approval', status: 'pending', payload: { toolName: 'stripe_refund' } }],
+    ['tg-missing-action', { id: 'tg-missing-action', companyId: 'company-a', type: 'request_board_approval', status: 'pending', payload: { source: 'tool_gateway', tool: 'elus360_create_task' } }],
+  ]);
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method: init.method, path, body });
+    const approvalMatch = /^\/api\/approvals\/([^/]+)$/.exec(path);
+    if (approvalMatch) {
+      const approval = approvals.get(approvalMatch[1]);
+      return approval ? jsonResponse(approval) : jsonResponse({}, 404);
+    }
+    const approveMatch = /^\/api\/approvals\/([^/]+)\/approve$/.exec(path);
+    if (approveMatch) {
+      const approval = approvals.get(approveMatch[1]);
+      approval.status = 'approved';
+      return jsonResponse(approval);
+    }
+    const rejectMatch = /^\/api\/approvals\/([^/]+)\/reject$/.exec(path);
+    if (rejectMatch) {
+      const approval = approvals.get(rejectMatch[1]);
+      approval.status = 'rejected';
+      return jsonResponse(approval);
+    }
+    if (path === '/api/tool-gateway/action-requests/action-approve/approve') {
+      return jsonResponse({ status: 'executed' });
+    }
+    if (path === '/api/tool-gateway/action-requests/action-reject/decline') {
+      return jsonResponse({ status: 'rejected' });
+    }
+    return jsonResponse({}, 404);
+  };
+  const service = createActionService({
+    apiBase: 'http://paperclip.test', getToken: () => 'operator-token-test',
+    auditFile, fetchImpl: mockFetch, now: () => new Date(nowMs),
+  });
+  const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
+
+  const approved = await service.approveApproval({ actor, approvalId: 'tg-approve' });
+  assert.equal(approved.result.status, 'approved');
+  assert.equal(approved.result.toolGateway, true);
+  assert.equal(approved.result.executionStatus, 'executed');
+  assert.equal(approved.audit.action, 'approval.approve');
+  const approveFormalIndex = calls.findIndex((call) => call.path === '/api/approvals/tg-approve/approve');
+  const approveActionIndex = calls.findIndex((call) => call.path === '/api/tool-gateway/action-requests/action-approve/approve');
+  assert.ok(approveFormalIndex >= 0 && approveActionIndex > approveFormalIndex);
+  assert.deepEqual(calls[approveActionIndex].body, { companyId: 'company-a' });
+
+  const reconcile = await service.approveApproval({ actor, approvalId: 'tg-approve' });
+  assert.equal(reconcile.result.alreadyApproved, true);
+  assert.equal(calls.filter((call) => call.path === '/api/approvals/tg-approve/approve').length, 1);
+
+  const rejected = await service.rejectApproval({ actor, approvalId: 'tg-reject', decisionNote: 'dados errados' });
+  assert.equal(rejected.result.status, 'rejected');
+  assert.equal(rejected.audit.action, 'approval.reject');
+  const declineIndex = calls.findIndex((call) => call.path === '/api/tool-gateway/action-requests/action-reject/decline');
+  const rejectFormalIndex = calls.findIndex((call) => call.path === '/api/approvals/tg-reject/reject');
+  assert.ok(declineIndex >= 0 && rejectFormalIndex > declineIndex);
+  assert.deepEqual(calls[declineIndex].body, { companyId: 'company-a', reason: 'dados errados' });
+
+  const generic = await service.rejectApproval({ actor, approvalId: 'generic-reject' });
+  assert.equal(generic.result.status, 'rejected');
+  assert.equal(generic.audit.action, 'approval.reject');
+  const financial = await service.rejectApproval({ actor, approvalId: 'finance-reject' });
+  assert.equal(financial.audit.action, 'approval.reject.financial');
+  assert.equal(financial.result.financial, true);
+
+  await assert.rejects(
+    () => service.approveApproval({ actor, approvalId: 'tg-missing-action' }),
+    (error) => error.code === 'approval-action-missing' && error.status === 409,
+  );
+  await assert.rejects(
+    () => service.rejectApproval({ actor, approvalId: 'tg-missing-action' }),
+    (error) => error.code === 'approval-action-missing' && error.status === 409,
+  );
+  const raw = await readFile(auditFile, 'utf8');
+  assert.equal(raw.includes('operator-token-test'), false);
+});
+
 test('ator inválido ou sem subject+email é recusado fail-closed antes de qualquer escrita', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'wandora-actor-'));
   const auditFile = join(dir, 'audit.jsonl');
@@ -271,6 +358,7 @@ test('ator inválido ou sem subject+email é recusado fail-closed antes de qualq
     (actor) => service.setAgentModel({ actor, agentId: 'a1', providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' }),
     (actor) => service.setConnectorEnabled({ actor, connectionId: 'k1', enabled: false }),
     (actor) => service.approveApproval({ actor, approvalId: 'ap1', aranhaConfirmed: true }),
+    (actor) => service.rejectApproval({ actor, approvalId: 'ap1' }),
     (actor) => service.setCompanyPlugin({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: false }),
     (actor) => service.createElus360Checkout({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: 'cliente@example.com' }),
     (actor) => service.setCompanyPackage({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', segment: 'eletrica-servicos' }),
@@ -461,7 +549,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     assert.equal(page.includes('id="token"'), false);
@@ -513,6 +601,12 @@ test('server exposes live office snapshot, audited action route and new dashboar
       body: JSON.stringify({ approvalId: 'missing' }),
     });
     assert.equal(badApprove.status, 404);
+    const badReject = await fetch(`${base}/internal/v1/platform/actions/approval-reject`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ approvalId: 'missing' }),
+    });
+    assert.equal(badReject.status, 404);
 
     const packageResponse = await fetch(`${base}/internal/v1/platform/actions/company-package`, {
       method: 'POST',

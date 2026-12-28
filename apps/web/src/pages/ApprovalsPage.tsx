@@ -17,7 +17,8 @@ type ProposalSendAction =
     }
   | { state: 'delivery-uncertain' };
 
-type ApprovalItem = {
+type SupervisedProposalItem = {
+  source?: 'send-proposal';
   proposalId: string;
   workItemId: string;
   conversationId: string;
@@ -31,7 +32,28 @@ type ApprovalItem = {
   sendAction: ProposalSendAction;
 };
 
-type ApprovalsResponse = { items: ApprovalItem[] };
+type PaperclipApprovalItem = {
+  source: 'paperclip';
+  approvalId: string;
+  actionRequestId: string;
+  toolName: string;
+  toolLabel: string;
+  title: string;
+  summary: string;
+  employeeName: string;
+  fields: Array<{ label: string; value: string }>;
+  createdAt: string;
+  detailsAvailable: boolean;
+};
+
+type ApprovalItem = SupervisedProposalItem | PaperclipApprovalItem;
+
+type ApprovalsResponse = {
+  items: ApprovalItem[];
+  paperclipUnavailable?: boolean;
+};
+
+type DecisionInput = { item: ApprovalItem; decision: 'approve' | 'reject' };
 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
@@ -51,6 +73,10 @@ function unavailableMessage(action: ProposalSendAction): string | null {
   return 'A proposta ficou desatualizada e precisa ser recalculada antes de qualquer envio.';
 }
 
+function isPaperclipItem(item: ApprovalItem): item is PaperclipApprovalItem {
+  return item.source === 'paperclip';
+}
+
 export function ApprovalsPage() {
   const { activeOrganization, authFetch } = useAuth();
   const queryClient = useQueryClient();
@@ -66,17 +92,52 @@ export function ApprovalsPage() {
       const response = await authFetch(`/api/v1/organizations/${activeOrganization!.id}/approvals`);
       if (response.status === 403) throw new Error('Somente o dono ou administrador da empresa pode ver aprovações.');
       if (response.status === 404) {
-        return { items: [], unavailable: true };
+        return { items: [], unavailable: true, paperclipUnavailable: false };
       }
       if (!response.ok) throw new Error('Não foi possível carregar a fila de aprovações.');
-      return { ...(await response.json() as ApprovalsResponse), unavailable: false };
+      const payload = await response.json() as ApprovalsResponse;
+      return {
+        items: Array.isArray(payload.items) ? payload.items : [],
+        unavailable: false,
+        paperclipUnavailable: payload.paperclipUnavailable === true,
+      };
     },
   });
 
   const decideMutation = useMutation({
-    mutationFn: async ({ item, decision }: { item: ApprovalItem; decision: 'approve' | 'reject' }) => {
+    mutationFn: async ({ item, decision }: DecisionInput) => {
       setActionError(null);
       setSuccessMessage(null);
+      if (isPaperclipItem(item)) {
+        const response = await authFetch(
+          `/api/v1/organizations/${activeOrganization!.id}/approvals/${item.approvalId}/${decision}`,
+          { method: 'POST' },
+        );
+        if (response.status === 403) throw new Error('Somente o dono ou administrador da empresa pode decidir esta aprovação.');
+        if (response.status === 404) throw new Error('Aprovação não encontrada nesta empresa.');
+        if (response.status === 400) throw new Error('A decisão enviada não é válida.');
+        if (response.status === 409) {
+          const payload = await response.json().catch(() => ({})) as { error?: string };
+          if (payload.error === 'already-decided') throw new Error('Esta aprovação já foi decidida; nada foi alterado.');
+          if (payload.error === 'details-unavailable') throw new Error('Não foi possível carregar o que será gravado. Atualize a fila e revise novamente.');
+          throw new Error('Esta aprovação não está mais pendente; nada foi gravado.');
+        }
+        if (response.status === 502 || response.status === 503) {
+          throw new Error('O Paperclip não respondeu de forma segura. Nada foi confirmado; atualize a fila antes de tentar novamente.');
+        }
+        if (!response.ok) throw new Error('Não foi possível concluir a decisão no Paperclip.');
+        const result = await response.json() as {
+          alreadyDecided?: boolean;
+          executionStatus?: 'executed' | 'failed' | 'pending';
+        };
+        return {
+          source: 'paperclip' as const,
+          decision,
+          alreadyDecided: result.alreadyDecided === true,
+          executionStatus: result.executionStatus,
+        };
+      }
+
       if (decision === 'reject') {
         const response = await authFetch(
           `/api/v1/organizations/${activeOrganization!.id}/work/${item.workItemId}/proposals/${item.proposalId}/reject`,
@@ -91,7 +152,7 @@ export function ApprovalsPage() {
         }
         if (!response.ok) throw new Error('Não foi possível recusar a proposta.');
         const result = await response.json() as { alreadyDecided?: boolean };
-        return { decision, alreadyDecided: result.alreadyDecided === true };
+        return { source: 'send-proposal' as const, decision, alreadyDecided: result.alreadyDecided === true };
       }
       if (item.sendAction.state !== 'ready') {
         throw new Error(unavailableMessage(item.sendAction) ?? 'Envio supervisionado indisponível.');
@@ -115,14 +176,28 @@ export function ApprovalsPage() {
         throw new Error('A proposta não pode mais ser enviada neste estado.');
       }
       if (!response.ok) throw new Error('Não foi possível concluir o envio supervisionado.');
-      return { decision, alreadyDecided: false };
+      return { source: 'send-proposal' as const, decision, alreadyDecided: false };
     },
-    onSuccess: async ({ decision, alreadyDecided }) => {
-      setSuccessMessage(decision === 'reject'
-        ? 'Proposta recusada. Nenhuma mensagem foi enviada.'
-        : alreadyDecided
-          ? 'Envio já confirmado anteriormente; nada foi disparado de novo.'
-          : 'Proposta aprovada e enviada uma única vez.');
+    onSuccess: async (result) => {
+      if (result.source === 'paperclip') {
+        if (result.decision === 'reject') {
+          setSuccessMessage('Escrita no CRM recusada. Nada foi gravado e nenhuma ação foi executada.');
+        } else if (result.executionStatus === 'failed') {
+          setSuccessMessage('Aprovação registrada, mas a gravação no CRM falhou no Paperclip. Verifique o Escritório.');
+        } else if (result.alreadyDecided) {
+          setSuccessMessage('Esta aprovação já tinha sido decidida; nada foi executado de novo.');
+        } else if (result.executionStatus === 'pending') {
+          setSuccessMessage('Aprovação registrada; a execução ainda está pendente no Paperclip.');
+        } else {
+          setSuccessMessage('Escrita aprovada e executada uma única vez no CRM.');
+        }
+      } else {
+        setSuccessMessage(result.decision === 'reject'
+          ? 'Proposta recusada. Nenhuma mensagem foi enviada.'
+          : result.alreadyDecided
+            ? 'Envio já confirmado anteriormente; nada foi disparado de novo.'
+            : 'Proposta aprovada e enviada uma única vez.');
+      }
       await queryClient.invalidateQueries({ queryKey: ['approvals', activeOrganization?.id] });
       await queryClient.invalidateQueries({ queryKey: ['attention-required', activeOrganization?.id] });
     },
@@ -133,6 +208,7 @@ export function ApprovalsPage() {
 
   const items = approvalsQuery.data?.items ?? [];
   const unavailable = approvalsQuery.data?.unavailable === true;
+  const paperclipUnavailable = approvalsQuery.data?.paperclipUnavailable === true;
 
   return (
     <div className="space-y-7">
@@ -144,8 +220,8 @@ export function ApprovalsPage() {
           NADA SAI <span className="inline-block rounded-xl bg-[#fdd030] px-2">SEM VOCÊ.</span>
         </h1>
         <p className="m-0 mt-4 max-w-2xl text-[15px] leading-7 text-[#09090b]/60">
-          Respostas propostas pela sua funcionária digital que precisam da sua decisão aparecem aqui com o texto exato,
-          o destinatário e o canal. Aprovar envia; recusar não envia nada.
+          Respostas propostas pela sua funcionária digital e escritas no CRM que precisam da sua decisão aparecem aqui
+          com o texto e os dados exatos. Aprovar executa uma única vez; recusar não envia nada e não grava nada.
         </p>
       </section>
 
@@ -154,6 +230,12 @@ export function ApprovalsPage() {
       ) : null}
       {successMessage ? (
         <div className="rounded-2xl border-2 border-[#09090b] bg-[#d2e823] px-4 py-3 text-sm font-bold">{successMessage}</div>
+      ) : null}
+      {paperclipUnavailable ? (
+        <div className="rounded-2xl border-2 border-[#09090b] bg-white px-4 py-3 text-sm font-bold">
+          Não foi possível carregar as aprovações de escrita no CRM agora. As demais aprovações continuam abaixo;
+          atualize a página antes de decidir qualquer escrita no CRM.
+        </div>
       ) : null}
 
       {approvalsQuery.isLoading ? (
@@ -183,7 +265,7 @@ export function ApprovalsPage() {
           <div className="wandora-mono mt-5 text-[10px] font-black text-[#09090b]/45">SEM APROVAÇÃO INVENTADA.</div>
           <h2 className="wandora-display m-0 mt-2 text-3xl">NENHUMA APROVAÇÃO PENDENTE.</h2>
           <p className="m-0 mx-auto mt-3 max-w-xl text-sm leading-6 text-[#09090b]/55">
-            Quando a sua funcionária propuser uma resposta que exige sua decisão, ela aparece nesta fila.
+            Quando a sua funcionária propuser uma resposta ou uma escrita no CRM que exige sua decisão, ela aparece nesta fila.
             Esta página não usa exemplos fictícios.
             {unavailable ? ' O envio supervisionado está desabilitado neste ambiente, mas propostas existentes apareceriam aqui.' : ''}
           </p>
@@ -191,9 +273,82 @@ export function ApprovalsPage() {
       ) : (
         <section className="space-y-5">
           {items.map((item) => {
+            if (isPaperclipItem(item)) {
+              const mutationItem = decideMutation.isPending ? decideMutation.variables?.item : undefined;
+              const pendingForItem = mutationItem !== undefined
+                && mutationItem.source === 'paperclip'
+                && mutationItem.approvalId === item.approvalId;
+              const canApprove = item.detailsAvailable === true;
+              return (
+                <article key={`paperclip:${item.approvalId}`} className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-6 wandora-pop">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">escrita no CRM aguardando decisão</div>
+                      <h2 className="m-0 mt-2 text-xl font-black">{item.employeeName} pediu autorização para uma escrita no CRM</h2>
+                      <p className="m-0 mt-1 text-xs font-bold text-[#09090b]/45">
+                        ELUS360 · {item.toolLabel} · {dateFormatter.format(new Date(item.createdAt))}
+                      </p>
+                    </div>
+                    <span className="rounded-full border-2 border-[#09090b] bg-[#fdd030] px-3 py-1.5 text-xs font-black">Aguardando você</span>
+                  </div>
+
+                  <p className="m-0 mt-4 max-w-2xl text-sm leading-6 text-[#09090b]/65">{item.summary}</p>
+
+                  <div className="mt-5 rounded-2xl border-2 border-[#09090b]/15 bg-[#f8f4e8] p-4">
+                    <div className="mb-3 flex items-center gap-2 text-xs font-black text-[#09090b]/55">
+                      <MessageCircleMore className="size-4" /> O que será gravado no CRM
+                    </div>
+                    {item.fields.length > 0 ? (
+                      <dl className="m-0 grid gap-2">
+                        {item.fields.map((field, index) => (
+                          <div key={`${field.label}:${index}`} className="grid gap-1 sm:grid-cols-[minmax(150px,0.8fr)_2fr] sm:gap-3">
+                            <dt className="m-0 text-xs font-black text-[#09090b]/55">{field.label}</dt>
+                            <dd className="m-0 whitespace-pre-wrap break-words text-sm leading-6 text-[#09090b]">{field.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : (
+                      <p className="m-0 text-sm leading-6 text-[#09090b]/65">Detalhes da gravação indisponíveis no momento.</p>
+                    )}
+                  </div>
+
+                  {!canApprove ? (
+                    <div className="mt-4 flex items-start gap-2 rounded-xl border-2 border-[#09090b]/15 bg-white px-3 py-2.5 text-xs leading-5 text-[#09090b]/60">
+                      <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+                      <span>Não foi possível carregar o que será gravado. Atualize a fila antes de aprovar; recusar continua permitido.</span>
+                    </div>
+                  ) : null}
+
+                  <div className="mt-5 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      disabled={!canApprove || pendingForItem}
+                      onClick={() => decideMutation.mutate({ item, decision: 'approve' })}
+                      className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-4 py-2.5 text-sm font-black wandora-pop-sm wandora-press disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {pendingForItem ? <LoaderCircle className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+                      Aprovar e gravar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pendingForItem}
+                      onClick={() => decideMutation.mutate({ item, decision: 'reject' })}
+                      className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-white px-4 py-2.5 text-sm font-black disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <XCircle className="size-4" />
+                      Recusar sem gravar
+                    </button>
+                  </div>
+                </article>
+              );
+            }
+
             const blockedMessage = unavailableMessage(item.sendAction);
             const sendReady = item.sendAction.state === 'ready';
-            const pendingForItem = decideMutation.isPending && decideMutation.variables?.item.proposalId === item.proposalId;
+            const mutationItem = decideMutation.isPending ? decideMutation.variables?.item : undefined;
+            const pendingForItem = mutationItem !== undefined
+              && mutationItem.source !== 'paperclip'
+              && mutationItem.proposalId === item.proposalId;
             return (
               <article key={item.proposalId} className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-6 wandora-pop">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -254,8 +409,8 @@ export function ApprovalsPage() {
           <span className="font-black">Controle humano preservado</span>
         </div>
         <p className="m-0 mt-3 text-sm leading-6 text-white/60">
-          Aprovar executa o envio canônico uma única vez. Recusar apenas registra a decisão e não chama o canal externo.
-          Somente owner ou admin da empresa acessa esta fila.
+          Aprovar executa a ação canônica uma única vez no mecanismo nativo do Paperclip. Recusar apenas registra a decisão
+          e não grava nem envia nada. Somente owner ou admin da empresa acessa esta fila.
         </p>
       </aside>
     </div>

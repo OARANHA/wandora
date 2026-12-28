@@ -82,6 +82,11 @@ export type RuntimePaperclipExecutionBridgeConfig = {
   agentMeUrl: string;
 };
 
+export type RuntimePaperclipApprovalsConfig = {
+  apiBase: string;
+  operatorToken: string;
+};
+
 export type RuntimeVigiaTelemetryConfig = {
   baseUrl: string;
   projectSlug: string;
@@ -104,6 +109,7 @@ export type RuntimeConfig = {
   humanDigitalEmployeeActivation?: RuntimeHumanDigitalEmployeeActivationConfig;
   humanDigitalEmployeeWork?: RuntimeHumanDigitalEmployeeWorkConfig;
   paperclipExecutionBridge?: RuntimePaperclipExecutionBridgeConfig;
+  paperclipApprovals?: RuntimePaperclipApprovalsConfig;
   vigiaTelemetry?: RuntimeVigiaTelemetryConfig;
 };
 
@@ -176,6 +182,52 @@ const validateMessagingGatewayOutboundUrl = (value: string): string => {
     );
   }
   return url.toString();
+};
+
+const validatePaperclipApprovalsApiBaseUrl = (value: string): string => {
+  const url = new URL(value);
+  if (
+    url.protocol !== 'http:'
+    || url.hostname !== 'wandora-paperclip'
+    || url.port !== '3100'
+    || (url.pathname !== '/' && url.pathname !== '')
+    || url.username
+    || url.password
+    || url.search
+    || url.hash
+  ) {
+    throw new Error(
+      'WANDORA_PAPERCLIP_APPROVALS_API_BASE must target the private canonical Paperclip API origin.',
+    );
+  }
+  return url.origin;
+};
+
+const readPaperclipOperatorToken = (rawAuthFile: string, apiBase: string): string => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawAuthFile) as unknown;
+  } catch {
+    throw new Error('WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE is not valid JSON.');
+  }
+  const credentials = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    && 'credentials' in parsed
+    && parsed.credentials && typeof parsed.credentials === 'object'
+    && !Array.isArray(parsed.credentials)
+    ? parsed.credentials as Record<string, unknown>
+    : {};
+  const entries = Object.entries(credentials);
+  const normalizedBase = apiBase.replace(/\/+$/, '');
+  const match = entries.find(([url]) => url.replace(/\/+$/, '') === normalizedBase);
+  const candidate = match?.[1] ?? (entries.length === 1 ? entries[0]?.[1] : null);
+  const token = candidate && typeof candidate === 'object' && !Array.isArray(candidate)
+    && 'token' in candidate && typeof candidate.token === 'string'
+    ? candidate.token.trim()
+    : '';
+  if (token.length < 8 || token.length > 4_096 || /\s/.test(token)) {
+    throw new Error('WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE has no usable operator token.');
+  }
+  return token;
 };
 
 const validatePaperclipAgentMeUrl = (value: string): string => {
@@ -324,6 +376,10 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     env.WANDORA_PAPERCLIP_EXECUTION_BRIDGE_ENABLED,
     'WANDORA_PAPERCLIP_EXECUTION_BRIDGE_ENABLED',
   );
+  const paperclipApprovalsEnabled = parseEnabled(
+    env.WANDORA_PAPERCLIP_APPROVALS_BRIDGE_ENABLED,
+    'WANDORA_PAPERCLIP_APPROVALS_BRIDGE_ENABLED',
+  );
   const vigiaTelemetryEnabled = parseEnabled(
     env.WANDORA_VIGIA_TELEMETRY_ENABLED,
     'WANDORA_VIGIA_TELEMETRY_ENABLED',
@@ -361,6 +417,9 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     if (paperclipExecutionBridgeEnabled) {
       throw new Error('Paperclip Execution Bridge cannot be enabled while Wandora Core is in standby mode.');
     }
+    if (paperclipApprovalsEnabled) {
+      throw new Error('Paperclip Approvals cannot be enabled while Wandora Core is in standby mode.');
+    }
     if (vigiaTelemetryEnabled) {
       throw new Error('Vigia telemetry cannot be enabled while Wandora Core is in standby mode.');
     }
@@ -393,6 +452,9 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
   }
   if (paperclipExecutionBridgeEnabled && agentRuntimeMode === 'disabled') {
     throw new Error('Paperclip Execution Bridge requires an Agent Runtime to be enabled.');
+  }
+  if (paperclipApprovalsEnabled && !humanApiEnabled) {
+    throw new Error('Paperclip Approvals requires the Human API to be enabled.');
   }
   if (humanDigitalEmployeeActivationEnabled && !humanApiEnabled) {
     throw new Error('Human Digital Employee Activation requires the Human API to be enabled.');
@@ -586,6 +648,26 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     };
   }
 
+  let paperclipApprovals: RuntimePaperclipApprovalsConfig | undefined;
+  if (paperclipApprovalsEnabled) {
+    const authFile = required(env, 'WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE');
+    if (!isAbsolute(authFile)) {
+      throw new Error('WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE must be an absolute mounted file.');
+    }
+    const authFileStat = await stat(authFile).catch(() => null);
+    if (!authFileStat?.isFile()) {
+      throw new Error('WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE must be a mounted regular file.');
+    }
+    const rawAuthFile = await readFile(authFile, 'utf8');
+    const apiBase = validatePaperclipApprovalsApiBaseUrl(
+      env.WANDORA_PAPERCLIP_APPROVALS_API_BASE?.trim() || 'http://wandora-paperclip:3100',
+    );
+    paperclipApprovals = {
+      apiBase,
+      operatorToken: readPaperclipOperatorToken(rawAuthFile, apiBase),
+    };
+  }
+
   let elus360Provisioning: RuntimeElus360ProvisioningConfig | undefined;
   if (elus360ProvisioningEnabled) {
     const secretFile = required(env, 'WANDORA_ELUS360_PROVISIONING_SECRET_FILE');
@@ -692,6 +774,7 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     ...(organizationAdapter ? { organizationAdapter } : {}),
     ...(elus360Provisioning ? { elus360Provisioning } : {}),
     ...(paperclipExecutionBridge ? { paperclipExecutionBridge } : {}),
+    ...(paperclipApprovals ? { paperclipApprovals } : {}),
     ...(vigiaTelemetry ? { vigiaTelemetry } : {}),
     ...(humanDigitalEmployeeHireEnabled
       ? { humanDigitalEmployeeHire: { enabled: true as const } }

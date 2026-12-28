@@ -36,6 +36,10 @@ import {
   HumanSendProposalDeliveryUncertainError,
   type HumanSendProposalService,
 } from '../supervision/human-send-proposal.js';
+import {
+  PaperclipApprovalError,
+  type PaperclipApprovalService,
+} from '../supervision/paperclip-approvals.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONFIRMATION_VERSION_RE = /^sha256:[0-9a-f]{64}$/;
@@ -43,6 +47,7 @@ const WORK_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/work\/attention-requir
 const SEND_PROPOSAL_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/work\/([^/]+)\/proposals\/([^/]+)\/send$/;
 const REJECT_PROPOSAL_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/work\/([^/]+)\/proposals\/([^/]+)\/reject$/;
 const APPROVALS_QUEUE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/approvals$/;
+const PAPERCLIP_APPROVAL_DECISION_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/approvals\/([^/]+)\/(approve|reject)$/;
 const DIGITAL_EMPLOYEES_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees$/;
 const STARTER_WORKFORCE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/starter-workforce$/;
 const DIGITAL_EMPLOYEE_ACTIVATE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/activate$/;
@@ -349,6 +354,7 @@ export function createHumanSupervisionHandler(
   companyRegistryLookup?: CompanyRegistryLookupService,
   starterWorkforceReadinessService?: HumanStarterWorkforceReadinessService,
   employeeDevelopmentService?: HumanDigitalEmployeeDevelopmentService,
+  paperclipApprovalService?: PaperclipApprovalService,
 ) {
   return async (request: HumanSupervisionRequest): Promise<HumanSupervisionResponse> => {
     try {
@@ -407,15 +413,72 @@ export function createHumanSupervisionHandler(
 
       const approvalsQueueMatch = APPROVALS_QUEUE_PATH_RE.exec(request.pathname);
       if (approvalsQueueMatch) {
-        if (!sendProposalService) return { status: 404, body: { error: 'not-found' } };
+        if (!sendProposalService && !paperclipApprovalService) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
         if (request.method !== 'GET') return { status: 405, body: { error: 'method-not-allowed' } };
         const organizationId = approvalsQueueMatch[1];
         if (!organizationId || !UUID_RE.test(organizationId)) return { status: 404, body: { error: 'not-found' } };
-        const items = await sendProposalService.listPendingApprovals({
-          authorization: request.authorization,
-          organizationId,
-        });
-        return { status: 200, body: { items } };
+        const items: unknown[] = sendProposalService
+          ? await sendProposalService.listPendingApprovals({
+              authorization: request.authorization,
+              organizationId,
+            })
+          : [];
+        let paperclipUnavailable = false;
+        if (paperclipApprovalService) {
+          try {
+            const paperclipItems = await paperclipApprovalService.listPendingApprovals({
+              authorization: request.authorization,
+              organizationId,
+            });
+            items.push(...paperclipItems);
+          } catch (error) {
+            if (error instanceof PaperclipApprovalError && error.code === 'paperclip-unavailable') {
+              paperclipUnavailable = true;
+            } else {
+              throw error;
+            }
+          }
+        }
+        return {
+          status: 200,
+          body: {
+            items,
+            ...(paperclipUnavailable ? { paperclipUnavailable: true } : {}),
+          },
+        };
+      }
+
+      const paperclipDecisionMatch = PAPERCLIP_APPROVAL_DECISION_PATH_RE.exec(request.pathname);
+      if (paperclipDecisionMatch) {
+        if (!paperclipApprovalService) return { status: 404, body: { error: 'not-found' } };
+        if (request.method !== 'POST') return { status: 405, body: { error: 'method-not-allowed' } };
+        const organizationId = paperclipDecisionMatch[1];
+        const approvalId = paperclipDecisionMatch[2];
+        const decision = paperclipDecisionMatch[3];
+        if (
+          !organizationId
+          || !approvalId
+          || !UUID_RE.test(organizationId)
+          || !UUID_RE.test(approvalId)
+          || (decision !== 'approve' && decision !== 'reject')
+        ) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.rawBody?.trim()) return { status: 400, body: { error: 'invalid-decision-request' } };
+        const result = decision === 'approve'
+          ? await paperclipApprovalService.approveApproval({
+              authorization: request.authorization,
+              organizationId,
+              approvalId,
+            })
+          : await paperclipApprovalService.rejectApproval({
+              authorization: request.authorization,
+              organizationId,
+              approvalId,
+            });
+        return { status: 200, body: { ...result } };
       }
 
       const rejectMatch = REJECT_PROPOSAL_PATH_RE.exec(request.pathname);
@@ -867,6 +930,9 @@ export function createHumanSupervisionHandler(
           status: 409,
           body: { error: 'employee-hiring-uncertain', retry: 'same-idempotency-key' },
         };
+      }
+      if (error instanceof PaperclipApprovalError) {
+        return { status: error.status, body: { error: error.code } };
       }
       if (error instanceof HumanSendProposalConflictError) {
         return { status: 409, body: { error: error.code } };

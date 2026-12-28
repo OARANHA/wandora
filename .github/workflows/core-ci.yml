@@ -64,7 +64,9 @@ jobs:
           WANDORA_HUMAN_SEND_PROPOSAL_CONNECTION_ID: 22222222-2222-2222-2222-222222222222
           WANDORA_ORGANIZATION_ADAPTER_SECRET_DIR_HOST: /tmp/ci-organization-adapter-secrets
           WANDORA_PAPERCLIP_EXECUTION_BRIDGE_SECRET_FILE_HOST: /tmp/ci-paperclip-execution-bridge-secret
+          WANDORA_PAPERCLIP_APPROVALS_AUTH_HOST_FILE: /tmp/ci-paperclip-operator-auth.json
         run: |
+          echo '{"credentials":{"http://wandora-paperclip:3100":{"token":"ci-placeholder-token"}}}' > /tmp/ci-paperclip-operator-auth.json
           effective="$(docker compose \
             -f infra/stacks/core/compose.yaml \
             -f infra/stacks/core/compose.database.yaml \
@@ -126,3 +128,22 @@ jobs:
           grep -q 'WANDORA_HUMAN_DIGITAL_EMPLOYEE_WORK_ENABLED: "true"' <<<"$model_effective"
           ! grep -q 'WANDORA_HUMAN_SEND_PROPOSAL_ENABLED' <<<"$model_effective"
           ! grep -q 'WANDORA_CORE_OUTBOUND_SECRET_FILE' <<<"$model_effective"
+
+          approvals_effective="$(docker compose \
+            -f infra/stacks/core/compose.yaml \
+            -f infra/stacks/core/compose.database.yaml \
+            -f infra/stacks/core/compose.gateway-ingress.yaml \
+            -f infra/stacks/core/compose.human-api.yaml \
+            -f infra/stacks/core/compose.organization-adapter.yaml \
+            -f infra/stacks/core/compose.paperclip-execution-bridge.yaml \
+            -f infra/stacks/core/compose.human-digital-employee-activation.yaml \
+            -f infra/stacks/core/compose.human-digital-employee-work.yaml \
+            -f infra/stacks/core/compose.paperclip-approvals.yaml \
+            config)"
+          grep -q 'WANDORA_PAPERCLIP_APPROVALS_BRIDGE_ENABLED: "true"' <<<"$approvals_effective"
+          grep -q 'WANDORA_PAPERCLIP_APPROVALS_API_BASE: http://wandora-paperclip:3100' <<<"$approvals_effective"
+          grep -q 'WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE: /run/secrets/paperclip_operator_auth.json' <<<"$approvals_effective"
+          grep -q 'source: /tmp/ci-paperclip-operator-auth.json' <<<"$approvals_effective"
+          grep -q 'target: /run/secrets/paperclip_operator_auth.json' <<<"$approvals_effective"
+          grep -q 'read_only: true' <<<"$approvals_effective"
+          ! grep -q 'WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE_HOST' <<<"$approvals_effective"

@@ -32,6 +32,20 @@ function requireOperatorActor(actor) {
   }
 }
 
+function toolGatewayApproval(approval) {
+  if (approval?.type !== 'request_board_approval') return null;
+  const payload = approval.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (payload.source !== 'tool_gateway') return null;
+  const actionRequestId = typeof payload.actionRequestId === 'string' && IDENTITY.test(payload.actionRequestId)
+    ? payload.actionRequestId
+    : null;
+  const companyId = typeof approval.companyId === 'string' && IDENTITY.test(approval.companyId)
+    ? approval.companyId
+    : null;
+  return { actionRequestId, companyId };
+}
+
 export function isFinancialApproval(approval) {
   const text = JSON.stringify({
     type: approval?.type,
@@ -184,9 +198,13 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
         throw error;
       }
       if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Aprovação não encontrada.');
-      if (current.status && current.status !== 'pending') {
+      const toolAction = toolGatewayApproval(current);
+      const canReconcileApprovedToolAction = current.status === 'approved'
+        && Boolean(toolAction?.actionRequestId && toolAction.companyId);
+      if (current.status && current.status !== 'pending' && !canReconcileApprovedToolAction) {
         throw new ActionError('approval-not-pending', 409, 'Esta aprovação não está mais pendente.');
       }
+      const alreadyApproved = current.status === 'approved';
       const financial = isFinancialApproval(current);
       const auditBase = {
         actor: operator, action: financial ? 'approval.approve.financial' : 'approval.approve',
@@ -198,15 +216,119 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
         throw new ActionError('aranha-confirmation-required', 409, 'Escrita financeira exige confirmação explícita do Aranha.');
       }
       try {
-        const updated = await request('POST', `/api/approvals/${approvalId}/approve`, {
-          ...(typeof decisionNote === 'string' && decisionNote.trim() ? { decisionNote: decisionNote.trim() } : {}),
-        });
+        if (toolAction && (!toolAction.companyId || !toolAction.actionRequestId)) {
+          throw new ActionError('approval-action-missing', 409, 'A aprovação nativa não traz o identificador seguro da ação.');
+        }
+        let updated = current;
+        if (!alreadyApproved) {
+          updated = await request('POST', `/api/approvals/${approvalId}/approve`, {
+            ...(typeof decisionNote === 'string' && decisionNote.trim() ? { decisionNote: decisionNote.trim() } : {}),
+          });
+        }
+        let executionStatus = null;
+        if (toolAction) {
+          const actionResult = await request(
+            'POST',
+            `/api/tool-gateway/action-requests/${toolAction.actionRequestId}/approve`,
+            { companyId: toolAction.companyId },
+          );
+          if (actionResult?.status === 'executed') executionStatus = 'executed';
+          else if (actionResult?.status === 'failed') executionStatus = 'failed';
+          else if (actionResult?.status === 'rejected' || actionResult?.status === 'denied') {
+            throw new ActionError('approval-not-pending', 409, 'A ação nativa já foi recusada.');
+          } else executionStatus = 'pending';
+        }
         const record = await writeAudit({
           ...auditBase,
           before: { status: current.status ?? 'pending', financial },
-          after: { status: updated?.status ?? 'approved', financial },
+          after: {
+            status: updated?.status ?? 'approved',
+            financial,
+            alreadyApproved,
+            ...(toolAction ? { toolGateway: true, executionStatus } : {}),
+          },
         });
-        return { result: { approvalId, status: updated?.status ?? 'approved', financial }, audit: record };
+        return {
+          result: {
+            approvalId,
+            status: updated?.status ?? 'approved',
+            financial,
+            ...(toolAction ? { toolGateway: true, executionStatus, alreadyApproved } : {}),
+          },
+          audit: record,
+        };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async rejectApproval({ actor, approvalId, decisionNote = null }) {
+      const operator = requireOperatorActor(actor);
+      if (!IDENTITY.test(approvalId ?? '')) throw new ActionError('invalid-request', 400, 'Aprovação inválida.');
+      if (decisionNote !== null && (typeof decisionNote !== 'string' || decisionNote.length > 4000)) {
+        throw new ActionError('invalid-request', 400, 'Nota de decisão inválida.');
+      }
+      let current;
+      try {
+        current = await request('GET', `/api/approvals/${approvalId}`);
+      } catch (error) {
+        throw error;
+      }
+      if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Aprovação não encontrada.');
+      if (current.status && current.status !== 'pending' && current.status !== 'rejected') {
+        throw new ActionError('approval-not-pending', 409, 'Esta aprovação não está mais pendente.');
+      }
+      const alreadyRejected = current.status === 'rejected';
+      const toolAction = toolGatewayApproval(current);
+      const financial = isFinancialApproval(current);
+      const auditBase = {
+        actor: operator,
+        action: financial ? 'approval.reject.financial' : 'approval.reject',
+        target: { type: 'approval', id: approvalId },
+        summary: `Recusar escrita pendente · ${typeof current.type === 'string' ? current.type : 'approval'}`,
+      };
+      try {
+        if (toolAction?.companyId && toolAction.actionRequestId) {
+          const actionResult = await request(
+            'POST',
+            `/api/tool-gateway/action-requests/${toolAction.actionRequestId}/decline`,
+            {
+              companyId: toolAction.companyId,
+              ...(typeof decisionNote === 'string' && decisionNote.trim() ? { reason: decisionNote.trim() } : {}),
+            },
+          );
+          if (['approved', 'executing', 'executed'].includes(actionResult?.status)) {
+            throw new ActionError('approval-not-pending', 409, 'A ação nativa já foi aprovada e não pode ser recusada.');
+          }
+        } else if (toolAction) {
+          throw new ActionError('approval-action-missing', 409, 'A aprovação nativa não traz o identificador seguro da ação.');
+        }
+        const updated = alreadyRejected
+          ? current
+          : await request('POST', `/api/approvals/${approvalId}/reject`, {
+              ...(typeof decisionNote === 'string' && decisionNote.trim() ? { decisionNote: decisionNote.trim() } : {}),
+            });
+        const record = await writeAudit({
+          ...auditBase,
+          before: { status: current.status ?? 'pending', financial },
+          after: {
+            status: updated?.status ?? 'rejected',
+            financial,
+            alreadyRejected,
+            ...(toolAction ? { toolGateway: true } : {}),
+          },
+        });
+        return {
+          result: {
+            approvalId,
+            status: updated?.status ?? 'rejected',
+            financial,
+            alreadyRejected,
+            ...(toolAction ? { toolGateway: true } : {}),
+          },
+          audit: record,
+        };
       } catch (error) {
         await failAudit(auditBase, error);
         throw error;
