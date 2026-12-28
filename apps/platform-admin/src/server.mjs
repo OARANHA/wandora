@@ -2611,6 +2611,7 @@ export function createPlatformAdminServer(config, options = {}) {
       auditFile,
       stripe: config.stripe ?? null,
       dataDir: config.dataDir ?? null,
+      elus360ActivationStateFile: config.elus360ActivationStateFile ?? null,
       fetchImpl: options.fetchImpl ?? fetch,
       now: options.now ?? (() => new Date()),
     })

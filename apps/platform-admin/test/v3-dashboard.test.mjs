@@ -18,6 +18,8 @@ const issuer = 'https://supabase.wandora.test/auth/v1';
 const audience = 'authenticated';
 const nowMs = Date.UTC(2026, 11, 27, 12, 0, 0);
 const nowSeconds = Math.floor(nowMs / 1000);
+const ELUS_CONNECTION_ID = 'c17e0305-cae9-4106-878d-cae359b7aaf2';
+const ELUS_CONNECTION_B_ID = 'd27e0305-cae9-4106-878d-cae359b7aaf3';
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'v3-test-key', alg: 'ES256', use: 'sig' };
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -635,6 +637,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   await writeFile(authFile, JSON.stringify({ credentials: { 'http://paperclip.test': { token: 'operator-token-123456' } } }));
   const monthStart = Date.UTC(2026, 11, 1) / 1000;
   let lastStripeCheckoutForm = null;
+  let pluginConnectionEnabled = true;
   const mockPaperclip = async (url, init) => {
     const parsedUrl = new URL(String(url));
     const path = parsedUrl.pathname;
@@ -686,13 +689,16 @@ test('server exposes live office snapshot, audited action route and new dashboar
       ]);
     }
     if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/tools/connections') {
-      return jsonResponse({ connections: [{ id: 'k1', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } }] });
+      return jsonResponse({ connections: [{ id: ELUS_CONNECTION_ID, name: 'ELUS360', status: 'active', enabled: pluginConnectionEnabled, config: { sourceTemplateKey: ELUS360_SLUG } }] });
     }
-    if (path === '/api/tool-connections/k1') {
-      if (init.method === 'PATCH') return jsonResponse({ id: 'k1', enabled: body.enabled, status: 'active' });
-      return jsonResponse({ id: 'k1', enabled: true, status: 'active' });
+    if (path === `/api/tool-connections/${ELUS_CONNECTION_ID}`) {
+      if (init.method === 'PATCH') {
+        pluginConnectionEnabled = body.enabled;
+        return jsonResponse({ id: ELUS_CONNECTION_ID, enabled: pluginConnectionEnabled, status: 'active' });
+      }
+      return jsonResponse({ id: ELUS_CONNECTION_ID, enabled: pluginConnectionEnabled, status: 'active' });
     }
-    if (path === '/api/tool-connections/k1/catalog') {
+    if (path === `/api/tool-connections/${ELUS_CONNECTION_ID}/catalog`) {
       const names = [...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval];
       return jsonResponse({ catalog: names.map((name, index) => ({ id: `cat-${index}`, toolName: name, name, riskLevel: ELUS360_TOOLS.read.includes(name) ? 'read' : 'write' })) });
     }
@@ -729,6 +735,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const config = {
     port: 8790, dataDir, hostDataPath: dir,
     paperclip: { apiBase: 'http://paperclip.test', authFile },
+    elus360ActivationStateFile: join(dir, 'activation-state.json'),
     stripe: { secretKey: stripeKey, apiBase: 'https://stripe.test', elus360PriceId: 'price_elus360test', successUrl: 'https://control.wandora.test/escritorio/?ok=1', cancelUrl: 'https://control.wandora.test/escritorio/?cancel=1' },
     auth,
   };
@@ -961,6 +968,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.deepEqual(pluginOff.audit.before, { enabled: true, status: 'active', approvalGuards: null });
     assert.equal(pluginOff.audit.after.enabled, false);
     assert.equal(pluginOff.result.changed, true);
+    assert.ok(pluginOff.result.journalEventId);
     const pluginOnResponse = await fetch(`${base}/internal/v1/platform/actions/company-plugin`, {
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
       body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: true }),
@@ -971,6 +979,11 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(pluginOn.result.enabled, true);
     assert.equal(pluginOn.result.approvalGuards, 4);
     assert.equal(pluginOn.audit.after.approvalGuards, 4);
+    const journalAfterToggle = JSON.parse(await readFile(join(dir, 'activation-state.json'), 'utf8'));
+    const toggleEvents = Object.values(journalAfterToggle.events).filter((entry) => entry.activation?.source === 'office-toggle');
+    assert.deepEqual(toggleEvents.map((entry) => entry.activation.status), ['deactivated', 'activated']);
+    assert.equal(toggleEvents.every((entry) => entry.companyId === 'b98e1128-54df-42ce-ac38-823162af3741'), true);
+    assert.equal(toggleEvents.every((entry) => entry.activation.connectionId === ELUS_CONNECTION_ID), true);
     const auditAfter = await (await fetch(`${base}/internal/v1/platform/audit`, { headers: { authorization: `Bearer ${operator}` } })).json();
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.checkout.elus360'));
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.package'));
@@ -1138,7 +1151,7 @@ test('plugin por empresa exige pacote aplicado, conexão existente e Ask first n
   let connEnabled = true;
   let policies = [];
   let connections = [{
-    id: 'conn-elus', name: 'ELUS360', status: 'active', enabled: true,
+    id: ELUS_CONNECTION_ID, name: 'ELUS360', status: 'active', enabled: true,
     config: { sourceTemplateKey: ELUS360_SLUG },
   }];
   const calls = [];
@@ -1148,12 +1161,12 @@ test('plugin por empresa exige pacote aplicado, conexão existente e Ask first n
     calls.push({ method: init.method, path, body });
     if (path === `/api/companies/${companyId}`) return jsonResponse({ id: companyId, status: 'active' });
     if (path === `/api/companies/${companyId}/tools/connections`) return jsonResponse({ connections });
-    if (path === '/api/tool-connections/conn-elus' && init.method === 'PATCH') {
+    if (path === `/api/tool-connections/${ELUS_CONNECTION_ID}` && init.method === 'PATCH') {
       connEnabled = body.enabled;
       connections = [{ ...connections[0], enabled: connEnabled }];
-      return jsonResponse({ id: 'conn-elus', enabled: connEnabled, status: 'active' });
+      return jsonResponse({ id: ELUS_CONNECTION_ID, enabled: connEnabled, status: 'active' });
     }
-    if (path === '/api/tool-connections/conn-elus/catalog') {
+    if (path === `/api/tool-connections/${ELUS_CONNECTION_ID}/catalog`) {
       const names = [...ELUS360_TOOLS.read, ...ELUS360_TOOLS.approval];
       return jsonResponse({ catalog: names.map((name, index) => ({
         id: `cat-${index}`, toolName: name, name,
@@ -1163,8 +1176,10 @@ test('plugin por empresa exige pacote aplicado, conexão existente e Ask first n
     if (path === `/api/companies/${companyId}/tools/policies`) return jsonResponse({ policies });
     return jsonResponse({}, 404);
   };
+  const journalFile = join(dir, 'activation-state.json');
   const service = createActionService({
     apiBase: 'http://paperclip.test', getToken: () => 'operator-token-test', auditFile, dataDir,
+    elus360ActivationStateFile: journalFile,
     fetchImpl: mockFetch, now: () => new Date(nowMs),
   });
   const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
@@ -1206,6 +1221,11 @@ test('plugin por empresa exige pacote aplicado, conexão existente e Ask first n
   assert.equal(enabled.result.enabled, true);
   assert.equal(enabled.result.approvalGuards, 4);
   assert.equal(enabled.audit.before.approvalGuards, 4);
+  const journalStates = Object.values(JSON.parse(await readFile(journalFile, 'utf8')).events)
+    .filter((entry) => entry.companyId === companyId)
+    .map((entry) => entry.activation?.status);
+  assert.deepEqual(journalStates, ['deactivated', 'activated']);
+  assert.equal(enabled.audit.after.journalEventId, enabled.result.journalEventId);
 
   connections = [];
   await assert.rejects(
@@ -1241,8 +1261,8 @@ test('plugin por empresa falha fechado com conexão ambígua e catálogo sem nom
     enabled: true, policyType: 'require_approval', selectors: { catalogEntryId: `cat-${ELUS360_TOOLS.read.length + index}` },
   }));
   let connections = [
-    { id: 'conn-a', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } },
-    { id: 'conn-b', name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } },
+    { id: ELUS_CONNECTION_ID, name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } },
+    { id: ELUS_CONNECTION_B_ID, name: 'ELUS360', status: 'active', enabled: true, config: { sourceTemplateKey: ELUS360_SLUG } },
   ];
   let catalogEntries = baseCatalog();
   const calls = [];
@@ -1252,17 +1272,19 @@ test('plugin por empresa falha fechado com conexão ambígua e catálogo sem nom
     calls.push({ method: init.method, path, body });
     if (path === `/api/companies/${companyId}`) return jsonResponse({ id: companyId, status: 'active' });
     if (path === `/api/companies/${companyId}/tools/connections`) return jsonResponse({ connections });
-    if ((path === '/api/tool-connections/conn-a' || path === '/api/tool-connections/conn-b') && init.method === 'PATCH') {
+    if ((path === `/api/tool-connections/${ELUS_CONNECTION_ID}` || path === `/api/tool-connections/${ELUS_CONNECTION_B_ID}`) && init.method === 'PATCH') {
       const id = path.split('/').pop();
       connections = connections.map((item) => (item.id === id ? { ...item, enabled: body.enabled } : item));
       return jsonResponse({ id, enabled: body.enabled, status: 'active' });
     }
-    if (path === '/api/tool-connections/conn-a/catalog') return jsonResponse({ catalog: catalogEntries });
+    if (path === `/api/tool-connections/${ELUS_CONNECTION_ID}/catalog`) return jsonResponse({ catalog: catalogEntries });
     if (path === `/api/companies/${companyId}/tools/policies`) return jsonResponse({ policies });
     return jsonResponse({}, 404);
   };
+  const journalFile = join(dir, 'activation-state.json');
   const service = createActionService({
     apiBase: 'http://paperclip.test', getToken: () => 'operator-token-test', auditFile, dataDir,
+    elus360ActivationStateFile: journalFile,
     fetchImpl: mockFetch, now: () => new Date(nowMs),
   });
   const actor = { subject: 'sub-aranha', email: 'aranha@example.com' };
@@ -1276,10 +1298,11 @@ test('plugin por empresa falha fechado com conexão ambígua e catálogo sem nom
 
   connections = [connections[0], { ...connections[1], status: 'archived' }];
   const disabled = await service.setCompanyPlugin({ actor, companyId, pluginSlug: ELUS360_SLUG, enabled: false });
-  assert.equal(disabled.result.connectionId, 'conn-a');
+  assert.equal(disabled.result.connectionId, ELUS_CONNECTION_ID);
   assert.equal(disabled.result.enabled, false);
   assert.equal(calls.filter((call) => call.method === 'PATCH').length, 1);
-  assert.equal(calls.find((call) => call.method === 'PATCH').path, '/api/tool-connections/conn-a');
+  assert.equal(calls.find((call) => call.method === 'PATCH').path, `/api/tool-connections/${ELUS_CONNECTION_ID}`);
+  assert.equal(Object.values(JSON.parse(await readFile(journalFile, 'utf8')).events)[0].activation.status, 'deactivated');
 
   connections = [connections[0]];
   catalogEntries = [...baseCatalog(), { id: 'cat-malformed', riskLevel: 'read' }];

@@ -10,16 +10,16 @@ Para quem vai usar a Wandora no dia a dia do negócio, sem termos técnicos. O o
 - Ensinar a empresa em **Empresa > Regras da Casa** e **Informações da empresa**: criar, corrigir com histórico, retirar, anexar arquivo privado e baixar.
 - Acompanhar o desenvolvimento da Ana nos 4 marcos: Papel, Comportamento, Prática e Experiência.
 
-## Em revisão, ainda não disponível: painel inicial somente leitura
+## Disponível em produção: painel inicial somente leitura
 
-O PR do **Console do dono v1** (ADR 0443) está em revisão e **não está em produção**. Quando for aprovado e implantado, a página inicial passa a mostrar em linguagem simples:
+O **Console do dono v1** (ADR 0443) está disponível em produção desde o deploy de 28/12 15:39 UTC. A página inicial mostra em linguagem simples:
 
 - **Sua funcionária**: quem trabalha com você, se está ativa ou pausada e que o trabalho é supervisionado.
 - **O que ela fez**: os trabalhos mais recentes registrados para a sua empresa, com estado e prévia do resultado.
 - **Aprovações pendentes**: o que está esperando a sua decisão (a mesma atenção humana que aparece em Trabalho), sem botão de aprovar ou enviar nesta tela.
-- **Plano e ELUS360**: aparece **não informado** enquanto o sistema não tiver uma fonte confiável para o plano da empresa. A fatia 2 (ADR 0444) adiciona uma projeção fail-closed desligada por padrão; em produção o plano e o ELUS360 seguem **não informados**, sem valor, preço ou botão de cobrança.
+- **Plano e ELUS360**: aparece **não informado** enquanto o sistema não tiver uma fonte confiável para o plano da empresa. A projeção opcional do #449 (ADR 0444) está instalada em produção, mas desligada por padrão; em produção o plano e o ELUS360 seguem **não informados**, sem valor, preço ou botão de cobrança.
 
-A tela é somente leitura: não envia mensagens, não altera dados e não mexe em dinheiro. Enquanto o PR não for mergeado e implantado, o painel disponível continua sendo o atual.
+A tela é somente leitura: não envia mensagens, não altera dados e não mexe em dinheiro.
 
 ## O que ainda não está disponível (não prometer)
 

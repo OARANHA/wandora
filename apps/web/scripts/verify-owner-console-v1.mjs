@@ -124,6 +124,8 @@ const activePlan = normalizeOwnerConsole({ ...payloadFor(ORG_A, 'A'), plan: { st
 assert(activePlan.plan.state === 'active', 'owner_console_active_plan_must_be_accepted');
 const unavailablePlan = normalizeOwnerConsole({ ...payloadFor(ORG_A, 'A'), plan: { state: 'unavailable' } }, ORG_A);
 assert(unavailablePlan.plan.state === 'unavailable', 'owner_console_unavailable_plan_must_be_accepted');
+const inactivePlan = normalizeOwnerConsole({ ...payloadFor(ORG_A, 'A'), plan: { state: 'inactive' } }, ORG_A);
+assert(inactivePlan.plan.state === 'inactive', 'owner_console_inactive_plan_must_be_accepted');
 
 const cleaned = normalizeOwnerConsole({
   ...payloadFor(ORG_A, 'A'),
@@ -146,6 +148,8 @@ for (const required of [
   'plano e ELUS360',
   'AINDA NÃO INFORMADO.',
   'ELUS360 ATIVO.',
+  'ELUS360 DESATIVADO.',
+  'ELUS360 está desativado nesta empresa',
   'ELUS360 está ativo nesta empresa',
   'O sistema ainda não guarda nem envia para este painel qual plano foi contratado nem se o ELUS360 está incluído',
   'não envia mensagens, não altera dados e não faz cobranças',

@@ -17,6 +17,7 @@ services:
       WANDORA_STRIPE_ELUS360_PRICE_ID: ${WANDORA_STRIPE_ELUS360_PRICE_ID:-}
       WANDORA_ELUS360_CHECKOUT_SUCCESS_URL: "${WANDORA_ELUS360_CHECKOUT_SUCCESS_URL:-https://control.wandora.com.br/escritorio/?checkout=sucesso}"
       WANDORA_ELUS360_CHECKOUT_CANCEL_URL: "${WANDORA_ELUS360_CHECKOUT_CANCEL_URL:-https://control.wandora.com.br/escritorio/?checkout=cancelado}"
+      WANDORA_ELUS360_ACTIVATION_STATE_FILE: /run/elus360-activation/activation-state.json
     volumes:
       - ${WANDORA_AUTH_PUBLISHABLE_KEY_FILE:?set WANDORA_AUTH_PUBLISHABLE_KEY_FILE}:/run/secrets/supabase_publishable_key:ro
       - ${WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE:?set WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE}:/run/secrets/platform_operator_subjects:ro
@@ -24,6 +25,7 @@ services:
       - ${WANDORA_OFFICE_DATA_HOST_DIR:?set WANDORA_OFFICE_DATA_HOST_DIR}:/data
       - ${WANDORA_PAPERCLIP_AUTH_HOST_FILE:?set WANDORA_PAPERCLIP_AUTH_HOST_FILE}:/run/secrets/paperclip_operator_auth.json:ro
       - ${WANDORA_STRIPE_KEY_HOST_FILE:?set WANDORA_STRIPE_KEY_HOST_FILE}:/run/secrets/stripe_test_secret_key:ro
+      - ${WANDORA_ELUS360_ACTIVATION_DATA_HOST_DIR:?set WANDORA_ELUS360_ACTIVATION_DATA_HOST_DIR}:/run/elus360-activation
     networks:
       - wandora-platform-auth-egress
       - wandora-operator

@@ -72,9 +72,14 @@ export async function loadConfig(env = process.env) {
   const checkoutCancelUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL', /^https?:\/\/\S+$/, 1024);
   const coreIdentityServicesUrl = optionalString(env, 'WANDORA_CORE_IDENTITY_SERVICES_URL', /^https?:\/\/\S+$/, 512);
   const coreIdentityServicesTokenFile = optionalFile(env, 'WANDORA_CORE_IDENTITY_SERVICES_TOKEN_FILE');
+  const elus360ActivationStateFile = optionalFile(env, 'WANDORA_ELUS360_ACTIVATION_STATE_FILE');
+  if (elus360ActivationStateFile && !elus360ActivationStateFile.startsWith('/')) {
+    throw new Error('WANDORA_ELUS360_ACTIVATION_STATE_FILE must be an absolute mounted file.');
+  }
 
   const extras = {};
   if (officeDataDir) extras.dataDir = officeDataDir;
+  if (elus360ActivationStateFile) extras.elus360ActivationStateFile = elus360ActivationStateFile;
   if (hostDataPath) extras.hostDataPath = hostDataPath;
   if (paperclipApiBase || paperclipAuthFile) {
     if (!paperclipApiBase || !paperclipAuthFile) {

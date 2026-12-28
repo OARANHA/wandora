@@ -31,7 +31,7 @@ export type OwnerConsolePendingApproval = {
   updatedAt: string;
 };
 
-export type OwnerConsolePlan = { state: 'not-configured' | 'active' | 'unavailable' };
+export type OwnerConsolePlan = { state: 'not-configured' | 'active' | 'inactive' | 'unavailable' };
 
 export interface OwnerConsolePlanProjection {
   resolve(client: PoolClient, organizationId: string): Promise<OwnerConsolePlan>;
@@ -99,7 +99,8 @@ function summaryPreview(value: string | null, maxLength: number): string | null 
  * active membership for that exact organization. There are no writes, no
  * provider calls, no billing/Stripe access and no plan invention: the Core has
  * no canonical customer plan/ELUS360 entitlement source yet, so `plan` is
- * always reported fail-closed as `not-configured`.
+ * always reported fail-closed as `not-configured` unless the optional
+ * ELUS360 journal projection is explicitly configured.
  */
 export class HumanOwnerConsoleReadService {
   constructor(

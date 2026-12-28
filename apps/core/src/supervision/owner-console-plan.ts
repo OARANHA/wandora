@@ -5,7 +5,12 @@ import type { OwnerConsolePlan } from './human-owner-console.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type Elus360ActivationMap = Map<string, 'active' | 'ambiguous'>;
+export type Elus360ActivationMap = Map<string, 'active' | 'inactive' | 'ambiguous'>;
+
+type ParsedStateEvent = {
+  state: 'active' | 'inactive' | 'unknown';
+  timestamp: number | null;
+};
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -13,9 +18,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * Parses the canonical ELUS360 activation journal (activation-state.json v1)
- * strictly and fail-closed. Only processed events with a matching company and
- * connection id may prove activation; any other processed activation state,
- * or conflicting events for the same company, becomes ambiguous.
+ * strictly and fail-closed. Processed events are ordered by their ISO
+ * updatedAt timestamp; the latest unique event proves active or inactive.
+ * Activation/deactivation written by the Office toggle uses the same v1
+ * events map. A deactivation is explicit (`deactivated`): it never becomes
+ * active after a later deactivation. Ties at the latest timestamp, unknown
+ * processed statuses, conflicting records or invalid timestamps become
+ * ambiguous/unavailable instead of guessing.
  */
 export function parseElus360ActivationState(raw: string): Elus360ActivationMap {
   let document: unknown;
@@ -27,7 +36,7 @@ export function parseElus360ActivationState(raw: string): Elus360ActivationMap {
   if (!isPlainObject(document) || document.version !== 1 || !isPlainObject(document.events)) {
     throw new Error('elus360-activation-state-invalid-shape');
   }
-  const states: Elus360ActivationMap = new Map();
+  const perCompany = new Map<string, ParsedStateEvent[]>();
   for (const event of Object.values(document.events)) {
     if (!isPlainObject(event)) throw new Error('elus360-activation-event-invalid');
     if (event.status !== 'processed') continue;
@@ -44,14 +53,47 @@ export function parseElus360ActivationState(raw: string): Elus360ActivationMap {
       throw new Error('elus360-activation-binding-invalid');
     }
     const status = activation.status;
-    if (status === 'activated' || status === 'already_active') {
+    let parsed: ParsedStateEvent;
+    if (status === 'activated' || status === 'already_active' || status === 'deactivated') {
       if (typeof activation.connectionId !== 'string' || !UUID_RE.test(activation.connectionId)) {
         throw new Error('elus360-activation-connection-invalid');
       }
-      if (states.get(companyId) !== 'ambiguous') states.set(companyId, 'active');
+      if (typeof event.updatedAt !== 'string' || Number.isNaN(Date.parse(event.updatedAt))) {
+        throw new Error('elus360-activation-updated-at-invalid');
+      }
+      parsed = {
+        state: status === 'deactivated' ? 'inactive' : 'active',
+        timestamp: Date.parse(event.updatedAt),
+      };
     } else {
-      states.set(companyId, 'ambiguous');
+      parsed = { state: 'unknown', timestamp: null };
     }
+    const list = perCompany.get(companyId);
+    if (list) list.push(parsed);
+    else perCompany.set(companyId, [parsed]);
+  }
+  const states: Elus360ActivationMap = new Map();
+  for (const [companyId, events] of perCompany) {
+    if (events.some((event) => event.state === 'unknown')) {
+      states.set(companyId, 'ambiguous');
+      continue;
+    }
+    let latestTimestamp = -Infinity;
+    let latest: ParsedStateEvent[] = [];
+    for (const event of events) {
+      const timestamp = event.timestamp ?? -Infinity;
+      if (timestamp > latestTimestamp) {
+        latestTimestamp = timestamp;
+        latest = [event];
+      } else if (timestamp === latestTimestamp) {
+        latest.push(event);
+      }
+    }
+    if (latest.length !== 1) {
+      states.set(companyId, 'ambiguous');
+      continue;
+    }
+    states.set(companyId, latest[0]?.state === 'inactive' ? 'inactive' : 'active');
   }
   return states;
 }
@@ -101,6 +143,7 @@ export class OwnerConsoleElus360FileProjection {
       if (!companyRef) return { state: 'unavailable' };
       const state = states.get(companyRef);
       if (state === 'active') return { state: 'active' };
+      if (state === 'inactive') return { state: 'inactive' };
       if (state === undefined) return { state: 'not-configured' };
       return { state: 'unavailable' };
     } catch {
