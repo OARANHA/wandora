@@ -1133,6 +1133,44 @@ const ADMIN_PAGE = `<!doctype html>
     }
     if (identity.activity.updatedAt) activity.appendChild(el('div', 'small muted', 'Ficha atualizada em ' + fmtDate(identity.activity.updatedAt)));
     sheet.appendChild(activity);
+
+    var services = identity.services || null;
+    var servicesBlock = el('div', 'id-block');
+    servicesBlock.setAttribute('data-identity-services', agent.id);
+    servicesBlock.appendChild(el('b', '', 'E-mail e WhatsApp do dono'));
+    if (!services) {
+      servicesBlock.appendChild(el('div', 'small muted', 'Estado de e-mail e WhatsApp não informado no snapshot.'));
+    } else {
+      [services.mailbox, services.ownerWhatsapp].forEach(function (service) {
+        if (!service) return;
+        var card = el('div', 'id-kv');
+        card.setAttribute('data-identity-service', service.key || 'service');
+        card.setAttribute('data-service-state', service.state || 'not-configured');
+        var title = el('div', '');
+        var strong = document.createElement('strong');
+        strong.textContent = service.title || 'Serviço';
+        title.appendChild(strong);
+        title.appendChild(document.createTextNode(' · ' + (service.stateLabel || 'Não configurado')));
+        card.appendChild(title);
+        if (service.addressLabel) card.appendChild(el('div', '', service.addressLabel));
+        if (service.summary) card.appendChild(el('div', 'small muted', service.summary));
+        if (service.warning) card.appendChild(el('div', 'small error', service.warning));
+        if (service.facts && service.facts.length) {
+          var facts = el('ul', 'id-list');
+          service.facts.forEach(function (fact) { facts.appendChild(el('li', '', fact)); });
+          card.appendChild(facts);
+        }
+        if (service.decisions && service.decisions.length) {
+          card.appendChild(el('div', 'small muted', 'O que falta decisão do Aranha para ligar de verdade:'));
+          var decisions = el('ul', 'id-list');
+          service.decisions.forEach(function (item) { decisions.appendChild(el('li', '', item)); });
+          card.appendChild(decisions);
+        }
+        if (service.decisionNote) card.appendChild(el('div', 'small muted', service.decisionNote));
+        servicesBlock.appendChild(card);
+      });
+    }
+    sheet.appendChild(servicesBlock);
     return sheet;
   }
 

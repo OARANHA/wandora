@@ -20,6 +20,7 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 
 ## Em revisão
 
+- **Ficha de identidade: e-mail da funcionária e canal do dono no WhatsApp**: a ficha em `Funcionários` passa a mostrar os dois estados em linguagem simples. Hoje aparece **Não configurado** porque só existe o esqueleto simulado no Core, sem provedor, caixa, número, vínculo ou envio real. A ficha também lista o que está desligado e o que falta decisão do Aranha para ligar de verdade. Somente leitura, superadmin atrás do Access (ADR 0440).
 - **Permissões de setores internos no Paperclip (parcial)**: Vendas e General ficaram sem criação de agentes e sem grant explícito de atribuição de tarefas; o Escritório mostra "Não pode criar outros agentes" e sinaliza que a atribuição de tarefas ainda é efetiva pela regra padrão do Paperclip (`simple_default`), pendente de patch upstream/decisão de vínculo. Ver ADR 0436.
 
 ## Em desenho

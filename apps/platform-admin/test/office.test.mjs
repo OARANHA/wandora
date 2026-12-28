@@ -728,6 +728,15 @@ test('coletor mapeia detalhe, permissões, orçamento, sinais e bundle do Paperc
   assert.equal(serialized.includes('secretId'), false);
   assert.equal(serialized.includes('/paperclip/private'), false);
   assert.equal(serialized.includes(token), false);
+  assert.equal(snapshot.companies[0].identityServices, undefined);
+  const e2eDir = await mkdtemp(join(tmpdir(), 'wandora-identity-collector-'));
+  const e2eFile = join(e2eDir, 'snapshot.json');
+  await writeFile(e2eFile, JSON.stringify(snapshot));
+  const loaded = await loadOfficeSnapshot(e2eFile);
+  const loadedAna = loaded.companies[0].agents.find((agent) => agent.name === 'Ana');
+  assert.equal(loadedAna.identity.services.mailbox.state, 'not-configured');
+  assert.equal(loadedAna.identity.services.mailbox.address, null);
+  assert.equal(loadedAna.identity.services.ownerWhatsapp.state, 'not-configured');
 });
 
 test('página do Escritório inclui a ficha de identidade legível sem bloco de TXT cru', async () => {
@@ -738,7 +747,7 @@ test('página do Escritório inclui a ficha de identidade legível sem bloco de 
   const base = await listen(server);
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['data-identity-sheet', 'Ficha de identidade legível', 'Alma / instruções em texto legível', 'Quem é', 'Pode', 'Não pode', 'Revisão de permissão', 'Estado real', 'Modelo, ferramentas e custo', 'Última atividade', 'Reporta a:']) {
+    for (const marker of ['data-identity-sheet', 'Ficha de identidade legível', 'Alma / instruções em texto legível', 'Quem é', 'Pode', 'Não pode', 'Revisão de permissão', 'Estado real', 'Modelo, ferramentas e custo', 'Última atividade', 'Reporta a:', 'E-mail e WhatsApp do dono', 'data-identity-services', 'data-identity-service', 'data-service-state', 'O que falta decisão do Aranha para ligar de verdade', 'Não configurado']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     assert.equal(page.includes('<pre'), false);
@@ -841,4 +850,209 @@ test('permissão não legível na ficha falha fechada sem presumir permissão', 
   assert.equal(vendas.identity.cannot.includes('Permissões não legíveis no snapshot (tratadas como negadas até nova coleta)'), true);
   assert.equal(vendas.identity.permissionReview.needed, true);
   assert.ok(vendas.identity.permissionReview.flags.some((flag) => flag.code === 'permission-unreadable'));
+});
+
+test('ficha sem projeção mostra e-mail e canal do dono como não configurados, sem inventar endereço ou vínculo', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-services-default-'));
+  const file = join(dir, 'snapshot.json');
+  await writeFile(file, JSON.stringify(officeSnapshot));
+  const data = await loadOfficeSnapshot(file);
+  const wandora = data.companies.find((company) => company.name === 'Wandora');
+  const ana = wandora.agents.find((agent) => agent.name === 'Ana');
+  const general = wandora.agents.find((agent) => agent.name === 'General');
+
+  for (const [agent, kind] of [[ana, 'visible'], [general, 'internal']]) {
+    const mailbox = agent.identity.services.mailbox;
+    const owner = agent.identity.services.ownerWhatsapp;
+    assert.equal(mailbox.state, 'not-configured');
+    assert.equal(mailbox.stateLabel, 'Não configurado');
+    assert.equal(mailbox.address, null);
+    assert.equal(mailbox.addressLabel, 'Endereço previsto: não definido');
+    assert.equal(mailbox.realMailbox, false);
+    assert.equal(mailbox.realSend, false);
+    assert.equal(mailbox.enabled, false);
+    assert.equal(mailbox.readable, true);
+    assert.ok(mailbox.facts.includes('Caixa real: desligada'));
+    assert.ok(mailbox.facts.includes('Envio real: desligado'));
+    assert.ok(mailbox.facts.includes('Ligado de verdade: não'));
+    assert.ok(mailbox.decisions.length >= 3);
+    assert.match(mailbox.decisionNote, /decisão explícita do Aranha/);
+    if (kind === 'internal') assert.match(mailbox.summary, /Agente interno não tem caixa/);
+    assert.equal(owner.state, 'not-configured');
+    assert.equal(owner.stateLabel, 'Não configurado');
+    assert.equal(owner.realBinding, false);
+    assert.equal(owner.realSend, false);
+    assert.equal(owner.enabled, false);
+    assert.ok(owner.facts.includes('Vínculo real: nenhum'));
+    assert.ok(owner.facts.includes('Ligado de verdade: não'));
+    assert.ok(owner.decisions.some((item) => /número dedicado/.test(item)));
+    assert.equal(JSON.stringify(owner).includes('phone'), false);
+  }
+  const serialized = JSON.stringify(data);
+  assert.equal(serialized.includes('simulado.wandora.invalid'), false);
+});
+
+test('ficha aceita projeção simulada segura e isola empresas e funcionárias', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-services-simulated-'));
+  const file = join(dir, 'snapshot.json');
+  const anaId = '96aa56f8-2b85-4585-92ce-540d5e890daf';
+  const vendasId = 'f3436782-2f14-4c7d-8c0b-08927c122c01';
+  const baseAgent = (id, name, extra = {}) => ({
+    id, name, status: 'idle', adapterType: 'wandora_mastra', model: null, keyCustody: 'not_applicable',
+    ...extra,
+  });
+  const snapshot = {
+    generatedAt: '2026-12-28T09:30:00.000Z',
+    clients: [],
+    companies: [
+      {
+        id: '11111111-1111-4111-8111-111111111111', name: 'Empresa A', status: 'active', packages: ['funcionario-digital'],
+        hierarchyObservable: true,
+        identityServices: {
+          employeeMailbox: { state: 'simulated', mailboxes: [{ agentId: anaId, address: 'ana@simulado.wandora.invalid' }] },
+          ownerWhatsappChannel: { state: 'simulated' },
+        },
+        agents: [
+          baseAgent(anaId, 'Ana', { role: 'ceo', reportsTo: null, identitySource: 'core' }),
+          baseAgent(vendasId, 'Vendas', { role: 'general', reportsTo: anaId, identitySource: 'paperclip' }),
+        ],
+        connectors: [],
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222', name: 'Empresa B', status: 'active', packages: ['funcionario-digital'],
+        hierarchyObservable: true,
+        agents: [baseAgent(anaId, 'Ana B', { role: 'ceo', reportsTo: null, identitySource: 'core' })],
+        connectors: [],
+      },
+    ],
+  };
+  await writeFile(file, JSON.stringify(snapshot));
+  const data = await loadOfficeSnapshot(file);
+  const companyA = data.companies.find((company) => company.name === 'Empresa A');
+  const companyB = data.companies.find((company) => company.name === 'Empresa B');
+  const ana = companyA.agents.find((agent) => agent.name === 'Ana');
+  const vendas = companyA.agents.find((agent) => agent.name === 'Vendas');
+  const anaB = companyB.agents.find((agent) => agent.name === 'Ana B');
+
+  assert.equal(ana.identity.services.mailbox.state, 'simulated');
+  assert.equal(ana.identity.services.mailbox.stateLabel, 'Simulado · sem caixa real');
+  assert.equal(ana.identity.services.mailbox.address, 'ana@simulado.wandora.invalid');
+  assert.equal(ana.identity.services.mailbox.addressLabel, 'Endereço simulado: ana@simulado.wandora.invalid');
+  assert.equal(ana.identity.services.mailbox.realMailbox, false);
+  assert.equal(ana.identity.services.mailbox.realSend, false);
+  assert.equal(ana.identity.services.mailbox.enabled, false);
+  assert.match(ana.identity.services.mailbox.summary, /sem caixa de e-mail real/);
+  assert.equal(ana.identity.services.ownerWhatsapp.state, 'simulated');
+  assert.equal(ana.identity.services.ownerWhatsapp.stateLabel, 'Simulado · sem vínculo real');
+  assert.equal(ana.identity.services.ownerWhatsapp.realBinding, false);
+  assert.equal(ana.identity.services.ownerWhatsapp.realSend, false);
+
+  assert.equal(vendas.identity.services.mailbox.state, 'not-configured');
+  assert.equal(vendas.identity.services.mailbox.address, null);
+  assert.match(vendas.identity.services.mailbox.summary, /Agente interno não tem caixa/);
+  assert.equal(vendas.identity.services.ownerWhatsapp.state, 'simulated');
+
+  assert.equal(anaB.identity.services.mailbox.state, 'not-configured');
+  assert.equal(anaB.identity.services.mailbox.address, null);
+  assert.equal(anaB.identity.services.ownerWhatsapp.state, 'not-configured');
+  assert.equal(JSON.stringify(companyB).includes('ana@simulado.wandora.invalid'), false);
+  assert.equal(JSON.stringify(companyB).includes('"state":"simulated"'), false);
+});
+
+test('ficha falha fechada diante de projeção inválida, domínio real, telefone ou agente desconhecido', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-services-invalid-'));
+  const file = join(dir, 'snapshot.json');
+  const anaId = '96aa56f8-2b85-4585-92ce-540d5e890daf';
+  const validCompany = () => ({
+    id: '11111111-1111-4111-8111-111111111111', name: 'Empresa A', status: 'active', packages: ['funcionario-digital'],
+    hierarchyObservable: true,
+    agents: [
+      { id: anaId, name: 'Ana', role: 'ceo', status: 'idle', adapterType: 'wandora_mastra', reportsTo: null, identitySource: 'core', model: null, keyCustody: 'not_applicable' },
+    ],
+    connectors: [],
+  });
+  const cases = [
+    ['domínio real', { employeeMailbox: { state: 'simulated', mailboxes: [{ agentId: anaId, address: 'ana@empresa.com' }] } }, 'ana@empresa.com', 'mailbox'],
+    ['telefone no canal', { ownerWhatsappChannel: { state: 'simulated', phone: '+5511999999999' } }, '+5511999999999', 'owner'],
+    ['agente desconhecido', { employeeMailbox: { state: 'simulated', mailboxes: [{ agentId: 'agente-fora', address: 'x@simulado.wandora.invalid' }] } }, 'x@simulado.wandora.invalid', 'mailbox'],
+    ['duplicado', { employeeMailbox: { state: 'simulated', mailboxes: [
+      { agentId: anaId, address: 'ana@simulado.wandora.invalid' },
+      { agentId: anaId, address: 'ana2@simulado.wandora.invalid' },
+    ] } }, 'ana2@simulado.wandora.invalid', 'mailbox'],
+    ['estado inválido', { ownerWhatsappChannel: { state: 'connected' } }, '"state":"connected"', 'owner'],
+  ];
+  for (const [label, identityServices, forbidden, service] of cases) {
+    const snapshot = { generatedAt: '2026-12-28T09:30:00.000Z', clients: [], companies: [{ ...validCompany(), identityServices }] };
+    await writeFile(file, JSON.stringify(snapshot));
+    const data = await loadOfficeSnapshot(file);
+    const services = data.companies[0].agents[0].identity.services;
+    const view = service === 'mailbox' ? services.mailbox : services.ownerWhatsapp;
+    assert.equal(view.state, 'not-configured', label);
+    assert.equal(view.stateLabel, 'Não configurado', label);
+    assert.equal(view.readable, false, label);
+    assert.equal(view.simulated, false, label);
+    if (service === 'mailbox') assert.equal(view.address, null, label);
+    assert.ok(view.warning && /não configurado/.test(view.warning), label);
+    assert.equal(JSON.stringify(data).includes(forbidden), false, label);
+  }
+});
+
+test('rota do Escritório não vaza e-mail ou canal do dono sem superadmin e mantém isolamento', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-services-auth-'));
+  const file = join(dir, 'snapshot.json');
+  const anaId = '96aa56f8-2b85-4585-92ce-540d5e890daf';
+  const address = 'ana@simulado.wandora.invalid';
+  const snapshot = {
+    generatedAt: '2026-12-28T09:30:00.000Z',
+    clients: [],
+    companies: [
+      {
+        id: '11111111-1111-4111-8111-111111111111', name: 'Empresa A', status: 'active', packages: ['funcionario-digital'],
+        hierarchyObservable: true,
+        identityServices: {
+          employeeMailbox: { state: 'simulated', mailboxes: [{ agentId: anaId, address }] },
+          ownerWhatsappChannel: { state: 'simulated' },
+        },
+        agents: [{ id: anaId, name: 'Ana', role: 'ceo', status: 'idle', adapterType: 'wandora_mastra', reportsTo: null, identitySource: 'core', model: null, keyCustody: 'not_applicable' }],
+        connectors: [],
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222', name: 'Empresa B', status: 'active', packages: ['funcionario-digital'],
+        hierarchyObservable: true,
+        agents: [{ id: anaId, name: 'Ana B', role: 'ceo', status: 'idle', adapterType: 'wandora_mastra', reportsTo: null, identitySource: 'core', model: null, keyCustody: 'not_applicable' }],
+        connectors: [],
+      },
+    ],
+  };
+  await writeFile(file, JSON.stringify(snapshot));
+  const server = createPlatformAdminServer({ port: 8790, auth, clientsFile: file });
+  const base = await listen(server);
+  try {
+    const page = await (await fetch(`${base}/`)).text();
+    assert.equal(page.includes(address), false);
+    assert.equal(page.includes('ana@simulado.wandora.invalid'), false);
+
+    const anonymous = await fetch(`${base}/internal/v1/platform/office`);
+    assert.equal(anonymous.status, 401);
+    assert.equal((await anonymous.text()).includes(address), false);
+
+    const ordinary = await fetch(`${base}/internal/v1/platform/office`, {
+      headers: { authorization: `Bearer ${token('ordinary-tenant-owner')}` },
+    });
+    assert.equal(ordinary.status, 403);
+    assert.equal((await ordinary.text()).includes(address), false);
+
+    const allowed = await fetch(`${base}/internal/v1/platform/office`, {
+      headers: { authorization: `Bearer ${token('platform-operator')}` },
+    });
+    assert.equal(allowed.status, 200);
+    const body = await allowed.json();
+    const companyA = body.companies.find((company) => company.name === 'Empresa A');
+    const companyB = body.companies.find((company) => company.name === 'Empresa B');
+    assert.equal(companyA.agents[0].identity.services.mailbox.address, address);
+    assert.equal(companyA.agents[0].identity.services.ownerWhatsapp.state, 'simulated');
+    assert.equal(companyB.agents[0].identity.services.mailbox.state, 'not-configured');
+    assert.equal(companyB.agents[0].identity.services.mailbox.address, null);
+    assert.equal(JSON.stringify(companyB).includes(address), false);
+  } finally { await close(server); }
 });
