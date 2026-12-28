@@ -32,14 +32,15 @@ Mapa rápido:
 - Desenho de produto: `docs/product/`.
 - Evidência de execução: ADRs, `docs/operations/`, `docs/infra/` e relatórios E2E versionados.
 
-## Base de produção reconciliada (última evidência: 2026-12-28 07:52 UTC)
+## Base de produção reconciliada (última evidência: 2026-12-28 21:08 UTC)
 
-- **Core**: `586373acbb51`; `WANDORA_MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1017` na evidência de runtime; envio de resposta desligado (`WANDORA_HUMAN_SEND_PROPOSAL_ENABLED=false`); sem ponte de aprovações ativa.
-- **Web**: `candidate-4e67366fbf5a`.
-- **Escritório (Platform Admin)**: `office-v3-1910c054` (inclui o hardening #419 e o fail-closed do #422; não inclui #431/#432/#433/#434/#435).
-- **Ativador ELUS360**: `v1-d2fe2136` (fluxo checkout + webhook + ativação + convite; sem provisionamento pós-checkout configurado).
-- **Paperclip**: plugin ELUS360 `0.1.0` instalado; 8 leituras + 4 escritas Ask first.
-- **Main**: `d6e7fd2` (merge do #435; #433 e #434 já estavam em `main`). Há features mergeadas e verdes que ainda não estão na base de produção; ver [CHANGELOG](../CHANGELOG.md).
+- **Core**: `wandora/core:organization-adapter-candidate-3dd297e49965` (inalterado no deploy de 28/12 21:05 UTC); `WANDORA_MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1214`; envio de resposta desligado (`WANDORA_HUMAN_SEND_PROPOSAL_ENABLED=false`); sem ponte de aprovações ativa; projeção do journal ELUS360 ligada em leitura (`WANDORA_OWNER_CONSOLE_ELUS360_STATE_FILE`), montagem `ro`.
+- **Web**: `wandora/web:candidate-3dd297e49965` (inalterado no deploy de 28/12 21:05 UTC).
+- **Escritório (Platform Admin)**: `wandora/platform-admin:office-v3-dd997cf97710` (implantado em 28/12 21:05 UTC; inclui o script e a lógica de reconciliação do journal ELUS360 do #451, além do #450). Journal montado `rw`, arquivo `0600` (uid/gid 1000:1000).
+- **Ativador ELUS360**: `wandora/elus360-activation:v1-d2fe2136` (não recriado; fluxo checkout + webhook + ativação + convite; sem provisionamento pós-checkout configurado).
+- **Paperclip**: `wandora/paperclip:v2026.1221.0-rebase-candidate` (não recriado); plugin ELUS360 `0.1.0` instalado; 8 leituras + 4 escritas Ask first; 8 policies com hash `79418bbd96052654f64f6ee711b1cf3d10cddded036e57f700efdbbfcb09e8c6` preservado; nenhum `PATCH` na reconciliação.
+- **Reconciliação histórica ELUS360**: aplicada em 28/12 21:06 UTC (ADR 0446, PR #451): 1 divergência `enabled_without_journal_event` (`b98e1128…`) reconciliada com evento `processed` `source=reconcile` e auditoria de ator/horário; segunda execução idempotente; journal sha256 `f55ee292d8b9f83ecf814798fee0ce9fcf926b78450e4244fb597de68db8a529`; projeção do console do dono em `active` para a organização Wandora `5c150649…`. Backup prévio do journal em `/opt/wandora/backups/reconcile-1800-20261228T210627Z`.
+- **Main**: `dd997cf97710eeda27af2e2895479e1bd47c045c` (merge do #452, após o #451); CI da `main` no SHA exato verde em Platform Admin CI, Web CI, Core CI e Messaging Gateway CI. Ver [CHANGELOG](../CHANGELOG.md).
 
 ## Pendências de reconciliação
 

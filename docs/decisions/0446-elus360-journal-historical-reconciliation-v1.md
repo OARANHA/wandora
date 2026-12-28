@@ -1,8 +1,8 @@
 # ADR 0446 — Reconciliação histórica auditada do journal ELUS360 v1 (dry-run por padrão)
 
-- Status: **EM REVISÃO — PR ABERTO, SEM MERGE E SEM APLICAÇÃO EM PRODUÇÃO**
+- Status: **ACEITO / MERGEADO NO PR #451 / APLICADO EM PRODUÇÃO EM 28/12 21:06 UTC**
 - Data: 2026-12-28
-- Base: `main` `3dd297e49965a7f52e0503173544110cc1834431` (merge do PR #450)
+- Base: `main` `3dd297e49965a7f52e0503173544110cc1834431` (merge do PR #450); deploy do Platform Admin em `main dd997cf97710eeda27af2e2895479e1bd47c045c` em 28/12 21:05 UTC
 - Estende: ADR 0416, ADR 0419, ADR 0444, ADR 0445
 
 ## 1. Contexto e problema
@@ -52,8 +52,20 @@ No container do Platform Admin, as variáveis `WANDORA_ELUS360_ACTIVATION_STATE_
 
 ## 5. Limites e não-objetivos
 
-- **Sem aplicação em produção neste PR**: a execução real (dry-run e apply) fica para decisão/janela do Aranha após revisão e merge.
+- **Sem aplicação em produção neste PR**: na entrega do PR #451 a execução real ficou para a janela autorizada; ela ocorreu em 28/12 21:06 UTC (ver §6).
 - Não cria rotina automática nem cron; é um comando operacional explícito.
 - Não altera o Paperclip nem sua conexão viva; se o estado vivo estiver ambíguo, o operador precisa resolvê-lo antes.
 - Não resolve empates ou eventos inválidos do journal; eles exigem intervenção humana.
 - A projeção do console do dono continua somente leitura; a reconciliação apenas completa o histórico canônico. Sem preço, cobrança, venda ou gasto; Stripe permanece somente teste.
+
+## 6. Execução real em produção (28/12/2026, 21:06 UTC)
+
+- **Deploy**: `main dd997cf97710eeda27af2e2895479e1bd47c045c`; apenas o Escritório foi recriado (`wandora/platform-admin:office-v3-dd997cf97710`, healthy, restarts 0, started `2026-12-28T21:05:21.374045065Z`). Core, Web, Paperclip e o ativador não foram recriados; imagem do Escritório construída fora da VPS a partir do commit exato e da base Node 22-bookworm-slim fixada.
+- **Dry-run** (somente leitura, sem `PATCH` no Paperclip): `companies=6`, `journalCompanies=1`, `divergences=1`, `ambiguities=0`, `inSync=5`. A única divergência foi `enabled_without_journal_event` para `b98e1128-54df-42ce-ac38-823162af3741`, conexão `db8fd179-c63d-4eb2-821b-b2c685b0e4b2`, `liveEnabled=true`, `desiredJournalState=active`, `plannedActivationStatus=already_active`. Journal (sha256 `820f80746c0d6b364afa487a693d9b1f71663afd499365abab70e494313df39d`) e auditoria (sha256 `6a46c61e473567e1309d2b7b44a8b30b4115e46dbb665fd89b1d9edbfdb17ba1`) permaneceram byte a byte inalterados.
+- **Backup prévio do apply**: `/opt/wandora/backups/reconcile-1800-20261228T210627Z` (modo `700`, root), com `activation-state.json` e `audit.jsonl` em modo `600` (uid/gid 1000:1000); sha256 do journal de backup idêntico ao da produção antes do apply.
+- **Apply**: executado pelo script versionado dentro do container do Escritório, com auditoria em `/data/audit.jsonl` e ator `elus-nexus` (`elus-nexus@wandora.test`). Resultado: 1 evento `processed` gravado pelo escritor atômico (`reconcile_995cf70f-b763-4be5-a0d6-c072208831e3`), empresa `b98e1128-54df-42ce-ac38-823162af3741`, conexão `db8fd179-c63d-4eb2-821b-b2c685b0e4b2`, `activation.status=already_active`, `activation.source=reconcile`, `updatedAt=2026-12-28T21:06:28.221Z`; auditoria `09da72c9-7854-442a-b255-bdd38cc906e0`, `at=2026-12-28T21:06:28.228Z`, `action=elus360.journal.reconcile`. O journal passou de 2 para 3 eventos; os 2 eventos anteriores e o convite existente foram preservados (comparação estrutural), sem apagar histórico.
+- **Estado final do journal**: sha256 `f55ee292d8b9f83ecf814798fee0ce9fcf926b78450e4244fb597de68db8a529`, tamanho 3353 bytes, modo `0600`, uid/gid 1000:1000, diretório `2700`; auditoria final sha256 `57d467902220b83a7c984688dc66d7b4c54eba7001e0e5ef737064d10e01b362`, modo `0600`.
+- **Idempotência**: segunda execução de `--apply` retornou `divergences=0`, `ambiguities=0`, `inSync=6`, `applied=[]`; hashes e mtime do journal e da auditoria permaneceram idênticos.
+- **Projeção do console do dono**: a classe do Core `OwnerConsoleElus360FileProjection`, executada em transação `REPEATABLE READ READ ONLY` com escopo `wandora.organization_id`, resolve a organização `5c150649-d3bb-43d3-ba75-6f851c3fe743` (vínculo Paperclip `b98e1128…`) como `plan.state=active`. As organizações sem evento no journal seguem `not-configured` (fail-closed).
+- **Intactos**: contagens do Core/Postgres, migração 021 (tabela, RLS e hashes de função), Projeção de identidade #447 (401/401/200), contagens do Paperclip, 8 policies com hash `79418bbd…` e Stripe somente teste; journal montado `rw` no Escritório e `ro` no Core.
+- **Não verificado**: UI humana autenticada atrás do Cloudflare Access/Supabase; a rota HTTP do console do dono segue 401/401 sem sessão humana válida. A verificação da projeção usou o código compilado do Core e transação somente leitura, sem vazar token.
