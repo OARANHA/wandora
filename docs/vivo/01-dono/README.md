@@ -17,7 +17,7 @@ O **Console do dono v1** (ADR 0443) está disponível em produção desde o depl
 - **Sua funcionária**: quem trabalha com você, se está ativa ou pausada e que o trabalho é supervisionado.
 - **O que ela fez**: os trabalhos mais recentes registrados para a sua empresa, com estado e prévia do resultado.
 - **Aprovações pendentes**: o que está esperando a sua decisão (a mesma atenção humana que aparece em Trabalho), sem botão de aprovar ou enviar nesta tela.
-- **Plano e ELUS360**: aparece **não informado** enquanto o sistema não tiver uma fonte confiável para o plano da empresa. A projeção opcional do #449 (ADR 0444) está instalada em produção, mas desligada por padrão; em produção o plano e o ELUS360 seguem **não informados**, sem valor, preço ou botão de cobrança.
+- **Plano e ELUS360**: a projeção do #450 (ADRs 0444/0445) está ligada em produção em modo somente leitura e usa o journal de ativação do ELUS360. Para o ELUS360, a tela pode mostrar ativo, **ELUS360 DESATIVADO.**, não informado ou indisponível (fail-closed) conforme o vínculo da empresa e o estado canônico do journal; o plano contratado segue não informado. Sem valor, preço, cobrança ou botão.
 
 A tela é somente leitura: não envia mensagens, não altera dados e não mexe em dinheiro.
 
@@ -28,7 +28,7 @@ A tela é somente leitura: não envia mensagens, não altera dados e não mexe e
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
 - Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
-- Mostrar plano contratado ou inclusão do ELUS360 no app: o console em produção mostra **não informado**; a fonte canônica combinada (ativação + conexão viva do Paperclip) ainda não está ligada ao Core, e a projeção opcional segue desligada por padrão (ADR 0444). Não há cobrança ou pagamento.
+- Mostrar plano contratado no app: o plano segue **não informado**. O ELUS360 já é projetado somente leitura a partir do journal v1; empresas com estado histórico divergente (por exemplo, plugin habilitado ao vivo no Paperclip sem evento no journal) aparecem **indisponível** até a reconciliação auditada (ADR 0446, em revisão) ser revisada e aplicada. Não há cobrança ou pagamento.
 - Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, tela no app nem Escritório; não prometer.
 
 ## Páginas desta camada (a produzir)
