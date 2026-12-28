@@ -213,6 +213,11 @@ export type EmployeeMailboxAdapter = {
     intentionId: string;
     approval?: SendApprovalInput | null;
   }): Promise<SimulatedSendResult>;
+  /**
+   * Read-only projection of simulated mailbox identities for the Office
+   * identity sheet. Never exposes provider references, messages or credentials.
+   */
+  listSimulatedMailboxes(): EmployeeMailboxView[];
 };
 
 export function createEmployeeMailboxAdapter(options: EmployeeMailboxAdapterOptions): EmployeeMailboxAdapter {
@@ -730,6 +735,18 @@ export function createEmployeeMailboxAdapter(options: EmployeeMailboxAdapterOpti
         },
       });
       return result;
+    },
+
+    listSimulatedMailboxes() {
+      if (!provider) return [];
+      return [...mailboxById.values()]
+        .filter((mailbox) => (
+          typeof mailbox.organizationId === 'string'
+          && typeof mailbox.employeeId === 'string'
+          && typeof mailbox.address === 'string'
+          && mailbox.address.endsWith(`@${EMPLOYEE_MAILBOX_SIMULATED_DOMAIN}`)
+        ))
+        .map((mailbox) => toView(mailbox));
     },
   };
 }

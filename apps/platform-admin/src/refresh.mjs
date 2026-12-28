@@ -1,6 +1,7 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { collectPaperclipSnapshot } from '../scripts/collect-paperclip-snapshot.mjs';
+import { fetchCoreIdentityServices, mergeCoreIdentityServices } from './core-identity-services.mjs';
 import { loadOfficeSnapshot } from './office.mjs';
 import { collectDiskUsage, computeAlerts } from './health.mjs';
 import { fetchStripeBilling } from './stripe.mjs';
@@ -17,6 +18,14 @@ export const readOperatorToken = async (authFile, apiBase) => {
     throw new Error('paperclip-operator-token-unavailable');
   }
   return token.trim();
+};
+
+const readCoreIdentityToken = async (tokenFile) => {
+  const token = (await readFile(tokenFile, 'utf8')).trim();
+  if (token.length < 32 || token.length > 8192 || /\s/.test(token)) {
+    throw new Error('core-identity-token-invalid');
+  }
+  return token;
 };
 
 const readJsonSafe = async (filePath) => {
@@ -93,13 +102,27 @@ export function createOfficeRefresher(config, { fetchImpl = fetch, now = () => n
           clients = Array.isArray(previous?.clients) ? previous.clients : [];
         }
 
-        const rawSnapshot = await collectPaperclipSnapshot({
+        let rawSnapshot = await collectPaperclipSnapshot({
           apiBase: config.paperclip.apiBase,
           token,
           fetchImpl,
           clients,
           now,
         });
+        if (config.coreIdentity) {
+          try {
+            const coreToken = await readCoreIdentityToken(config.coreIdentity.tokenFile);
+            const projection = await fetchCoreIdentityServices({
+              url: config.coreIdentity.url,
+              token: coreToken,
+              fetchImpl,
+            });
+            if (projection) rawSnapshot = mergeCoreIdentityServices(rawSnapshot, projection);
+          } catch (error) {
+            const reason = error instanceof Error ? error.message.slice(0, 120) : 'unavailable';
+            logger.error?.(`office identity projection skipped: ${reason}`);
+          }
+        }
         await writeJsonAtomic(snapshotPath, rawSnapshot);
         const snapshot = await loadOfficeSnapshot(snapshotPath);
         const disk = collectDiskUsage(config.hostDataPath, now);

@@ -1,6 +1,6 @@
 # Changelog vendável da Wandora
 
-Última reconciliação: **2026-12-28** (deploy da janela de 28/12 ~13:36 UTC sobre `main d24385b`: apenas o Escritório foi reimplantado com o #444; Core e Web seguem na mesma imagem de `dbf4c90b`; #443 já em vigor com o Manager em 404).
+Última reconciliação: **2026-12-28** (deploy da janela de 28/12 14:34 UTC sobre `main 8653e65`: apenas o Escritório foi reimplantado com o #446, pacotes de nicho v1 fail-closed; Core e Web seguem na mesma imagem de `dbf4c90b`; #444 e #443 já em vigor).
 
 Este changelog começa na reconciliação de 2026-12-28. O histórico anterior está nos ADRs e no repositório.
 
@@ -42,6 +42,7 @@ A base de conhecimento da empresa é oficial e versionada, mas **não é um pipe
 | Caixa de e-mail por funcionária e canal do dono no WhatsApp (fase 1): esqueletos simulados no Core instalados na imagem de produção, sem provedor, credencial, caixa, domínio/DNS, webhook, rota ou envio real. | Operação interna (código instalado) | ADRs 0437 e 0438; PRs #440/#441; deploy 28/12 |
 | Manager da Evolution (WhatsApp) fechado para a internet: a página e a API não respondem mais pelo endereço público (404). O Aranha acessa apenas por túnel SSH para a VPS, na porta local 18081 (`http://127.0.0.1:18081/manager`), ou pelo loopback da VPS; o caminho interno do messaging segue funcionando. | Aranha / operação | ADR 0439; PR #443 mergeado; 404 verificado 28/12 |
 | Ficha de identidade do Escritório mostra a situação do e-mail da funcionária e do canal do dono no WhatsApp em linguagem simples: em produção aparece **Não configurado**, com o que está desligado e o que falta o Aranha decidir para ligar de verdade. Nenhum endereço, número ou vínculo real é inventado. | Super admin / operação | ADR 0440; PR #444; deploy e runtime 28/12 |
+| Pacotes de nicho v1 no Escritório: cards por segmento (elétrica/serviços, loja/comércio, clínica) com o que a equipe interna pode fazer, slots de regra do dono, limites e ferramentas do pacote curado. A capacidade efetiva aparece **bloqueada (fail-closed)** e **não há botão nem rota de ativar/desativar pacote de nicho**; o pacote de ferramentas do segmento e os controles de conector/plugin continuam reais e auditados. | Super admin / operação | ADR 0441; PR #446; deploy 28/12; runtime 28/12 |
 
 Ressalvas: o piloto de compra é **somente Stripe teste**, não cria automaticamente a Ana no Core e não configura o provisionamento pós-checkout em produção. Leitura do CRM está provada; as 4 escritas estão configuradas em Ask first, mas ainda não foram executadas com credencial real. A ponte de aprovações Paperclip e o envio supervisionado seguem com flag desligada em produção.
 
@@ -57,13 +58,13 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 | O que muda | Evidência | Observação |
 |---|---|---|
-| **Pacotes de nicho v1** no Escritório: catálogo versionado por segmento (elétrica/serviços, loja/comércio, clínica) com o que a equipe interna pode fazer, slots de regra do dono, limites e ferramentas do pacote curado; cards mostram, por empresa, a capacidade efetiva como interseção (pacote ∩ ferramentas ligadas ∩ plano ∩ regras ∩ teto). A ativação do pacote de nicho aparece como **indisponível (fail-closed)** e não tem botão, porque o backend ainda não aplica o pacote na execução, não guarda plano/regras aprovadas e não mede o teto. | ADR 0441; testes locais 54/54; CI do PR | Somente leitura no Escritório. O pacote de ferramentas do segmento e os controles de conector/plugin continuam reais e auditados. Não anunciar como ativação de pacote de nicho. |
+| **Projeção somente leitura do Core para a ficha de identidade**: o Core expõe ao Escritório, por empresa/agente e atrás de token de serviço no rede interno, apenas o estado **simulado** de e-mail da funcionária (`@simulado.wandora.invalid`) e do canal do dono, no contrato `identityServices` já validado. Sem provedor, credencial, caixa real, número, vínculo, DNS ou envio real; em produção a ficha continua **Não configurado** até deploy e decisão do Aranha. | ADR 0442; testes locais; CI do PR | Simulado não é disponível: não anunciar caixa de e-mail nem WhatsApp do dono como ativos. Dado fora do contrato continua caindo em **não configurado** sem exibição. |
 
 ## Em desenho / não iniciado
 
 - Criação guardada de auxiliares, invisibilidade no app do cliente, regra de nunca falar com dono/cliente, teto de uso e auditoria (ADR 0433 §4).
-- Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core em produção (ADR 0437, deploy 28/12). A ficha do Escritório mostra o estado como **não configurado** (ADR 0440, em produção desde 28/12); provedor real, caixa, domínio/DNS e projeção do Core para o snapshot ficam para as fatias seguintes. Canal Telegram e áudio/STT seguem não iniciados.
-- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core em produção (ADR 0438, deploy 28/12). A ficha do Escritório mostra o estado como **não configurado** (ADR 0440, em produção desde 28/12); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app ficam para as fatias seguintes.
+- Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core em produção (ADR 0437, deploy 28/12). A ficha do Escritório mostra o estado como **não configurado** (ADR 0440, em produção desde 28/12); a projeção somente leitura simulada está em revisão (ADR 0442) e provedor real, caixa, domínio/DNS seguem para depois de decisão do Aranha. Canal Telegram e áudio/STT seguem não iniciados.
+- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core em produção (ADR 0438, deploy 28/12). A ficha do Escritório mostra o estado como **não configurado** (ADR 0440, em produção desde 28/12); a projeção somente leitura simulada está em revisão (ADR 0442); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app ficam para as fatias seguintes.
 - Outras frentes registradas em ADR sem implementação ou ativação em produção.
 
 ## Não anunciar como disponível
@@ -75,7 +76,7 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 - **RAG vetorial, embeddings, chunking ou leitura automática de arquivos**: não existe. A base oficial é composta de fatos/regras aprovados e arquivos de evidência privados.
 - **Auxiliares ocultos completos**: a leitura no Escritório está em produção desde 28/12 (#435/#436); criação, invisibilidade no app, bloqueio de mensageria e teto de uso continuam em desenho.
 - **Telegram e áudio/STT**: não ativos.
-- **Caixa de e-mail da Ana e canal do dono no WhatsApp**: apenas esqueletos simulados no Core (#440/#441), sem provedor, credencial, caixa, DNS, webhook, rota ou envio real.
+- **Caixa de e-mail da Ana e canal do dono no WhatsApp**: apenas esqueletos simulados no Core (#440/#441) e projeção somente leitura simulada em revisão (#ADR 0442), sem provedor, credencial, caixa real, número, DNS, webhook, vínculo ou envio real.
 - **Remediação de permissões do Paperclip (#439) como concluída**: parcial; `canAssignTasks` efetivo segue `true` por `simple_default` do Paperclip v2026.1221.0 (bloqueio upstream documentado).
 - **Prontuários/dados clínicos no CRM ou na IA**: fora da camada comercial; não oferecer como integração.
 

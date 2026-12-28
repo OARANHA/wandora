@@ -87,6 +87,10 @@ export type RuntimePaperclipApprovalsConfig = {
   operatorToken: string;
 };
 
+export type RuntimeOfficeIdentityProjectionConfig = {
+  token: string;
+};
+
 export type RuntimeVigiaTelemetryConfig = {
   baseUrl: string;
   projectSlug: string;
@@ -110,6 +114,7 @@ export type RuntimeConfig = {
   humanDigitalEmployeeWork?: RuntimeHumanDigitalEmployeeWorkConfig;
   paperclipExecutionBridge?: RuntimePaperclipExecutionBridgeConfig;
   paperclipApprovals?: RuntimePaperclipApprovalsConfig;
+  officeIdentityProjection?: RuntimeOfficeIdentityProjectionConfig;
   vigiaTelemetry?: RuntimeVigiaTelemetryConfig;
 };
 
@@ -384,6 +389,10 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     env.WANDORA_VIGIA_TELEMETRY_ENABLED,
     'WANDORA_VIGIA_TELEMETRY_ENABLED',
   );
+  const officeIdentityProjectionEnabled = parseEnabled(
+    env.WANDORA_OFFICE_IDENTITY_PROJECTION_ENABLED,
+    'WANDORA_OFFICE_IDENTITY_PROJECTION_ENABLED',
+  );
   const agentRuntimeMode = parseAgentRuntimeMode(env.WANDORA_AGENT_RUNTIME_MODE);
 
   if (mode === 'standby') {
@@ -422,6 +431,9 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     }
     if (vigiaTelemetryEnabled) {
       throw new Error('Vigia telemetry cannot be enabled while Wandora Core is in standby mode.');
+    }
+    if (officeIdentityProjectionEnabled) {
+      throw new Error('Office identity projection cannot be enabled while Wandora Core is in standby mode.');
     }
     if (agentRuntimeMode !== 'disabled') {
       throw new Error('Agent Runtime cannot be enabled while Wandora Core is in standby mode.');
@@ -692,6 +704,34 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     elus360Provisioning = { secret };
   }
 
+  let officeIdentityProjection: RuntimeOfficeIdentityProjectionConfig | undefined;
+  if (officeIdentityProjectionEnabled) {
+    if (mode !== 'database') {
+      throw new Error('Office identity projection requires database mode.');
+    }
+    const tokenFile = required(env, 'WANDORA_OFFICE_IDENTITY_PROJECTION_TOKEN_FILE');
+    if (!isAbsolute(tokenFile)) {
+      throw new Error('WANDORA_OFFICE_IDENTITY_PROJECTION_TOKEN_FILE must be an absolute mounted file.');
+    }
+    const tokenFileStat = await stat(tokenFile).catch(() => null);
+    if (!tokenFileStat?.isFile()) {
+      throw new Error('WANDORA_OFFICE_IDENTITY_PROJECTION_TOKEN_FILE must be a mounted regular file.');
+    }
+    const token = (await readFile(tokenFile, 'utf8')).trim();
+    if (token.length < 32 || token.length > 8_192 || /\s/.test(token)) {
+      throw new Error('Wandora Office identity projection token must contain 32 to 8192 non-whitespace characters.');
+    }
+    if (
+      gatewayIngress?.secret === token
+      || humanSendProposal?.gatewaySecret === token
+      || paperclipExecutionBridge?.secret === token
+      || elus360Provisioning?.secret === token
+    ) {
+      throw new Error('Office identity projection token must be distinct from other Core secrets.');
+    }
+    officeIdentityProjection = { token };
+  }
+
   let vigiaTelemetry: RuntimeVigiaTelemetryConfig | undefined;
   if (vigiaTelemetryEnabled) {
     const apiKeyFile = required(env, 'WANDORA_VIGIA_API_KEY_FILE');
@@ -775,6 +815,7 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     ...(elus360Provisioning ? { elus360Provisioning } : {}),
     ...(paperclipExecutionBridge ? { paperclipExecutionBridge } : {}),
     ...(paperclipApprovals ? { paperclipApprovals } : {}),
+    ...(officeIdentityProjection ? { officeIdentityProjection } : {}),
     ...(vigiaTelemetry ? { vigiaTelemetry } : {}),
     ...(humanDigitalEmployeeHireEnabled
       ? { humanDigitalEmployeeHire: { enabled: true as const } }
