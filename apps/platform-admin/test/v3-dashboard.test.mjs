@@ -737,7 +737,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(page);
@@ -751,6 +751,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal((await fetch(`${base}/assets/brands/unknown.svg`)).status, 404);
     assert.equal((await fetch(`${base}/assets/brands/google-calendar.svg`, { method: 'POST' })).status, 405);
     assert.equal(page.includes('id="token"'), false);
+    assert.equal(page.includes('data-niche-toggle'), false);
     assert.match(page, /Superadmin conectado/);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/agent-model`, { method: 'POST' })).status, 401);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
@@ -760,6 +761,19 @@ test('server exposes live office snapshot, audited action route and new dashboar
       body: '{}',
     })).status, 403);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, { headers: { authorization: `Bearer ${operator}` } })).status, 405);
+    assert.equal((await fetch(`${base}/internal/v1/platform/actions/company-package`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+    })).status, 401);
+    assert.equal((await fetch(`${base}/internal/v1/platform/actions/company-package`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${makeToken('ordinary-tenant-owner', 'dono@example.com')}`, 'content-type': 'application/json' },
+      body: '{}',
+    })).status, 403);
+    assert.equal((await fetch(`${base}/internal/v1/platform/actions/niche-package`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', nichePackageId: 'nicho-clinica', enabled: true }),
+    })).status, 404);
 
     const refreshed = await fetch(`${base}/internal/v1/platform/refresh`, {
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' }, body: '{}',
@@ -779,6 +793,15 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(office.actionsEnabled, true);
     assert.equal(office.allowedModels.length, 3);
     assert.equal(office.packages.length, 3);
+    assert.equal(office.nichePackages.length, 3);
+    assert.equal(office.nicheCatalogReference.schemaVersion, 1);
+    assert.ok(office.nicheCatalogReference.revision);
+    const nicheForCompany = office.nicheCapacities['b98e1128-54df-42ce-ac38-823162af3741'];
+    assert.equal(Array.isArray(nicheForCompany), true);
+    assert.equal(nicheForCompany.length, 3);
+    assert.ok(nicheForCompany.every((item) => item.effective === false));
+    assert.ok(nicheForCompany.every((item) => item.layers.activation.supported === false));
+    assert.ok(nicheForCompany.every((item) => item.layers.plan.ok === false && item.layers.ownerRules.ok === false && item.layers.usageCap.ok === false));
     assert.equal(office.catalogReference.totalEntries, 102);
     assert.equal(office.catalogReference.builtInApps + office.catalogReference.pluginApps, office.catalogReference.totalEntries);
     assert.ok(office.packages.every((pkg) => pkg.apps.every((app) => app.icon && app.descriptionPt && app.descriptionPt.length > 30)));
@@ -832,6 +855,17 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(packageBody.result.segment, 'eletrica-servicos');
     const packageFile = JSON.parse(await readFile(join(dataDir, 'plugin-packages.json'), 'utf8'));
     assert.equal(packageFile.assignments['b98e1128-54df-42ce-ac38-823162af3741'].segment, 'eletrica-servicos');
+    const officeAfterPackage = await (await fetch(`${base}/internal/v1/platform/office`, { headers: { authorization: `Bearer ${operator}` } })).json();
+    const eletricaCapacity = officeAfterPackage.nicheCapacities['b98e1128-54df-42ce-ac38-823162af3741'].find((item) => item.segment === 'eletrica-servicos');
+    assert.equal(eletricaCapacity.layers.toolsPackage.ok, true);
+    assert.equal(eletricaCapacity.layers.tools.ready, 1);
+    assert.equal(eletricaCapacity.effective, false);
+    assert.equal(eletricaCapacity.layers.plan.ok, false);
+    assert.equal(eletricaCapacity.layers.ownerRules.ok, false);
+    assert.equal(eletricaCapacity.layers.usageCap.ok, false);
+    const clinicaCapacity = officeAfterPackage.nicheCapacities['b98e1128-54df-42ce-ac38-823162af3741'].find((item) => item.segment === 'clinica');
+    assert.equal(clinicaCapacity.layers.toolsPackage.ok, false);
+    assert.equal(clinicaCapacity.layers.tools.ready, 0);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/company-package`, {
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
       body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', segment: 'inexistente' }),
@@ -1482,4 +1516,88 @@ test('curadoria de plugins usa catálogo vivo, ícones locais e exclusões por r
   assert.ok(clinica.excluded.some((item) => item.category === 'dados-clinicos' && item.slug === 'google-sheets'));
   assert.equal(clinica.apps.some((app) => app.slug === 'gmail'), false);
   assert.equal(clinica.apps.some((app) => app.slug === 'google-sheets'), false);
+});
+
+test('pacotes de nicho v1 sao dado versionado fail-closed com isolamento entre empresas', async () => {
+  const {
+    NICHE_CATALOG_REFERENCE,
+    NICHE_PACKAGES,
+    evaluateCompanyNichePackages,
+    evaluateNicheCapacity,
+    findNichePackage,
+  } = await import('../src/niche-packages.mjs');
+  const { PACKAGES } = await import('../src/packages.mjs');
+  assert.equal(NICHE_CATALOG_REFERENCE.schemaVersion, 1);
+  assert.equal(NICHE_CATALOG_REFERENCE.basedOnToolsCatalog.totalEntries, 102);
+  assert.deepEqual(NICHE_PACKAGES.map((pkg) => pkg.segment), PACKAGES.map((pkg) => pkg.id));
+  assert.deepEqual(NICHE_PACKAGES.map((pkg) => pkg.id), [
+    'nicho-eletrica-servicos', 'nicho-loja-comercio', 'nicho-clinica',
+  ]);
+  for (const niche of NICHE_PACKAGES) {
+    assert.equal(niche.version, '1.0.0');
+    assert.equal(niche.compatibility.toolsPackageId, niche.segment);
+    assert.deepEqual(niche.compatibility.compatiblePlans, []);
+    assert.ok(niche.compatibility.includedPluginSlugs.includes(ELUS360_SLUG));
+    const tools = PACKAGES.find((pkg) => pkg.id === niche.segment);
+    assert.ok(tools.apps.some((app) => app.kind === 'plugin' && app.slug === ELUS360_SLUG));
+    assert.ok(niche.prompt.objective.length > 30);
+    assert.ok(niche.prompt.qualifyingQuestions.length >= 3);
+    assert.ok(niche.prompt.neverDoes.length >= 3);
+    assert.ok(niche.ownerRules.length >= 4);
+    for (const rule of niche.ownerRules) {
+      assert.equal(Object.prototype.hasOwnProperty.call(rule, 'value'), false);
+    }
+    assert.equal(niche.limits.maxTaskDepth, 1);
+    assert.equal(niche.limits.maxAuxiliaries, 2);
+    assert.equal(niche.limits.usageCap.tokens, null);
+    assert.equal(niche.limits.usageCap.executionsPerDay, null);
+    assert.equal(niche.limits.usageCap.status, 'pending-commercial-definition');
+    assert.ok(niche.limits.escalation.length >= 2);
+    assert.ok(niche.limits.upsell.length > 20);
+  }
+  assert.equal(findNichePackage('nicho-inexistente'), null);
+  assert.throws(
+    () => evaluateNicheCapacity({ nichePackageId: 'nicho-inexistente', company: { connectors: [] } }),
+    (error) => error.code === 'niche-package-unknown',
+  );
+
+  const companyA = {
+    id: 'company-a',
+    name: 'Empresa A',
+    connectors: [{
+      id: 'conn-a', name: 'ELUS360', status: 'active', enabled: true,
+      source: ELUS360_SLUG, method: 'bridge',
+    }],
+  };
+  const companyB = { id: 'company-b', name: 'Empresa B', connectors: [] };
+  const assignments = {
+    'company-a': { segment: 'eletrica-servicos', updatedAt: '2026-12-28T10:00:00.000Z' },
+  };
+  const capacityA = evaluateCompanyNichePackages({ company: companyA, packageAssignments: assignments });
+  const capacityB = evaluateCompanyNichePackages({ company: companyB, packageAssignments: assignments });
+  const eletricaA = capacityA.find((item) => item.segment === 'eletrica-servicos');
+  assert.equal(eletricaA.layers.toolsPackage.ok, true);
+  assert.equal(eletricaA.layers.tools.ready, 1);
+  assert.equal(eletricaA.effective, false);
+  assert.equal(eletricaA.layers.activation.status, 'fail-closed');
+  assert.equal(eletricaA.layers.plan.ok, false);
+  assert.equal(eletricaA.layers.ownerRules.pending, 4);
+  assert.equal(eletricaA.layers.usageCap.ok, false);
+  assert.ok(eletricaA.blockedReasons.some((reason) => reason.includes('só mudaria a tela')));
+  assert.equal(capacityA.find((item) => item.segment === 'clinica').layers.toolsPackage.ok, false);
+  assert.ok(capacityB.every((item) => item.layers.toolsPackage.ok === false));
+  assert.ok(capacityB.every((item) => item.layers.tools.ready === 0));
+  assert.ok(capacityB.every((item) => item.effective === false));
+
+  const withFutureLayers = evaluateNicheCapacity({
+    nichePackageId: 'nicho-eletrica-servicos',
+    company: companyA,
+    assignment: assignments['company-a'],
+    plan: { key: 'teste', approved: true },
+    ownerRulesApproved: ['preco-hora', 'preco-m2', 'faixa-atendimento', 'desconto-maximo'],
+    usageCap: { limit: 1000, enforced: true },
+  });
+  // Mesmo com todas as camadas preenchidas, ativação na execução não existe.
+  assert.equal(withFutureLayers.effective, false);
+  assert.equal(withFutureLayers.layers.activation.supported, false);
 });
