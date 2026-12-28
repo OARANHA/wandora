@@ -171,11 +171,23 @@ async function fetchConnectionCatalog(api, connectionId) {
   return asArray(response, 'catalog');
 }
 
-function finalizeBody(policy, agentId) {
+function uniqueAgentIds(...values) {
+  const seen = new Set();
+  const result = [];
+  for (const value of values.flat()) {
+    if (typeof value === 'string' && value && !seen.has(value)) {
+      seen.add(value);
+      result.push(value);
+    }
+  }
+  return result;
+}
+
+function finalizeBody(policy, agentIds = []) {
   const body = {
     enabledCatalogEntryIds: policy.allIds,
     askFirstCatalogEntryIds: policy.writeIds,
-    access: agentId ? { agentIds: [agentId] } : { agentIds: [] },
+    access: { agentIds: uniqueAgentIds(agentIds) },
   };
   // The host expects reviewedCatalogEntryIds to contain exactly the currently
   // quarantined entries; sending all active entries fails its review check.
@@ -186,20 +198,30 @@ function finalizeBody(policy, agentId) {
   return body;
 }
 
-async function alreadyConfigured(api, connectionId, agentId, policy) {
+function boundAgentIds(profile) {
+  const bindings = asArray({ bindings: profile?.bindings }, 'bindings');
+  return uniqueAgentIds(
+    bindings
+      .filter((binding) => binding?.targetType === 'agent' && typeof binding?.targetId === 'string')
+      .map((binding) => binding.targetId),
+  );
+}
+
+async function readConnectionConfiguration(api, connectionId, policy) {
   const configuration = await api.get(`/api/tool-connections/${connectionId}/profile-configuration`);
   const profiles = asArray(configuration, 'profiles');
-  const profile = profiles.find((candidate) => candidate && candidate.defaultAction === 'deny'
+  const strictProfile = profiles.find((candidate) => candidate && candidate.defaultAction === 'deny'
     && Array.isArray(candidate.entries)
     && candidate.entries.length === policy.allIds.length);
-  if (!profile) return false;
-  const entryIds = new Set(profile.entries.map((entry) => entry.catalogEntryId));
-  if (!policy.allIds.every((id) => entryIds.has(id))) return false;
-  const bindings = asArray({ bindings: profile.bindings }, 'bindings');
-  if (agentId) {
-    return bindings.some((binding) => binding?.targetType === 'agent' && binding?.targetId === agentId);
-  }
-  return !bindings.some((binding) => binding?.targetType === 'agent');
+  const bindingProfile = strictProfile
+    ?? profiles.find((candidate) => candidate && candidate.defaultAction === 'deny')
+    ?? profiles[0];
+  const agentIds = boundAgentIds(bindingProfile);
+  const entryIds = new Set(Array.isArray(strictProfile?.entries)
+    ? strictProfile.entries.map((entry) => entry?.catalogEntryId)
+    : []);
+  const configured = Boolean(strictProfile && policy.allIds.every((id) => entryIds.has(id)));
+  return { configured, agentIds };
 }
 
 export async function activateElus360ForCompany(api, {
@@ -266,14 +288,21 @@ export async function activateElus360ForCompany(api, {
   if (existing?.status === 'active' && existing?.enabled !== false) {
     const catalog = await fetchConnectionCatalog(api, existing.id);
     const policy = selectCatalogPolicy(catalog);
-    if (await alreadyConfigured(api, existing.id, effectiveAgentId, policy)) {
+    const configuration = await readConnectionConfiguration(api, existing.id, policy);
+    const existingAgentIds = configuration.agentIds;
+    const derivedAgentId = effectiveAgentId ?? (existingAgentIds.length > 0
+      ? [...existingAgentIds].sort()[0]
+      : null);
+    const agentAlreadyBound = effectiveAgentId !== null && existingAgentIds.includes(effectiveAgentId);
+    if (configuration.configured && (effectiveAgentId === null || agentAlreadyBound)) {
       return {
         status: 'already_active',
         companyId,
         pluginId: plugin.id,
         connectionId: existing.id,
         secretId: secret.id,
-        agentId: effectiveAgentId,
+        agentId: derivedAgentId,
+        agentIds: existingAgentIds,
         catalog: {
           read: ELUS360_READ_TOOL_NAMES,
           write: ELUS360_WRITE_TOOL_NAMES,
@@ -281,7 +310,8 @@ export async function activateElus360ForCompany(api, {
         },
       };
     }
-    const finishBody = finalizeBody(policy, effectiveAgentId);
+    const targetAgentIds = uniqueAgentIds(existingAgentIds, effectiveAgentId ? [effectiveAgentId] : []);
+    const finishBody = finalizeBody(policy, targetAgentIds);
     await api.post(`/api/companies/${companyId}/tools/apps/${existing.id}/finish`, finishBody);
     return {
       status: 'active_configured',
@@ -289,7 +319,8 @@ export async function activateElus360ForCompany(api, {
       pluginId: plugin.id,
       connectionId: existing.id,
       secretId: secret.id,
-      agentId: effectiveAgentId,
+      agentId: effectiveAgentId ?? derivedAgentId,
+      agentIds: targetAgentIds,
       catalog: {
         read: ELUS360_READ_TOOL_NAMES,
         write: ELUS360_WRITE_TOOL_NAMES,
@@ -314,7 +345,8 @@ export async function activateElus360ForCompany(api, {
     ? connected.catalog
     : await fetchConnectionCatalog(api, connectionId);
   const policy = selectCatalogPolicy(catalog);
-  const finishBody = finalizeBody(policy, effectiveAgentId);
+  const targetAgentIds = uniqueAgentIds(effectiveAgentId ? [effectiveAgentId] : []);
+  const finishBody = finalizeBody(policy, targetAgentIds);
   const finished = await api.post(`/api/companies/${companyId}/tools/apps/${connectionId}/finish`, finishBody);
   return {
     status: 'activated',
@@ -323,6 +355,7 @@ export async function activateElus360ForCompany(api, {
     connectionId,
     secretId: secret.id,
     agentId: effectiveAgentId,
+    agentIds: targetAgentIds,
     connectionStatus: finished?.connection?.status ?? 'active',
     catalog: {
       read: ELUS360_READ_TOOL_NAMES,
