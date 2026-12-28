@@ -585,3 +585,66 @@ test('somente owner/admin da própria empresa lista ou recusa aprovações; memb
   assert.equal(calls.length, 0);
   await assertScopeReset();
 });
+
+test('fila de aprovações lê propostas com envio desligado, isola empresas e mantém aprovação fail-closed', async () => {
+  await resetFixture();
+  const calls: PrivateGatewayTextCommand[] = [];
+  const service = new HumanSendProposalService(runtimePool, verifier(), undefined, undefined, () => NOW);
+
+  const queue = await service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_A });
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0]?.proposalId, PROPOSAL_A);
+  assert.equal(queue[0]?.text, 'Resposta segura A');
+  assert.equal(queue[0]?.contactLabel, 'Cliente A');
+  assert.deepEqual(queue[0]?.sendAction, { state: 'unavailable', reason: 'channel-unavailable' });
+
+  await assert.rejects(
+    service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_B }),
+    (error: unknown) => error instanceof HumanAccessError && error.code === 'forbidden',
+  );
+  assert.equal(calls.length, 0);
+
+  await assert.rejects(
+    service.sendProposal({
+      authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A,
+      confirmationVersion: DUMMY_CONFIRMATION,
+    }),
+    (error: unknown) => error instanceof HumanSendProposalConflictError && error.code === 'send-unavailable',
+  );
+  assert.equal(calls.length, 0);
+  const attemptsBeforeReject = await fixturePool.query(
+    `SELECT count(*)::int AS count FROM wandora_private.outbound_attempts WHERE organization_id = $1`,
+    [ORG_A],
+  );
+  assert.equal(attemptsBeforeReject.rows[0]?.count, 0);
+
+  await fixturePool.query(
+    `INSERT INTO wandora.messages
+       (organization_id, conversation_id, direction, body, source_event_id, occurred_at)
+     VALUES ($1, $2, 'inbound', 'Mensagem mais nova', $3, $4)`,
+    [ORG_A, CONV_A, EVENT_NEW, LATER],
+  );
+  const staleQueue = await service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_A });
+  assert.equal(staleQueue.length, 1);
+  assert.equal(staleQueue[0]?.proposalId, PROPOSAL_A);
+  assert.deepEqual(staleQueue[0]?.sendAction, { state: 'unavailable', reason: 'proposal-not-current' });
+
+  await resetFixture();
+  const rejected = await service.rejectProposal({
+    authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A,
+  });
+  assert.deepEqual(rejected, {
+    status: 'rejected', proposalId: PROPOSAL_A, conversationId: CONV_A, alreadyDecided: false,
+  });
+  assert.equal(calls.length, 0);
+  const attemptsAfterReject = await fixturePool.query(
+    `SELECT count(*)::int AS count FROM wandora_private.outbound_attempts`,
+  );
+  assert.equal(attemptsAfterReject.rows[0]?.count, 0);
+  const outbound = await fixturePool.query(
+    `SELECT count(*)::int AS count FROM wandora.messages WHERE organization_id = $1 AND direction = 'outbound'`,
+    [ORG_A],
+  );
+  assert.equal(outbound.rows[0]?.count, 0);
+  await assertScopeReset();
+});

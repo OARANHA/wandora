@@ -9,6 +9,8 @@ Para quem vai usar a Wandora no dia a dia do negócio, sem termos técnicos. O o
 - Acompanhar **Trabalho**, **Conversas** e o que precisa de **atenção humana**.
 - Ensinar a empresa em **Empresa > Regras da Casa** e **Informações da empresa**: criar, corrigir com histórico, retirar, anexar arquivo privado e baixar.
 - Acompanhar o desenvolvimento da Ana nos 4 marcos: Papel, Comportamento, Prática e Experiência.
+- **Meu Escritório**: seção **MEU ESCRITÓRIO** na sidebar com a página `/office` e quatro cartões de conexão em estado honesto (WhatsApp do dono, e-mail/Gmail, assistente pessoal ex.: Muse e outros aplicativos do pacote). O WhatsApp aparece só como **Simulado** quando configurado ou **Não configurado**; os demais ficam **Não configurado**. A tela só informa: não conecta, não envia e não altera dados.
+- **Minha funcionária** no painel inicial: cartão somente leitura com nome, função e status (Trabalhando/Pausada), o que ela pode fazer, o que não faz sem sua aprovação, ELUS360 e e-mail/canal do dono sempre como **Em preparação**; auxiliares internos não aparecem.
 
 ## Disponível em produção: painel inicial somente leitura
 
@@ -21,26 +23,27 @@ O **Console do dono v1** (ADR 0443) está disponível em produção desde o depl
 
 A tela é somente leitura: não envia mensagens, não altera dados e não mexe em dinheiro.
 
-### Em revisão (ainda não disponível)
+### Minha funcionária e Meu Escritório em produção (28/12 22:45 UTC)
 
-O cartão **Minha funcionária** (ADR 0448) está em revisão, sem merge e sem deploy. Quando chegar a produção, ele mostrará na mesma página inicial:
+Com o deploy do acumulado #455/#456 sobre `main 87a843dc`, o cartão **Minha funcionária** (ADR 0448) e a página **Meu Escritório** (ADR 0447) estão disponíveis em produção:
 
 - nome, função e status em linguagem simples (**Trabalhando** / **Pausada**);
 - o que a funcionária pode fazer e o que ela não faz sem aprovação do dono (desconto, preço especial, prazo de entrega, condição de pagamento e compromisso contratual);
 - o ELUS360 ativo ou não, conforme a projeção já existente do journal;
 - **e-mail da funcionária** e **canal do dono no WhatsApp** sempre como **Em preparação**, nunca como ativo ou conectado, porque não há caixa, número, provedor ou envio real ligados;
-- **auxiliares internos não aparecem** para o dono.
+- **auxiliares internos não aparecem** para o dono;
+- na página `/office`, os quatro cartões de conexão mostram estado honesto (**Conectado** reservado, **Não configurado** ou **Simulado**) e explicam o fluxo do WhatsApp só como simulação. Sem botão de conectar, sem OAuth, sem envio e sem vínculo real.
 
 ## O que ainda não está disponível (não prometer)
 
-- Fila unificada de **Aprovações** no app. Ela está pronta para deploy, mas ainda não está em produção; hoje a atenção humana aparece em Trabalho.
+- Fila unificada de **Aprovações** no app. A correção para a fila ler propostas pendentes com o envio automático desligado está em revisão, sem deploy nesta janela; até lá, a atenção humana real aparece em Trabalho/Início.
 - Enviar respostas a clientes pelo app. O envio está desligado em produção.
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
 - Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
 - Mostrar plano contratado no app: o plano segue **não informado**. O ELUS360 já é projetado somente leitura a partir do journal v1; a divergência histórica da empresa Wandora (plugin habilitado ao vivo no Paperclip sem evento no journal) foi reconciliada e auditada em 28/12 21:06 UTC (ADR 0446) e a projeção agora retorna ativa. Empresas sem estado no journal continuam fail-closed (não informado). Não há cobrança ou pagamento.
 - Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, persistência nem tela de vínculo; não prometer.
-- **Meu Escritório** (em revisão, ADR 0447): a seção **MEU ESCRITÓRIO** na sidebar e a página `/office` vão mostrar os cartões de conexão (WhatsApp do dono, e-mail/Gmail, assistente pessoal ex.: Muse, outros aplicativos do pacote) com estado honesto **não configurado** ou **simulado**, e explicam o fluxo de vínculo do WhatsApp só como simulação. Sem botão de conectar, sem OAuth, sem envio, sem vínculo real e sem provedor; não anunciar como disponível antes de merge e deploy.
+- **Meu Escritório**: está em produção desde 28/12 22:45 UTC (ADR 0447, PR #455) como tela somente leitura; continuam fora do ar conexão real, OAuth, envio, vínculo real e provedor. A correção de resiliência da lista de Trabalho (funcionária sem vínculo e contadores honestos) está em revisão, sem deploy; não prometer a correção antes da próxima janela.
 
 ## Páginas desta camada (a produzir)
 

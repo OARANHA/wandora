@@ -18,6 +18,11 @@ import {
 import { useAuth } from '../AuthProvider';
 import { TeachEmployeeFromWork } from '../components/TeachEmployeeFromWork';
 import { WorkResultContent } from '../components/WorkResultContent';
+import {
+  loadSupervisedWorkOverview,
+  supervisedWorkCounts,
+  type SupervisedWorkItem,
+} from '../workOverview';
 
 type HumanSendConfirmation = {
   recipientMasked: string;
@@ -72,20 +77,6 @@ type AttentionRequiredWork = {
 
 type AttentionResponse = { items: AttentionRequiredWork[] };
 
-type DigitalEmployee = { id: string; name: string };
-
-type SupervisedWorkItem = {
-  id: string;
-  employeeId: string;
-  employeeName: string;
-  title: string;
-  description: string;
-  state: 'submitting' | 'submitted' | 'uncertain' | 'executing' | 'review-ready' | 'execution-uncertain';
-  result: { summary: string; model: string } | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
 type WorkFilter = 'all' | 'running' | 'review-ready' | 'uncertain';
 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -132,31 +123,10 @@ export function WorkPage() {
     enabled: Boolean(activeOrganization),
     refetchInterval: 12_000,
     refetchIntervalInBackground: false,
-    queryFn: async () => {
-      const employeeResponse = await authFetch(
-        `/api/v1/organizations/${activeOrganization!.id}/digital-employees`,
-      );
-      if (employeeResponse.status === 403) throw new Error('Seu acesso a esta empresa não está ativo.');
-      if (!employeeResponse.ok) throw new Error('Não foi possível carregar sua equipe.');
-      const employeePayload = await employeeResponse.json() as { items?: DigitalEmployee[] };
-      const employees = employeePayload.items ?? [];
-
-      const groups = await Promise.all(employees.map(async (employee) => {
-        const response = await authFetch(
-          `/api/v1/organizations/${activeOrganization!.id}/digital-employees/${employee.id}/work`,
-        );
-        if (response.status === 403) throw new Error('Seu acesso não permite acompanhar este trabalho.');
-        if (!response.ok) throw new Error(`Não foi possível carregar os trabalhos de ${employee.name}.`);
-        const payload = await response.json() as {
-          items?: Omit<SupervisedWorkItem, 'employeeName'>[];
-        };
-        return (payload.items ?? []).map((item) => ({ ...item, employeeName: employee.name }));
-      }));
-
-      return groups.flat().sort((a, b) => (
-        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-      ));
-    },
+    queryFn: async () => loadSupervisedWorkOverview({
+      organizationId: activeOrganization!.id,
+      authFetch,
+    }),
   });
 
   const attentionQuery = useQuery({
@@ -177,8 +147,14 @@ export function WorkPage() {
     setSelectedWorkId(null);
   }, [activeOrganization?.id]);
 
+  const unavailableEmployees = supervisedQuery.data?.unavailableEmployees ?? [];
+  const workCounts = supervisedWorkCounts(supervisedQuery.data, {
+    loading: supervisedQuery.isLoading,
+    error: supervisedQuery.isError,
+  });
+
   const groups = useMemo(() => {
-    const items = supervisedQuery.data ?? [];
+    const items = supervisedQuery.data?.items ?? [];
     return {
       reviewReady: items.filter((item) => item.state === 'review-ready'),
       running: items.filter((item) => ['submitting', 'submitted', 'executing'].includes(item.state)),
@@ -248,44 +224,62 @@ export function WorkPage() {
       <section className="grid gap-4 md:grid-cols-3">
         <SummaryCard
           label="Em andamento"
-          value={groups.running.length}
-          copy="Trabalhos que sua equipe está executando agora."
+          value={workCounts.running ?? '—'}
+          copy={workCounts.note ?? 'Trabalhos que sua equipe está executando agora.'}
           active={filter === 'running'}
           onClick={() => setFilter(filter === 'running' ? 'all' : 'running')}
         />
         <SummaryCard
           label="Prontos para revisão"
-          value={groups.reviewReady.length}
-          copy="Resultados internos disponíveis para você abrir."
+          value={workCounts.reviewReady ?? '—'}
+          copy={workCounts.note ?? 'Resultados internos disponíveis para você abrir.'}
           active={filter === 'review-ready'}
           onClick={() => setFilter(filter === 'review-ready' ? 'all' : 'review-ready')}
         />
         <SummaryCard
           label="Em verificação"
-          value={groups.uncertain.length}
-          copy="Casos em que a Wandora preservou segurança antes de concluir."
+          value={workCounts.uncertain ?? '—'}
+          copy={workCounts.note ?? 'Casos em que a Wandora preservou segurança antes de concluir.'}
           active={filter === 'uncertain'}
           onClick={() => setFilter(filter === 'uncertain' ? 'all' : 'uncertain')}
         />
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2.15fr)_minmax(20rem,0.85fr)] xl:items-start">
+      <div className="space-y-4">
       {supervisedQuery.isLoading ? (
-        <LoadingCard label="Carregando os trabalhos reais da equipe…" />
+        <LoadingCard label="Carregando os trabalhos da equipe…" />
       ) : supervisedQuery.isError ? (
         <ErrorCard
-          title="Não foi possível carregar os trabalhos supervisionados"
-          message={supervisedQuery.error instanceof Error ? supervisedQuery.error.message : 'Tente novamente.'}
+          title="Não conseguimos carregar os trabalhos agora"
+          message={supervisedQuery.error instanceof Error ? supervisedQuery.error.message : 'Tente de novo em instantes.'}
           onRetry={() => void supervisedQuery.refetch()}
         />
       ) : !groups.recent.length ? (
-        <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-7 text-center wandora-pop">
-          <span className="mx-auto grid size-12 place-items-center rounded-2xl border-2 border-[#09090b] bg-[#f8f4e8]"><Clock3 className="size-5" /></span>
-          <h3 className="wandora-display m-0 mt-4 text-2xl">AINDA NÃO HÁ TRABALHO SUPERVISIONADO.</h3>
-          <p className="m-0 mx-auto mt-2 max-w-xl text-sm leading-6 text-[#09090b]/55">
-            Quando você atribuir um trabalho pela página Equipe, ele aparecerá aqui com o estado real até o resultado ficar pronto.
-          </p>
-        </section>
+        unavailableEmployees.length ? (
+          <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-7 text-center wandora-pop">
+            <span className="mx-auto grid size-12 place-items-center rounded-2xl border-2 border-[#09090b] bg-[#fdd030]"><AlertTriangle className="size-5" /></span>
+            <h3 className="wandora-display m-0 mt-4 text-2xl">NÃO CONSEGUIMOS MOSTRAR OS TRABALHOS AGORA.</h3>
+            <p className="m-0 mx-auto mt-2 max-w-xl text-sm leading-6 text-[#09090b]/55">
+              Isso não quer dizer que a sua equipe esteja sem trabalho. Veja abaixo quem não carregou e tente de novo.
+            </p>
+            <button
+              type="button"
+              onClick={() => void supervisedQuery.refetch()}
+              className="mt-4 rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-4 py-2.5 text-sm font-black"
+            >
+              Tentar novamente
+            </button>
+          </section>
+        ) : (
+          <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-7 text-center wandora-pop">
+            <span className="mx-auto grid size-12 place-items-center rounded-2xl border-2 border-[#09090b] bg-[#f8f4e8]"><Clock3 className="size-5" /></span>
+            <h3 className="wandora-display m-0 mt-4 text-2xl">AINDA NÃO HÁ TRABALHO SUPERVISIONADO.</h3>
+            <p className="m-0 mx-auto mt-2 max-w-xl text-sm leading-6 text-[#09090b]/55">
+              Quando você atribuir um trabalho pela página Equipe, ele aparecerá aqui com o estado real até o resultado ficar pronto.
+            </p>
+          </section>
+        )
       ) : (
         <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-5 wandora-pop sm:p-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -363,6 +357,27 @@ export function WorkPage() {
           )}
         </section>
       )}
+      {!supervisedQuery.isLoading && !supervisedQuery.isError && unavailableEmployees.length > 0 ? (
+        <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-[#fdd030] p-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <h3 className="m-0 text-sm font-black">Parte da equipe não carregou agora</h3>
+              <p className="m-0 mt-1 text-sm leading-6 text-[#09090b]/70">
+                O trabalho de quem carregou continua abaixo. Os números ficam como — enquanto faltar carregar alguém.
+              </p>
+              <ul className="m-0 mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-[#09090b]/75">
+                {unavailableEmployees.map((employee) => (
+                  <li key={employee.employeeId}>
+                    <strong>{employee.employeeName}:</strong> {employee.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+      ) : null}
+      </div>
 
       <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-[#09090b] p-5 text-white wandora-pop sm:p-6 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
         <div className="wandora-mono text-[9px] font-black text-white/45">atenção humana</div>
@@ -440,7 +455,7 @@ function SummaryCard({
   onClick,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   copy: string;
   active: boolean;
   onClick: () => void;
@@ -661,7 +676,7 @@ function actionMessage(action: ProposalSendAction): string | null {
     return 'Entrega incerta. A Wandora bloqueou o reenvio automático até existir reconciliação segura.';
   }
   if (action.reason === 'role-required') return 'Somente owner ou admin pode enviar respostas nesta versão.';
-  if (action.reason === 'channel-unavailable') return 'Este canal ainda não está habilitado para envio supervisionado.';
+  if (action.reason === 'channel-unavailable') return 'O envio automático está desligado neste ambiente. Você pode revisar a proposta, mas nada será enviado.';
   if (action.reason === 'already-sent') return 'Esta resposta já foi enviada.';
   return 'A proposta ficou desatualizada e precisa ser recalculada antes de qualquer envio.';
 }

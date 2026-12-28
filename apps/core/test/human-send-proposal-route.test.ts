@@ -176,6 +176,16 @@ test('stale/unavailable and uncertain effects map to normalized non-success resp
   const uncertain = await handler(request);
   assert.equal(uncertain.status, 409);
   assert.deepEqual(uncertain.body, { error: 'delivery-uncertain', retry: false });
+
+  const disabledService = {
+    async sendProposal() {
+      throw new HumanSendProposalConflictError('send-unavailable', 'disabled');
+    },
+  } as unknown as HumanSendProposalService;
+  const disabledHandler = createHumanSupervisionHandler(readService(), disabledService);
+  const disabled = await disabledHandler(request);
+  assert.equal(disabled.status, 409);
+  assert.deepEqual(disabled.body, { error: 'send-unavailable' });
 });
 
 test('approvals queue and reject routes stay hidden without service and validate exact selectors', async () => {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle2, LoaderCircle, MessageCircleMore, ShieldCheck, XCircle } from 'lucide-react';
 import { useAuth } from '../AuthProvider';
+import { loadApprovalsQueue } from '../approvalsQueue';
 
 type HumanSendConfirmation = {
   recipientMasked: string;
@@ -48,11 +49,6 @@ type PaperclipApprovalItem = {
 
 type ApprovalItem = SupervisedProposalItem | PaperclipApprovalItem;
 
-type ApprovalsResponse = {
-  items: ApprovalItem[];
-  paperclipUnavailable?: boolean;
-};
-
 type DecisionInput = { item: ApprovalItem; decision: 'approve' | 'reject' };
 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -68,7 +64,7 @@ function unavailableMessage(action: ProposalSendAction): string | null {
     return 'Entrega incerta. A Wandora bloqueou o reenvio automático até existir reconciliação segura.';
   }
   if (action.reason === 'role-required') return 'Somente owner ou admin pode decidir aprovações nesta empresa.';
-  if (action.reason === 'channel-unavailable') return 'O canal de envio supervisionado não está habilitado neste ambiente; ainda é possível recusar a proposta.';
+  if (action.reason === 'channel-unavailable') return 'O envio automático está desligado neste ambiente. A proposta continua aqui para conferência: aprovar e enviar fica bloqueado e recusar não envia nada.';
   if (action.reason === 'already-sent') return 'Esta resposta já foi enviada.';
   return 'A proposta ficou desatualizada e precisa ser recalculada antes de qualquer envio.';
 }
@@ -88,20 +84,10 @@ export function ApprovalsPage() {
     enabled: Boolean(activeOrganization),
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
-    queryFn: async () => {
-      const response = await authFetch(`/api/v1/organizations/${activeOrganization!.id}/approvals`);
-      if (response.status === 403) throw new Error('Somente o dono ou administrador da empresa pode ver aprovações.');
-      if (response.status === 404) {
-        return { items: [], unavailable: true, paperclipUnavailable: false };
-      }
-      if (!response.ok) throw new Error('Não foi possível carregar a fila de aprovações.');
-      const payload = await response.json() as ApprovalsResponse;
-      return {
-        items: Array.isArray(payload.items) ? payload.items : [],
-        unavailable: false,
-        paperclipUnavailable: payload.paperclipUnavailable === true,
-      };
-    },
+    queryFn: async () => loadApprovalsQueue<ApprovalItem>({
+      organizationId: activeOrganization!.id,
+      authFetch,
+    }),
   });
 
   const decideMutation = useMutation({
@@ -207,7 +193,6 @@ export function ApprovalsPage() {
   });
 
   const items = approvalsQuery.data?.items ?? [];
-  const unavailable = approvalsQuery.data?.unavailable === true;
   const paperclipUnavailable = approvalsQuery.data?.paperclipUnavailable === true;
 
   return (
@@ -221,7 +206,8 @@ export function ApprovalsPage() {
         </h1>
         <p className="m-0 mt-4 max-w-2xl text-[15px] leading-7 text-[#09090b]/60">
           Respostas propostas pela sua funcionária digital e escritas no CRM que precisam da sua decisão aparecem aqui
-          com o texto e os dados exatos. Aprovar executa uma única vez; recusar não envia nada e não grava nada.
+          com o texto e os dados exatos. Aprovar só executa quando o envio automático está ligado e a proposta está pronta;
+          recusar não envia nada e não grava nada.
         </p>
       </section>
 
@@ -266,8 +252,8 @@ export function ApprovalsPage() {
           <h2 className="wandora-display m-0 mt-2 text-3xl">NENHUMA APROVAÇÃO PENDENTE.</h2>
           <p className="m-0 mx-auto mt-3 max-w-xl text-sm leading-6 text-[#09090b]/55">
             Quando a sua funcionária propuser uma resposta ou uma escrita no CRM que exige sua decisão, ela aparece nesta fila.
-            Esta página não usa exemplos fictícios.
-            {unavailable ? ' O envio supervisionado está desabilitado neste ambiente, mas propostas existentes apareceriam aqui.' : ''}
+            Esta página não usa exemplos fictícios. Se o envio automático estiver desligado, as propostas continuam aparecendo
+            aqui para conferência; nada é enviado sem a sua decisão.
           </p>
         </section>
       ) : (

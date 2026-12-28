@@ -91,6 +91,33 @@ type ActionStateRow = ConfirmationContextRow & {
   attempt_status: 'planned' | 'sending' | 'succeeded' | 'uncertain' | null;
 };
 
+type ApprovalQueueRow = {
+  proposal_id: string;
+  proposal_kind: 'send-text';
+  proposal_text: string;
+  proposal_commitment: 'none';
+  proposal_source_event_id: string;
+  proposal_rationale: string;
+  proposal_created_at: Date;
+  latest_proposal_id: string;
+  work_item_id: string;
+  work_status: 'in-progress' | 'waiting-approval' | 'waiting-customer' | 'attention-required' | 'completed';
+  employee_id: string;
+  employee_name: string;
+  employee_status: 'active' | 'paused';
+  employee_autonomy_mode: 'supervised';
+  conversation_id: string;
+  conversation_status: 'open' | 'closed';
+  connection_id: string | null;
+  connection_status: 'active' | 'disabled' | null;
+  connection_channel: 'whatsapp' | null;
+  recipient: string | null;
+  contact_label: string;
+  latest_message_direction: 'inbound' | 'outbound' | null;
+  latest_message_source_event_id: string | null;
+  attempt_status: 'planned' | 'sending' | 'succeeded' | 'uncertain' | null;
+};
+
 type AttemptRow = {
   proposal_id: string | null;
   requested_by_user_id: string | null;
@@ -174,8 +201,8 @@ export class HumanSendProposalService {
   constructor(
     private readonly pool: Pool,
     private readonly verifier: HumanTokenVerifier,
-    private readonly gateway: PrivateGatewayClient,
-    private readonly outboundConnectionId: string,
+    private readonly gateway: PrivateGatewayClient | undefined,
+    private readonly outboundConnectionId: string | undefined,
     now?: () => string,
   ) {
     this.now = now ?? (() => new Date().toISOString());
@@ -275,12 +302,7 @@ export class HumanSendProposalService {
       if (role !== 'owner' && role !== 'admin') {
         throw new HumanAccessError('forbidden', 'Human actor cannot review approvals for this organization.');
       }
-      const result = await client.query<ConfirmationContextRow & {
-        employee_name: string;
-        contact_label: string;
-        proposal_rationale: string;
-        proposal_created_at: Date;
-      }>(
+      const result = await client.query<ApprovalQueueRow>(
         `SELECT p.id::text AS proposal_id,
                 p.kind::text AS proposal_kind,
                 p.proposed_text AS proposal_text,
@@ -301,9 +323,10 @@ export class HumanSendProposalService {
                 mc.status::text AS connection_status,
                 mc.channel::text AS connection_channel,
                 ct.channel_address AS recipient,
-                COALESCE(NULLIF(BTRIM(ct.display_name), ''), ct.channel_address) AS contact_label,
+                COALESCE(NULLIF(BTRIM(ct.display_name), ''), ct.channel_address, 'Contato') AS contact_label,
                 lm.direction::text AS latest_message_direction,
-                lm.source_event_id AS latest_message_source_event_id
+                lm.source_event_id AS latest_message_source_event_id,
+                oa.status::text AS attempt_status
            FROM wandora.work_items wi
            JOIN wandora.work_proposals p
              ON p.organization_id = wi.organization_id AND p.work_item_id = wi.id
@@ -311,9 +334,9 @@ export class HumanSendProposalService {
              ON de.organization_id = wi.organization_id AND de.id = wi.employee_id
            JOIN wandora.conversations cv
              ON cv.organization_id = wi.organization_id AND cv.id = wi.conversation_id
-           JOIN wandora.messaging_connections mc
+           LEFT JOIN wandora.messaging_connections mc
              ON mc.organization_id = cv.organization_id AND mc.id = cv.messaging_connection_id
-           JOIN wandora.contacts ct
+           LEFT JOIN wandora.contacts ct
              ON ct.organization_id = cv.organization_id AND ct.id = cv.contact_id
            JOIN LATERAL (
              SELECT p2.id
@@ -337,41 +360,81 @@ export class HumanSendProposalService {
             AND wi.status = 'attention-required'
             AND p.kind = 'send-text'
             AND p.commitment = 'none'
-            AND lm.direction = 'inbound'
-            AND lm.source_event_id = p.source_event_id
-            AND oa.proposal_id IS NULL
           ORDER BY p.created_at DESC, p.id DESC
           LIMIT 100`,
         [args.organizationId],
       );
 
       return result.rows.map((row) => {
-        const channelAvailable = row.employee_status === 'active'
+        const proposalCurrent = row.work_status === 'attention-required'
+          && row.proposal_kind === 'send-text'
+          && row.proposal_commitment === 'none'
+          && row.latest_proposal_id === row.proposal_id
+          && row.latest_message_direction === 'inbound'
+          && row.latest_message_source_event_id === row.proposal_source_event_id;
+        const channelAvailable = Boolean(this.outboundConnectionId)
+          && row.employee_status === 'active'
           && row.employee_autonomy_mode === 'supervised'
           && row.conversation_status === 'open'
           && row.connection_status === 'active'
           && row.connection_channel === 'whatsapp'
           && row.connection_id === this.outboundConnectionId
+          && row.recipient !== null
           && RECIPIENT_RE.test(row.recipient);
-        const confirmation = {
-          recipientMasked: maskRecipient(row.recipient),
-          text: row.proposal_text,
-          version: confirmationVersion(args.organizationId, actorUserId, row),
-        };
+
+        let sendAction: HumanProposalSendAction;
+        if (row.attempt_status === 'succeeded') {
+          sendAction = { state: 'unavailable', reason: 'already-sent' };
+        } else if (row.attempt_status) {
+          sendAction = { state: 'delivery-uncertain' };
+        } else if (!proposalCurrent) {
+          sendAction = { state: 'unavailable', reason: 'proposal-not-current' };
+        } else if (channelAvailable && row.recipient && row.connection_id && row.connection_status && row.connection_channel) {
+          const context: ConfirmationContextRow = {
+            proposal_id: row.proposal_id,
+            proposal_kind: row.proposal_kind,
+            proposal_text: row.proposal_text,
+            proposal_commitment: row.proposal_commitment,
+            proposal_source_event_id: row.proposal_source_event_id,
+            latest_proposal_id: row.latest_proposal_id,
+            work_item_id: row.work_item_id,
+            work_status: row.work_status,
+            employee_id: row.employee_id,
+            employee_status: row.employee_status,
+            employee_autonomy_mode: row.employee_autonomy_mode,
+            conversation_id: row.conversation_id,
+            conversation_status: row.conversation_status,
+            connection_id: row.connection_id,
+            connection_status: row.connection_status,
+            connection_channel: row.connection_channel,
+            recipient: row.recipient,
+            latest_message_direction: row.latest_message_direction,
+            latest_message_source_event_id: row.latest_message_source_event_id,
+          };
+          sendAction = {
+            state: 'ready',
+            confirmation: {
+              recipientMasked: maskRecipient(row.recipient),
+              text: row.proposal_text,
+              version: confirmationVersion(args.organizationId, actorUserId, context),
+            },
+          };
+        } else {
+          sendAction = { state: 'unavailable', reason: 'channel-unavailable' };
+        }
+
         return {
           proposalId: row.proposal_id,
           workItemId: row.work_item_id,
           conversationId: row.conversation_id,
           employeeName: row.employee_name,
           contactLabel: row.contact_label,
-          channel: row.connection_channel,
-          recipientMasked: confirmation.recipientMasked,
+          channel: row.connection_channel ?? 'canal indisponível',
+          recipientMasked: maskRecipient(row.recipient ?? ''),
           text: row.proposal_text,
           rationale: row.proposal_rationale,
           createdAt: row.proposal_created_at.toISOString(),
-          sendAction: channelAvailable
-            ? { state: 'ready' as const, confirmation }
-            : { state: 'unavailable' as const, reason: 'channel-unavailable' as const },
+          sendAction,
         };
       });
     });
@@ -601,7 +664,8 @@ export class HumanSendProposalService {
           continue;
         }
 
-        const channelAvailable = row.employee_status === 'active'
+        const channelAvailable = Boolean(this.outboundConnectionId)
+          && row.employee_status === 'active'
           && row.employee_autonomy_mode === 'supervised'
           && row.conversation_status === 'open'
           && row.connection_status === 'active'
@@ -966,6 +1030,12 @@ export class HumanSendProposalService {
     confirmationVersion: string;
   }): Promise<HumanSendProposalResult> {
     const actorUserId = await this.authenticateUser(args.authorization);
+    if (!this.gateway || !this.outboundConnectionId) {
+      throw new HumanSendProposalConflictError(
+        'send-unavailable',
+        'Supervised send is disabled in this environment.',
+      );
+    }
     const preparation = await this.prepare(
       args.organizationId,
       args.workItemId,
