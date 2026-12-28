@@ -737,7 +737,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(page);
@@ -768,6 +768,12 @@ test('server exposes live office snapshot, audited action route and new dashboar
     const office = await (await fetch(`${base}/internal/v1/platform/office`, { headers: { authorization: `Bearer ${operator}` } })).json();
     assert.equal(office.companies.length, 1);
     assert.equal(office.companies[0].agents[0].instructions, 'Alma da Ana');
+    assert.equal(office.companies[0].agents[1].reportsTo, 'a1');
+    assert.equal(office.companies[0].auxiliaries.identification, 'reliable');
+    assert.equal(office.companies[0].auxiliaries.cap, 2);
+    assert.deepEqual(office.companies[0].auxiliaries.employees, [{
+      agentId: 'a1', auxiliaryIds: ['a2'], count: 1, cap: 2, overCap: false,
+    }]);
     assert.equal(office.billing.configured, true);
     assert.equal(office.billing.revenueMonthCents, 29700);
     assert.equal(office.actionsEnabled, true);

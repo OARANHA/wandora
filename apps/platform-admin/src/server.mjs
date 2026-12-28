@@ -240,6 +240,19 @@ const ADMIN_PAGE = `<!doctype html>
   .kv { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .77rem; color: var(--ink-60); }
   .kv b { color: var(--ink); font-weight: 700; }
   .employee-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .auxiliaries { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .auxiliaries-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: .78rem; }
+  .auxiliary { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; background: var(--paper); margin-bottom: 8px; }
+  .auxiliary:last-child { margin-bottom: 0; }
+  .auxiliary-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .aux-name { font-weight: 800; font-size: .84rem; }
+  .auxiliary .soul { margin: 6px 0 7px; background: #fff; }
+  .aux-empty { font-size: .75rem; color: var(--ink-60); background: var(--paper); border: 1px dashed var(--line); border-radius: 9px; padding: 8px 10px; line-height: 1.4; }
+  .unidentified { border: 1px solid #F1C9C3; background: var(--red-bg); border-radius: 10px; padding: 9px 11px; font-size: .78rem; color: var(--ink); line-height: 1.45; }
+  .unidentified-box { margin-top: 14px; }
+  .unidentified-box h3 { margin: 0 0 4px; font-size: .9rem; }
+  .unidentified-box p { margin: 0 0 8px; }
+  .unidentified-list { display: grid; gap: 8px; }
   .connector-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #EFEADB; flex-wrap: wrap; }
   .connector-row:last-child { border-bottom: 0; }
   .plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
@@ -934,6 +947,86 @@ const ADMIN_PAGE = `<!doctype html>
     return '—';
   }
 
+  function findAgentInCompany(company, agentId) {
+    for (var i = 0; i < company.agents.length; i++) if (company.agents[i].id === agentId) return company.agents[i];
+    return null;
+  }
+
+  function auxiliaryEntryFor(company, agentId) {
+    var aux = company.auxiliaries;
+    if (!aux || aux.identification !== 'reliable') return null;
+    var list = aux.employees || [];
+    for (var i = 0; i < list.length; i++) if (list[i].agentId === agentId) return list[i];
+    return null;
+  }
+
+  function auxiliaryReasonLabel(reason) {
+    var map = {
+      'reports-to-unavailable': 'vínculo de reporte (reportsTo) não exposto pelo backend',
+      'unknown-parent': 'reporta a agente ausente ou de outra empresa',
+      'cycle': 'ciclo na hierarquia de reporte',
+      'nested-depth': 'hierarquia em profundidade fora do modelo de auxiliares'
+    };
+    return map[reason] || reason || 'vínculo não identificável';
+  }
+
+  function summarizeSoul(text, max) {
+    if (!text) return 'Sem instruções registradas na ficha do agente.';
+    var clean = String(text).replace(/\\s+/g, ' ').trim();
+    if (!clean) return 'Sem instruções registradas na ficha do agente.';
+    var limit = max || 160;
+    return clean.length > limit ? clean.slice(0, limit - 3).trimEnd() + '...' : clean;
+  }
+
+  function renderAuxiliaryItem(auxiliary) {
+    var row = el('div', 'auxiliary');
+    var top = el('div', 'auxiliary-head');
+    var who = el('div', '');
+    who.appendChild(el('div', 'aux-name', auxiliary.name));
+    who.appendChild(el('div', 'cell-sub', [auxiliary.title, auxiliary.role].filter(Boolean).join(' · ') || 'sem função/descrição registrada'));
+    top.appendChild(who);
+    top.appendChild(statusPill(auxiliary.status));
+    row.appendChild(top);
+    var soul = el('div', 'soul');
+    soul.appendChild(el('b', '', 'Alma / instruções (resumo)'));
+    soul.appendChild(document.createTextNode(summarizeSoul(auxiliary.instructions, 160)));
+    row.appendChild(soul);
+    var kv = el('div', 'kv');
+    kv.appendChild(el('span', '', 'Modelo: ' + modelText(auxiliary)));
+    kv.appendChild(el('span', '', 'Adapter: ' + (auxiliary.adapterType || '—')));
+    row.appendChild(kv);
+    return row;
+  }
+
+  function appendAuxiliaries(card, company, agent) {
+    var aux = company.auxiliaries || null;
+    var section = el('div', 'auxiliaries');
+    var head = el('div', 'auxiliaries-head');
+    head.appendChild(el('b', '', 'Auxiliares internos'));
+    if (!aux || aux.identification !== 'reliable') {
+      head.appendChild(el('span', 'badge outline', 'não identificável'));
+      section.appendChild(head);
+      section.appendChild(el('div', 'aux-empty', 'O snapshot não expõe o vínculo de reporte (reportsTo). Lista vazia por segurança; nenhum vínculo foi inferido.'));
+      card.appendChild(section);
+      return;
+    }
+    var entry = auxiliaryEntryFor(company, agent.id);
+    if (!entry) return;
+    head.appendChild(el('span', 'badge ' + (entry.overCap ? 'red' : 'dark'), entry.count + '/' + entry.cap));
+    head.appendChild(el('span', 'small muted', 'teto de ' + entry.cap + ' por funcionária'));
+    if (entry.overCap) head.appendChild(el('span', 'badge red', 'acima do teto'));
+    section.appendChild(head);
+    if (!entry.auxiliaryIds.length) {
+      section.appendChild(el('div', 'aux-empty', 'Nenhum auxiliar interno vinculado a esta funcionária.'));
+    } else {
+      entry.auxiliaryIds.forEach(function (id) {
+        var auxiliary = findAgentInCompany(company, id);
+        if (auxiliary) section.appendChild(renderAuxiliaryItem(auxiliary));
+      });
+    }
+    card.appendChild(section);
+  }
+
   var exclusionCategoryLabels = {
     financeiro: 'Financeiro', infraestrutura: 'Infraestrutura', agregador: 'Agregador amplo',
     'dados-clinicos': 'Dados clínicos', comunicacao: 'Envio de mensagens', engenharia: 'Engenharia',
@@ -1496,19 +1589,33 @@ const ADMIN_PAGE = `<!doctype html>
     var ot = el('div'); ot.appendChild(el('h2', '', 'Organograma')); ot.appendChild(el('p', '', 'Hierarquia real de reporte dos agentes desta empresa.'));
     oh.appendChild(ot); orgPanel.appendChild(oh);
     var orgRoot = el('div', 'org-tree');
-    var roots = company.agents.filter(function (a) { return !a.reportsTo || !company.agents.some(function (x) { return x.id === a.reportsTo; }); });
-    if (!roots.length) orgPanel.appendChild(el('div', 'empty', 'Sem agentes ou hierarquia cadastrada.'));
-    else { renderOrgTree(orgRoot, company.agents, null, {}); orgPanel.appendChild(orgRoot); }
+    var orgAux = company.auxiliaries || null;
+    if (!orgAux || orgAux.identification !== 'reliable') {
+      orgPanel.appendChild(el('div', 'empty', 'Hierarquia não identificável: o snapshot não expõe o vínculo de reporte (reportsTo).'));
+    } else {
+      var roots = company.agents.filter(function (a) { return !a.reportsTo; });
+      if (!roots.length) orgPanel.appendChild(el('div', 'empty', 'Sem agentes ou hierarquia cadastrada.'));
+      else { renderOrgTree(orgRoot, company.agents, null, {}); orgPanel.appendChild(orgRoot); }
+      if ((orgAux.unidentified || []).length) orgPanel.appendChild(el('p', 'small muted', orgAux.unidentified.length + ' agente(s) com vínculo não identificável nesta empresa; detalhe em Funcionários.'));
+    }
     root.appendChild(orgPanel);
 
     var empPanel = el('section', 'panel');
     var eh = el('div', 'panel-head');
     var et = el('div'); et.appendChild(el('h2', '', 'Funcionários')); et.appendChild(el('p', '', 'Alma/instruções, modelo, custódia da chave e consumo por agente.'));
     eh.appendChild(et); empPanel.appendChild(eh);
+    var auxInfo = company.auxiliaries || null;
     if (!company.agents.length) empPanel.appendChild(el('div', 'empty', 'Nenhum agente cadastrado nesta empresa.'));
     else {
+      var reliableAux = auxInfo && auxInfo.identification === 'reliable';
+      if (!reliableAux) empPanel.appendChild(el('div', 'unidentified', 'Auxiliares internos não identificáveis: o snapshot não expõe o vínculo de reporte (reportsTo). Lista vazia por segurança; nenhum vínculo foi inferido.'));
+      var employeeIds = {};
+      if (reliableAux) (auxInfo.employees || []).forEach(function (entry) { employeeIds[entry.agentId] = true; });
+      var visibleAgents = reliableAux
+        ? company.agents.filter(function (a) { return employeeIds[a.id] === true; })
+        : company.agents;
       var empGrid = el('div', 'employee-grid');
-      company.agents.forEach(function (agent) {
+      visibleAgents.forEach(function (agent) {
         var card = el('div', 'employee');
         var top = el('div', 'employee-head');
         var who = el('div', '');
@@ -1538,9 +1645,28 @@ const ADMIN_PAGE = `<!doctype html>
           foot.appendChild(modelBtn);
         }
         card.appendChild(foot);
+        appendAuxiliaries(card, company, agent);
         empGrid.appendChild(card);
       });
-      empPanel.appendChild(empGrid);
+      if (visibleAgents.length) empPanel.appendChild(empGrid);
+      else if (reliableAux) empPanel.appendChild(el('div', 'empty', 'Nenhuma funcionária com vínculo raiz identificável.'));
+      if (reliableAux && (auxInfo.unidentified || []).length > 0) {
+        var ubox = el('div', 'unidentified-box');
+        ubox.appendChild(el('h3', '', 'Vínculos não identificáveis'));
+        ubox.appendChild(el('p', 'small muted', 'Agentes fora do modelo funcionária → auxiliar direta ficam sem atribuição (falha fechada).'));
+        var ulist = el('div', 'unidentified-list');
+        auxInfo.unidentified.forEach(function (item) {
+          var found = findAgentInCompany(company, item.agentId);
+          var row = el('div', 'unidentified');
+          row.appendChild(el('b', '', found ? found.name : item.agentId));
+          var desc = found ? ([found.title, found.role].filter(Boolean).join(' · ') || 'sem função/descrição') : 'agente ausente do snapshot';
+          var stt = found ? (labels[found.status] || found.status || '—') : '—';
+          row.appendChild(document.createTextNode(' · ' + desc + ' · ' + stt + ' · ' + auxiliaryReasonLabel(item.reason)));
+          ulist.appendChild(row);
+        });
+        ubox.appendChild(ulist);
+        empPanel.appendChild(ubox);
+      }
     }
     root.appendChild(empPanel);
 
