@@ -17,6 +17,7 @@ Para quem vai usar a Wandora no dia a dia do negócio, sem termos técnicos. O o
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
 - Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
+- Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, tela no app nem Escritório; não prometer.
 
 ## Páginas desta camada (a produzir)
 
@@ -36,4 +37,4 @@ Cada página deve ter prints com dados sintéticos ou mascarados. Ver [prints/RE
 
 ## Fontes para conferir
 
-ADRs 0017–0027, 0063–0139, 0162–0200, 0264–0274, 0415–0416. Em caso de dúvida, vale o [CHANGELOG](../CHANGELOG.md) e a fonte oficial em `docs/decisions/`.
+ADRs 0017–0027, 0063–0139, 0162–0200, 0264–0274, 0415–0416, 0438. Em caso de dúvida, vale o [CHANGELOG](../CHANGELOG.md) e a fonte oficial em `docs/decisions/`.

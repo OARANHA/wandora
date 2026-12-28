@@ -1,0 +1,65 @@
+{
+  "schema": "wandora.owner-whatsapp-phase1-evidence/v1",
+  "capturedAt": "2026-12-28T11:40:00Z",
+  "baseMain": "78a1fdb7bd4f79c7b29a0ba88797303d3d04444f",
+  "baseCommitTitle": "feat(core): desenho e esqueleto do adapter de e-mail da funcionaria (fase 1 simulada) (#440)",
+  "repositoryMainReadOnly": {
+    "ownerChannelFilesBeforeThisPr": 0,
+    "ownerChannelSearch": "git ls-files | grep -i 'owner-whatsapp|owner_channel|owner-channel' => 0",
+    "existingApprovals": {
+      "service": "apps/core/src/supervision/human-send-proposal.ts",
+      "routesFile": "apps/core/src/runtime/human-supervision.ts",
+      "sendRoute": "/api/v1/organizations/:org/work/:workItemId/proposals/:proposalId/send",
+      "rejectRoute": "/api/v1/organizations/:org/work/:workItemId/proposals/:proposalId/reject",
+      "paperclipApprovalsQueueRoute": "/api/v1/organizations/:org/approvals",
+      "confirmationVersion": "human-send-confirmation-v2 (sha256:<hex>)",
+      "idempotencyKey": "proposal-send:<proposalId>",
+      "roleCheckInExistingService": "owner or admin",
+      "relatedCommits": {
+        "approvalsQueue": "15a7e11 (#428)",
+        "paperclipApprovalsBridge": "ce8344e (#431)",
+        "paperclipActionRequestsRead": "1c42a58 (#432)"
+      }
+    },
+    "messaging": {
+      "gatewayFiles": [
+        "apps/messaging-gateway/src/evolution-jwt.ts",
+        "apps/messaging-gateway/src/normalize-evolution-inbound.ts",
+        "apps/messaging-gateway/src/outbound.ts"
+      ],
+      "provider": "Evolution API 2.3.7",
+      "coreInboundRoute": "/internal/v1/gateway/inbound",
+      "coreInboundEnvelope": "organizationId + event{eventId, connectionId, sender, text, occurredAt}",
+      "metaCloudApiReferencesInGateway": 0,
+      "ownerChannelBindingInCore": "absent"
+    },
+    "database": {
+      "membershipRoleEnum": "owner | admin | member",
+      "migrationsCount": 21,
+      "latestMigration": "20260927_021_elus360_test_provisioning_v1.sql",
+      "ownerChannelTableOrMigration": "none in this slice"
+    },
+    "flagsFromRepoAndPreviousDeployReport": {
+      "humanSendProposalEnabledInProduction": false,
+      "paperclipApprovalsBridgeEnabledInProduction": false,
+      "ownerWhatsappProvider": "not configured (phase 1 simulated only, opt-in)"
+    }
+  },
+  "phase1Skeleton": {
+    "files": [
+      "apps/core/src/owner-whatsapp-channel/contracts.ts",
+      "apps/core/src/owner-whatsapp-channel/adapter.ts",
+      "apps/core/test/owner-whatsapp-channel-adapter.test.ts"
+    ],
+    "tests": 11,
+    "provider": "simulated in-memory only; no network, no credential",
+    "decider": "simulated in-memory only; real decider port reserved for existing HumanSendProposalService",
+    "realSend": false,
+    "auditPii": "phone masked + sha256 hash only; no full phone, code or frozen text in audit"
+  },
+  "sanitization": {
+    "secretsIncluded": false,
+    "realPhoneNumbersIncluded": false,
+    "syntheticFixturesOnly": true
+  }
+}
