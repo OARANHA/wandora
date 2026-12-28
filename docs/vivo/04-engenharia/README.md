@@ -32,15 +32,16 @@ Mapa rápido:
 - Desenho de produto: `docs/product/`.
 - Evidência de execução: ADRs, `docs/operations/`, `docs/infra/` e relatórios E2E versionados.
 
-## Base de produção reconciliada (última evidência: 2026-12-28 21:08 UTC)
+## Base de produção reconciliada (última evidência: 2026-12-28 22:45 UTC)
 
-- **Core**: `wandora/core:organization-adapter-candidate-3dd297e49965` (inalterado no deploy de 28/12 21:05 UTC); `WANDORA_MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1214`; envio de resposta desligado (`WANDORA_HUMAN_SEND_PROPOSAL_ENABLED=false`); sem ponte de aprovações ativa; projeção do journal ELUS360 ligada em leitura (`WANDORA_OWNER_CONSOLE_ELUS360_STATE_FILE`), montagem `ro`.
-- **Web**: `wandora/web:candidate-3dd297e49965` (inalterado no deploy de 28/12 21:05 UTC).
-- **Escritório (Platform Admin)**: `wandora/platform-admin:office-v3-dd997cf97710` (implantado em 28/12 21:05 UTC; inclui o script e a lógica de reconciliação do journal ELUS360 do #451, além do #450). Journal montado `rw`, arquivo `0600` (uid/gid 1000:1000).
+- **Core**: `wandora/core:organization-adapter-candidate-87a843dc62f0` (implantado em 28/12 22:45 UTC sobre `main 87a843dc`, com o acumulado #455/#456; revisão `87a843dc62f07e50580e7f298b99a65bc04d3628`, healthy, restarts 0); `WANDORA_MODEL_ID=deepseek-ai/DeepSeek-V4.1-Flash-1214`; envio de resposta desligado (`WANDORA_HUMAN_SEND_PROPOSAL_ENABLED=false`); sem ponte de aprovações ativa; projeção do journal ELUS360 ligada em leitura (`WANDORA_OWNER_CONSOLE_ELUS360_STATE_FILE`), montagem `ro`. Rollback preservado: `wandora/core:organization-adapter-candidate-3dd297e49965`.
+- **Web**: `wandora/web:candidate-87a843dc62f0` (implantado em 28/12 22:45 UTC; revisão `87a843dc…`, healthy, restarts 0). Rollback preservado: `wandora/web:candidate-3dd297e49965`.
+- **Escritório (Platform Admin)**: `wandora/platform-admin:office-v3-dd997cf97710` (não recriado no deploy de 28/12 22:45 UTC; permanece com o deploy de 21:05 UTC, incluindo o script e a lógica de reconciliação do journal ELUS360 do #451, além do #450). Journal montado `rw`, arquivo `0600` (uid/gid 1000:1000).
 - **Ativador ELUS360**: `wandora/elus360-activation:v1-d2fe2136` (não recriado; fluxo checkout + webhook + ativação + convite; sem provisionamento pós-checkout configurado).
 - **Paperclip**: `wandora/paperclip:v2026.1221.0-rebase-candidate` (não recriado); plugin ELUS360 `0.1.0` instalado; 8 leituras + 4 escritas Ask first; 8 policies com hash `79418bbd96052654f64f6ee711b1cf3d10cddded036e57f700efdbbfcb09e8c6` preservado; nenhum `PATCH` na reconciliação.
 - **Reconciliação histórica ELUS360**: aplicada em 28/12 21:06 UTC (ADR 0446, PR #451): 1 divergência `enabled_without_journal_event` (`b98e1128…`) reconciliada com evento `processed` `source=reconcile` e auditoria de ator/horário; segunda execução idempotente; journal sha256 `f55ee292d8b9f83ecf814798fee0ce9fcf926b78450e4244fb597de68db8a529`; projeção do console do dono em `active` para a organização Wandora `5c150649…`. Backup prévio do journal em `/opt/wandora/backups/reconcile-1800-20261228T210627Z`.
-- **Main**: `dd997cf97710eeda27af2e2895479e1bd47c045c` (merge do #452, após o #451); CI da `main` no SHA exato verde em Platform Admin CI, Web CI, Core CI e Messaging Gateway CI. Ver [CHANGELOG](../CHANGELOG.md).
+- **Main**: `87a843dc62f07e50580e7f298b99a65bc04d3628` (merge do #457, somente docs, após #455/#456); CI da `main` verde em Core CI, Web CI, Platform Admin CI e Messaging Gateway CI, e Core Candidate Artifact verde no SHA exato `87a843dc62f0` (workflow_dispatch). Os PRs #455 (Meu Escritório) e #456 (Minha funcionária) estão mergeados e implantados no Core/Web desde 28/12 22:45 UTC; o #457 é somente docs. Backup prévio do deploy: `/opt/wandora/backups/deploy-1930-20261228T223816Z`; contagens Core/Postgres, migração 021, journal (`f55ee292…`), policies ELUS360 (`79418bbd…`) e Stripe teste intactos; disco 25G livres (88%). Ver [CHANGELOG](../CHANGELOG.md).
+- **Correção em revisão (sem deploy)**: leitura da fila de Aprovações independente da flag de envio e resiliência da lista de Trabalho com contadores honestos, branch `feat/approvals-work-honest-v1`. Itens 4/5/6/11 da inspeção do Aranha seguem pendentes de print/build; nada foi suposto.
 
 ## Pendências de reconciliação
 

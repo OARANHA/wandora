@@ -176,15 +176,17 @@ const humanDigitalEmployeesReadService = pool && humanReadService
     )
   : undefined;
 
-const humanSendProposalService = pool && humanVerifier && config.humanSendProposal
+const humanSendProposalService = pool && humanVerifier
   ? new HumanSendProposalService(
       pool,
       humanVerifier,
-      createPrivateGatewayClient({
-        url: config.humanSendProposal.gatewayUrl,
-        secret: config.humanSendProposal.gatewaySecret,
-      }),
-      config.humanSendProposal.connectionId,
+      config.humanSendProposal
+        ? createPrivateGatewayClient({
+            url: config.humanSendProposal.gatewayUrl,
+            secret: config.humanSendProposal.gatewaySecret,
+          })
+        : undefined,
+      config.humanSendProposal?.connectionId,
     )
   : undefined;
 
@@ -302,7 +304,8 @@ server.listen(config.port, '0.0.0.0', () => {
     officeIdentityProjection: Boolean(handleOfficeIdentityServices),
     humanApi: Boolean(handleHumanSupervision),
     customerCompanyOnboarding: Boolean(humanCompanyProfileService),
-    humanSendProposal: Boolean(humanSendProposalService),
+    humanApprovalQueue: Boolean(humanSendProposalService),
+    humanSendProposal: Boolean(config.humanSendProposal),
     paperclipApprovals: Boolean(paperclipApprovalService),
     humanDigitalEmployeeHire: Boolean(humanDigitalEmployeeHireService),
     humanDigitalEmployeeActivation: Boolean(humanDigitalEmployeeActivationService),
