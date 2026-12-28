@@ -177,3 +177,87 @@ test('stale/unavailable and uncertain effects map to normalized non-success resp
   assert.equal(uncertain.status, 409);
   assert.deepEqual(uncertain.body, { error: 'delivery-uncertain', retry: false });
 });
+
+test('approvals queue and reject routes stay hidden without service and validate exact selectors', async () => {
+  const hidden = createHumanSupervisionHandler(readService());
+  assert.deepEqual(await hidden({
+    method: 'GET', pathname: `/api/v1/organizations/${ORG}/approvals`, authorization: 'Bearer fixture',
+  }), { status: 404, body: { error: 'not-found' } });
+  assert.deepEqual(await hidden({
+    method: 'POST',
+    pathname: `/api/v1/organizations/${ORG}/work/${WORK}/proposals/${PROPOSAL}/reject`,
+    authorization: 'Bearer fixture',
+  }), { status: 404, body: { error: 'not-found' } });
+
+  let listArgs: unknown;
+  let rejectArgs: unknown;
+  const service = {
+    async listPendingApprovals(args: unknown) {
+      listArgs = args;
+      return [{
+        proposalId: PROPOSAL,
+        workItemId: WORK,
+        conversationId: CONVERSATION,
+        employeeName: 'Ana',
+        contactLabel: 'Cliente A',
+        channel: 'whatsapp',
+        recipientMasked: '+5551••••0001',
+        text: 'Resposta segura',
+        rationale: 'Sem compromisso',
+        createdAt: '2026-09-15T20:00:00.000Z',
+        sendAction: READY_ACTION,
+      }];
+    },
+    async rejectProposal(args: unknown) {
+      rejectArgs = args;
+      return { status: 'rejected' as const, proposalId: PROPOSAL, conversationId: CONVERSATION, alreadyDecided: false };
+    },
+  } as unknown as HumanSendProposalService;
+  const handler = createHumanSupervisionHandler(readService(), service);
+
+  const list = await handler({
+    method: 'GET', pathname: `/api/v1/organizations/${ORG}/approvals`, authorization: 'Bearer fixture',
+  });
+  assert.equal(list.status, 200);
+  assert.equal((list.body.items as Array<{ proposalId: string }>)[0]?.proposalId, PROPOSAL);
+  assert.deepEqual(listArgs, { authorization: 'Bearer fixture', organizationId: ORG });
+
+  assert.equal((await handler({
+    method: 'POST', pathname: `/api/v1/organizations/${ORG}/approvals`, authorization: 'Bearer fixture',
+  })).status, 405);
+  assert.equal((await handler({
+    method: 'GET', pathname: `/api/v1/organizations/not-uuid/approvals`, authorization: 'Bearer fixture',
+  })).status, 404);
+
+  const rejectPath = `/api/v1/organizations/${ORG}/work/${WORK}/proposals/${PROPOSAL}/reject`;
+  assert.equal((await handler({ method: 'GET', pathname: rejectPath, authorization: 'Bearer fixture' })).status, 405);
+  assert.deepEqual(await handler({
+    method: 'POST', pathname: rejectPath, authorization: 'Bearer fixture', rawBody: JSON.stringify({ text: 'oops' }),
+  }), { status: 400, body: { error: 'invalid-decision-request' } });
+  assert.equal(rejectArgs, undefined);
+
+  const rejected = await handler({ method: 'POST', pathname: rejectPath, authorization: 'Bearer fixture' });
+  assert.equal(rejected.status, 200);
+  assert.deepEqual(rejected.body, {
+    status: 'rejected', proposalId: PROPOSAL, conversationId: CONVERSATION, alreadyDecided: false,
+  });
+  assert.deepEqual(rejectArgs, {
+    authorization: 'Bearer fixture', organizationId: ORG, workItemId: WORK, proposalId: PROPOSAL,
+  });
+});
+
+test('reject route maps already-decided conflict to 409 and never reports success', async () => {
+  const service = {
+    async rejectProposal() {
+      throw new HumanSendProposalConflictError('already-decided', 'already decided');
+    },
+  } as unknown as HumanSendProposalService;
+  const handler = createHumanSupervisionHandler(readService(), service);
+  const response = await handler({
+    method: 'POST',
+    pathname: `/api/v1/organizations/${ORG}/work/${WORK}/proposals/${PROPOSAL}/reject`,
+    authorization: 'Bearer fixture',
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(response.body, { error: 'already-decided' });
+});
