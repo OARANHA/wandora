@@ -93,24 +93,26 @@ test('deepinfra supervised runtime is pinned and carries no mounted model key', 
       WANDORA_GATEWAY_INGRESS_SECRET_FILE: ingress,
       WANDORA_AGENT_RUNTIME_MODE: 'mastra-supervised-model',
       WANDORA_MODEL_PROVIDER: 'deepinfra',
-      WANDORA_MODEL_ID: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      WANDORA_MODEL_ID: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
       WANDORA_MODEL_BASE_URL: 'https://api.deepinfra.com/v1/openai',
     };
 
-    const config = await loadRuntimeConfig(base);
-    assert.equal(config.agentRuntime?.mode, 'mastra-supervised-model');
-    if (config.agentRuntime?.mode !== 'mastra-supervised-model') throw new Error('unexpected mode');
-    assert.equal(config.agentRuntime.model.providerId, 'deepinfra');
-    assert.equal(config.agentRuntime.model.modelId, 'deepseek-ai/DeepSeek-V4.1-Flash-1017');
-    assert.equal(config.agentRuntime.model.baseUrl, 'https://api.deepinfra.com/v1/openai');
-    assert.equal(config.agentRuntime.model.apiKey, undefined);
-    assert.equal(config.agentRuntime.model.maxOutputTokens, 768);
-    assert.equal(config.agentRuntime.model.requestTimeoutMs, 45_000);
-    assert.equal(config.agentRuntime.model.logicalModel, 'wandora-supervised-v1');
+    for (const modelId of ['deepseek-ai/DeepSeek-V4.1-Flash-1214', 'deepseek-ai/DeepSeek-V4.1-Flash-1017']) {
+      const config = await loadRuntimeConfig({ ...base, WANDORA_MODEL_ID: modelId });
+      assert.equal(config.agentRuntime?.mode, 'mastra-supervised-model');
+      if (config.agentRuntime?.mode !== 'mastra-supervised-model') throw new Error('unexpected mode');
+      assert.equal(config.agentRuntime.model.providerId, 'deepinfra');
+      assert.equal(config.agentRuntime.model.modelId, modelId);
+      assert.equal(config.agentRuntime.model.baseUrl, 'https://api.deepinfra.com/v1/openai');
+      assert.equal(config.agentRuntime.model.apiKey, undefined);
+      assert.equal(config.agentRuntime.model.maxOutputTokens, 768);
+      assert.equal(config.agentRuntime.model.requestTimeoutMs, 45_000);
+      assert.equal(config.agentRuntime.model.logicalModel, 'wandora-supervised-v1');
+    }
 
     await assert.rejects(
-      loadRuntimeConfig({ ...base, WANDORA_MODEL_ID: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' }),
-      /WANDORA_MODEL_ID must be deepseek-ai\/DeepSeek-V4.1-Flash-1017/,
+      loadRuntimeConfig({ ...base, WANDORA_MODEL_ID: 'deepseek-ai/DeepSeek-V4.1-Flash-9999' }),
+      /WANDORA_MODEL_ID must be deepseek-ai\/DeepSeek-V4.1-Flash-1017 or deepseek-ai\/DeepSeek-V4.1-Flash-1214/,
     );
     await assert.rejects(
       loadRuntimeConfig({ ...base, WANDORA_MODEL_BASE_URL: 'https://api.mistral.ai/v1' }),

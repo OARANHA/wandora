@@ -118,7 +118,7 @@ jobs:
             config)"
           grep -q 'WANDORA_AGENT_RUNTIME_MODE: mastra-supervised-model' <<<"$model_effective"
           grep -q 'WANDORA_MODEL_PROVIDER: deepinfra' <<<"$model_effective"
-          grep -q 'WANDORA_MODEL_ID: deepseek-ai/DeepSeek-V4.1-Flash-1017' <<<"$model_effective"
+          grep -q 'WANDORA_MODEL_ID: deepseek-ai/DeepSeek-V4.1-Flash-1214' <<<"$model_effective"
           grep -q 'WANDORA_MODEL_BASE_URL: https://api.deepinfra.com/v1/openai' <<<"$model_effective"
           ! grep -q 'WANDORA_MODEL_API_KEY_FILE' <<<"$model_effective"
           grep -q 'WANDORA_MODEL_MAX_OUTPUT_TOKENS: "768"' <<<"$model_effective"
