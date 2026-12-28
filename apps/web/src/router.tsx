@@ -5,6 +5,7 @@ import { CompanyPage } from './pages/CompanyPage';
 import { ConversationsPage } from './pages/ConversationsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
+import { OfficePage } from './pages/OfficePage';
 import { InviteAcceptancePage } from './pages/InviteAcceptancePage';
 import { RecoveryAccessPage } from './pages/RecoveryAccessPage';
 import { TeamPage } from './pages/TeamPage';
@@ -55,6 +56,12 @@ const companyRoute = createRoute({
   component: CompanyPage,
 });
 
+const officeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/office',
+  component: OfficePage,
+});
+
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
@@ -88,6 +95,7 @@ const routeTree = rootRoute.addChildren([
     conversationsRoute,
     approvalsRoute,
     companyRoute,
+    officeRoute,
     startRoute,
   ]),
   loginRoute,

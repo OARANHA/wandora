@@ -97,6 +97,20 @@ jobs:
           assert data['method'] == 'GET', data
           assert data['path'] == '/api/v1/organizations/3ddc8ca6-8961-4ad3-99e0-d7f869249a61/owner-console', data
           PY
+          OFFICE_CONNECTIONS_RESPONSE="$(curl -fsS \
+            -H 'Authorization: Bearer ci-token' \
+            -H 'Cookie: browser-session=must-not-cross' \
+            ${WEB_BASE_URL}/api/v1/organizations/3ddc8ca6-8961-4ad3-99e0-d7f869249a61/office-connections)"
+          python3 - "$OFFICE_CONNECTIONS_RESPONSE" <<'PY'
+          import json, sys
+          data = json.loads(sys.argv[1])
+          assert data['auth'] == 'Bearer ci-token', data
+          assert data['cookie'] == '', data
+          assert data['method'] == 'GET', data
+          assert data['idempotency'] == '', data
+          assert data['body'] == '', data
+          assert data['path'] == '/api/v1/organizations/3ddc8ca6-8961-4ad3-99e0-d7f869249a61/office-connections', data
+          PY
           DIGITAL_EMPLOYEES_RESPONSE="$(curl -fsS \
             -H 'Authorization: Bearer ci-token' \
             -H 'Cookie: browser-session=must-not-cross' \
