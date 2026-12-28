@@ -39,9 +39,13 @@ Runtime privado Node.js 22 sem dependências externas.
 
 Rotas de operador exigem JWT ES256 de subject na allow-list. Em standby (`WANDORA_PLATFORM_ADMIN_AUTH_ENABLED=false`) retornam 404.
 
+**Service token do Cloudflare Access (Atlas, somente leitura)**: quando `WANDORA_CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `WANDORA_CLOUDFLARE_ACCESS_AUDIENCE` e `WANDORA_CLOUDFLARE_ACCESS_SERVICE_TOKEN_CLIENT_IDS` estão completos, o servidor valida o header `Cf-Access-Jwt-Assertion` com as chaves públicas oficiais do time (`https://<time>.cloudflareaccess.com/cdn-cgi/access/certs`), RS256, `iss`, `aud`, janela de tempo, `type=app`, `sub` vazio e `common_name` (Client ID) na allow-list. O Client Secret nunca chega ao backend nem ao Git: quem o envia ao Cloudflare é o cliente (Atlas). Identidade de service token só lê (`GET`) as mesmas rotas de superadmin; qualquer outro método é negado com `403 service-token-read-only` e auditado como `service-token.write.denied`. Cada leitura de rota protegida grava auditoria append-only com ator `atlas-service-token` (`service-token.<rota>.read`); sem arquivo de auditoria gravável a leitura falha fechada com `503 audit-unavailable`. Header cru `CF-Access-Client-Id`/`CF-Access-Client-Secret` nunca é aceito como identidade. Configuração parcial falha no start; sem as três variáveis, o caminho de service token fica desligado e só a autenticação de operador existente vale. O app Access do caminho `/escritorio` precisa ser dedicado (não usar a política do app raiz `control.wandora.com.br`, que cobre o Paperclip); passo a passo em `docs/operations/cloudflare-access-atlas-escritorio-v1.md`.
+
 ## Variáveis
 
 Obrigatórias com auth ligada: `WANDORA_AUTH_JWKS_URL`, `WANDORA_AUTH_ISSUER`, `WANDORA_AUTH_AUDIENCE`, `WANDORA_AUTH_PUBLISHABLE_KEY_FILE`, `WANDORA_PLATFORM_OPERATOR_SUBJECTS_FILE`.
+
+Service token do Cloudflare Access (opcionais, todas juntas): `WANDORA_CLOUDFLARE_ACCESS_TEAM_DOMAIN` (ex.: `https://curly-morning-9c97.cloudflareaccess.com`), `WANDORA_CLOUDFLARE_ACCESS_AUDIENCE` (AUD do app Access dedicado ao caminho `/escritorio`) e `WANDORA_CLOUDFLARE_ACCESS_SERVICE_TOKEN_CLIENT_IDS` (um ou mais Client IDs permitidos, separados por vírgula; identificador, nunca o secret).
 
 Coletor/ações/estado:
 

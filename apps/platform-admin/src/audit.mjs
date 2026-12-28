@@ -50,6 +50,23 @@ function sanitize(value, depth = 0) {
   return null;
 }
 
+export function buildServiceAuditEntry({ service = 'atlas-service-token', action, target, summary, result = 'ok', error = null, now = () => new Date() }) {
+  const subject = typeof service === 'string' ? service.trim() : '';
+  if (!/^[A-Za-z0-9._-]{1,80}$/.test(subject)) throw new Error('Service audit identity is invalid.');
+  return sanitize({
+    id: randomUUID(),
+    at: now().toISOString(),
+    actor: { subject, serviceToken: true },
+    action,
+    target,
+    summary,
+    before: null,
+    after: null,
+    result,
+    error,
+  });
+}
+
 export function buildAuditEntry({ actor, action, target, summary, before, after, result = 'ok', error = null, now = () => new Date() }) {
   const validatedActor = normalizeAuditActor(actor);
   return sanitize({
