@@ -1,6 +1,6 @@
 # Changelog vendável da Wandora
 
-Última reconciliação: **2026-12-28** (relatórios de runtime de 27–28/12; #431–#435 sem deploy; #435 mergeado em `d6e7fd2`).
+Última reconciliação: **2026-12-28** (deploy da janela de 28/12 ~09:41 UTC sobre `main 349c1ad1`: Core, Web e Escritório com #431–#436 em produção; #437 apenas documentação).
 
 Este changelog começa na reconciliação de 2026-12-28. O histórico anterior está nos ADRs e no repositório.
 
@@ -33,8 +33,13 @@ A base de conhecimento da empresa é oficial e versionada, mas **não é um pipe
 | Trocar o modelo por agente no Escritório, com allow-list e auditoria; a chave continua em custódia. | Super admin | ADRs 0413 e 0415; runtime 27–28/12 |
 | Piloto interno de compra em modo teste: checkout ELUS360 por empresa, webhook real de teste, ativação do plugin e convite único. | Operação interna (não é oferta comercial) | ADR 0416; runtime 27/12 |
 | Plugin ELUS360 ativo com 8 leituras liberadas e 4 escritas em Ask first; a Ana já leu dados reais pelo plugin. | Super admin / operação | ADR 0412; runtime 27/12 |
+| Plugins & pacotes: catálogo curado com cards, ícones reais e estado por empresa (instalados e por segmento). | Super admin | ADR 0432; PR #434; deploy 28/12; runtime 28/12 |
+| Ficha de identidade legível por agente no Escritório (quem é, alma/instruções, pode/não pode, modelo, custo) e auxiliares internos v1 somente leitura (`x/2` e vínculos não identificáveis). | Super admin | ADRs 0433 e 0435; PRs #435/#436; deploy 28/12; runtime 28/12 |
+| Checkout de teste coleta o perfil da empresa para o provisionamento pós-checkout em modo teste (sem PII na auditoria). | Super admin / operação | ADR 0431; PR #433; deploy 28/12; Stripe somente teste |
+| Core com o modelo padrão global normalizado para `deepseek-ai/DeepSeek-V4.1-Flash-1214` (ADR 0429), mantendo 1017 na allow-list. | Super admin / operação | ADR 0429; runtime 28/12 após deploy |
+| Código da fila de aprovações e da ponte Paperclip instalado em Core/Web (#431/#432), com a ponte e o envio real **desligados** em produção; nenhuma decisão real executada. | Operação interna | ADR 0430; runtime 28/12 |
 
-Ressalvas: o piloto de compra é **somente Stripe teste**, não cria automaticamente a Ana no Core e não configura o provisionamento pós-checkout em produção. Leitura do CRM está provada; as 4 escritas estão configuradas em Ask first, mas ainda não foram executadas com credencial real.
+Ressalvas: o piloto de compra é **somente Stripe teste**, não cria automaticamente a Ana no Core e não configura o provisionamento pós-checkout em produção. Leitura do CRM está provada; as 4 escritas estão configuradas em Ask first, mas ainda não foram executadas com credencial real. A ponte de aprovações Paperclip e o envio supervisionado seguem com flag desligada em produção.
 
 ## Pronto, aguardando deploy
 
@@ -42,11 +47,7 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 | O que muda | Evidência | Observação |
 |---|---|---|
-| Aprovações em uma fila só no app: respostas propostas e as 4 escritas ELUS360 em Ask first; aprovar/recusar com auditoria; o Escritório também decide. | ADR 0430; PRs #431/#432; E2E GREEN em 28/12 | Produção ainda roda Core/Web anteriores; `/approvals` não é a fila unificada e o envio de resposta está desligado. |
-| Provisionamento pós-checkout em modo teste: pagamento → organização → Ana ativa e vinculada. | ADR 0422; E2E GREEN de 28/12 | Código em `main`; flag desligada em produção e ativador de produção sem provisionamento configurado. |
-| Perfil da empresa no checkout de teste, com validação e sem PII na auditoria. | ADR 0431; PR #433; CI 4/4 | Mergeado em `main`; sem deploy. |
-| Curadoria de Plugins & pacotes com cards, ícones reais e estado por empresa. | ADR 0432; PR #434; CI 4/4 | Mergeado em `main`; sem deploy. |
-| Auxiliares ocultos v1: somente leitura no Escritório, contador x/2 e vínculos não identificáveis. | ADR 0433; PR #435; CI 4/4; merge em `d6e7fd2` | Mergeado em `main`; sem deploy. Criação, invisibilidade no app, bloqueio de mensageria e teto de uso **não** estão implementados. |
+| Provisionamento pós-checkout em modo teste: pagamento → organização → Ana ativa e vinculada. | ADR 0422; E2E GREEN de 28/12 | Código em `main`; o ativador em produção segue na imagem anterior (`v1-d2fe2136`), sem provisionamento configurado, e a flag está desligada. |
 
 ## Em revisão
 
@@ -62,14 +63,12 @@ Nenhum item no momento.
 
 - **Venda real / Stripe produção**: todo o fluxo de cobrança é somente modo teste (`livemode=false`); `livemode=true` falha fechado.
 - **Envio de resposta ao cliente pelo app / resposta automática**: a flag de envio supervisionado está desligada em produção; o E2E usou gateway simulado e foi revertido.
-- **Fila `/approvals` em produção**: a fila unificada está pronta em `main`, mas não deployada; a atenção humana real aparece em Trabalho.
+- **Fila `/approvals` ativa em produção**: o código foi deployado em 28/12, mas a ponte Paperclip e o envio supervisionado seguem desligados; a fila Paperclip só foi validada em janela de teste e a atenção humana real aparece em Trabalho.
 - **Provisionamento automático após o checkout**: testado em janela, não ativo em produção.
-- **Modelo padrão global 1214**: o ADR 0429 registra deploy, mas os relatórios de runtime de 28/12 mostram o Core restaurado em 1017; confirmar em runtime antes de anunciar como padrão.
 - **RAG vetorial, embeddings, chunking ou leitura automática de arquivos**: não existe. A base oficial é composta de fatos/regras aprovados e arquivos de evidência privados.
-- **Auxiliares ocultos completos**: a leitura no Escritório está pronta em `main` (#435, `d6e7fd2`), sem deploy; criação, invisibilidade no app, bloqueio de mensageria e teto de uso continuam em desenho.
+- **Auxiliares ocultos completos**: a leitura no Escritório está em produção desde 28/12 (#435/#436); criação, invisibilidade no app, bloqueio de mensageria e teto de uso continuam em desenho.
 - **Telegram, áudio/STT e caixa de e-mail da Ana**: não ativos.
 - **Prontuários/dados clínicos no CRM ou na IA**: fora da camada comercial; não oferecer como integração.
-- **Curadoria/ícones de plugins (#434) e leitura de auxiliares (#435) no Escritório**: ainda não deployados.
 
 ## Base de produção reconciliada
 
