@@ -39,10 +39,19 @@ const entry = base + '/' + uuid;
 const readCreate = locationBlock(base, 'grounding_read_create');
 const retire = locationBlock(entry + '/retire', 'grounding_retire');
 const correct = locationBlock(entry + '/correct', 'grounding_correct');
+const approvals = locationBlock('/api/v1/organizations/' + uuid + '/approvals', 'approvals_queue');
+const reject = locationBlock(
+  '/api/v1/organizations/' + uuid + '/work/' + uuid + '/proposals/' + uuid + '/reject',
+  'approvals_reject',
+);
 
 assertProxyContract(readCreate, 'grounding_read_create', true);
 assertProxyContract(retire, 'grounding_retire', true);
 assertProxyContract(correct, 'grounding_correct', true);
+assertProxyContract(approvals, 'approvals_queue', false);
+assertProxyContract(reject, 'approvals_reject', false);
+assert(!approvals.includes('Idempotency-Key'), 'approvals_queue_idempotency_header_forbidden');
+assert(!reject.includes('Idempotency-Key'), 'approvals_reject_idempotency_header_forbidden');
 
 // Nginx preserves the incoming HTTP method/body by default; Core remains
 // authoritative for GET+POST on base and POST on retire/correct.
