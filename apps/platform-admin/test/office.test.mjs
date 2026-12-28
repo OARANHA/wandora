@@ -4,6 +4,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { Script } from 'node:vm';
 import { loadOfficeSnapshot } from '../src/office.mjs';
 import { createPlatformAdminServer } from '../src/server.mjs';
 import { collectPaperclipSnapshot } from '../scripts/collect-paperclip-snapshot.mjs';
@@ -146,6 +147,10 @@ test('office snapshot fails closed for invalid model, packages or duplicate comp
   badPackage.companies[0].packages = ['plano-menor'];
   await writeFile(file, JSON.stringify(badPackage));
   await assert.rejects(() => loadOfficeSnapshot(file), /packages/);
+  const badPermissions = structuredClone(officeSnapshot);
+  badPermissions.companies[0].agents[0].permissions = { canCreateAgents: 'yes' };
+  await writeFile(file, JSON.stringify(badPermissions));
+  await assert.rejects(() => loadOfficeSnapshot(file), /canCreateAgents/);
   await assert.rejects(() => loadOfficeSnapshot('/tmp/missing-office.json'), (error) => error.code === 'office-source-unavailable');
 });
 
@@ -229,7 +234,7 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
     fetchImpl: mockFetch,
     now: () => new Date('2026-12-27T08:10:00.000Z'),
   });
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, 12);
   assert.equal(calls.every((call) => call.authorization === `Bearer ${token}`), true);
   assert.equal(snapshot.generatedAt, '2026-12-27T08:10:00.000Z');
   assert.equal(snapshot.companies[0].name, 'Wandora');
@@ -509,5 +514,236 @@ test('rota office de auxiliares exige superadmin e isola empresas', async () => 
     assert.deepEqual(other.auxiliaries.employees[0].auxiliaryIds, ['b2']);
     const payload = JSON.stringify(body);
     assert.equal(payload.includes('secretId'), false);
+  } finally { await close(server); }
+});
+
+test('ficha de identidade v1: Ana no Core e Vendas no Paperclip com estado, permissões, custo e última atividade', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-'));
+  const file = join(dir, 'snapshot.json');
+  const anaId = '96aa56f8-2b85-4585-92ce-540d5e890daf';
+  const vendasId = 'f3436782-2f14-4c7d-8c0b-08927c122c01';
+  const snapshot = {
+    generatedAt: '2026-12-28T09:00:00.000Z',
+    clients: [],
+    companies: [{
+      id: 'b98e1128-54df-42ce-ac38-823162af3741',
+      name: 'Wandora',
+      prefix: 'WANAA',
+      status: 'active',
+      packages: ['funcionario-digital', 'elus360'],
+      agents: [
+        {
+          id: anaId,
+          name: 'Ana',
+          title: 'Comercial Digital',
+          role: 'ceo',
+          status: 'idle',
+          adapterType: 'wandora_mastra',
+          reportsTo: null,
+          identitySource: 'core',
+          model: { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+          keyCustody: 'paperclip_secret_ref',
+          instructions: 'Atendimento comercial supervisionado pela Wandora.',
+          instructionsOrigin: 'capabilities',
+          permissions: { canCreateAgents: true, canCreateSkills: true },
+          access: { canAssignTasks: true, taskAssignSource: 'ceo_role' },
+          budget: { monthlyCents: 0, spentCents: 0 },
+          signals: { pluginKey: 'wandora.organization-adapter-v1', agentKey: 'ana-commercial-v1' },
+          bundle: { mode: null, entryFile: 'AGENTS.md', filePaths: [], hasFiles: false, entryText: null },
+          lastHeartbeatAt: '2026-12-27T11:41:06.215Z',
+          updatedAt: '2026-12-27T11:41:06.215Z',
+          lastRunStatus: 'succeeded',
+          tokens: { input: 271616, output: 6728, cached: 201600, total: 278344 },
+          costCents: 0,
+        },
+        {
+          id: vendasId,
+          name: 'Vendas',
+          title: 'Especialista em Vendas',
+          role: 'general',
+          status: 'paused',
+          adapterType: 'process',
+          reportsTo: anaId,
+          identitySource: 'paperclip',
+          model: null,
+          keyCustody: 'not_applicable',
+          instructions: 'Setor de Vendas supervisionado: qualifica oportunidades, organiza propostas e recomenda próximo passo. Não envia mensagens, não promete desconto e não altera preço sem aprovação humana.',
+          instructionsOrigin: 'capabilities',
+          pauseReason: 'manual',
+          permissions: { canCreateAgents: true, canCreateSkills: true },
+          access: { canAssignTasks: true, taskAssignSource: 'agent_creator' },
+          budget: { monthlyCents: 0, spentCents: 0 },
+          signals: {
+            mode: 'supervised', sector: 'vendas', reportsToRole: 'chefe-administrativa',
+            runtimePending: 'wandora_mastra_sector_binding', setupAdapterPending: false,
+          },
+          bundle: { mode: null, entryFile: 'AGENTS.md', filePaths: [], hasFiles: false, entryText: null },
+          updatedAt: '2026-12-27T03:24:34.325Z',
+          lastHeartbeatAt: null,
+          tokens: null,
+          costCents: null,
+        },
+      ],
+      connectors: [{
+        id: 'db8fd179-c63d-4eb2-821b-b2c685b0e4b2', name: 'ELUS360', status: 'active', enabled: true,
+        source: 'elus360', method: 'bridge', installedAgents: 1, askFirstTools: 4,
+      }],
+    }],
+  };
+  await writeFile(file, JSON.stringify(snapshot));
+  const data = await loadOfficeSnapshot(file);
+  const wandora = data.companies[0];
+  const ana = wandora.agents.find((agent) => agent.name === 'Ana');
+  const vendas = wandora.agents.find((agent) => agent.name === 'Vendas');
+
+  assert.equal(ana.identity.kind, 'visible');
+  assert.equal(ana.identity.kindLabel, 'Funcionária visível');
+  assert.equal(ana.identity.source, 'core');
+  assert.match(ana.identity.sourceLabel, /Core \/ Wandora/);
+  assert.equal(ana.identity.soul.origin, 'core-mirror');
+  assert.equal(ana.identity.soul.text, 'Atendimento comercial supervisionado pela Wandora.');
+  assert.ok(ana.identity.can.includes('Criar outros agentes'));
+  assert.ok(ana.identity.can.includes('Atribuir tarefas'));
+  assert.ok(ana.identity.can.includes('Representar a empresa e assinar respostas'));
+  assert.equal(ana.identity.state.key, 'active');
+  assert.equal(ana.identity.state.label, 'Ativo · ocioso');
+  assert.equal(ana.identity.permissionReview.needed, false);
+  assert.equal(ana.identity.cost.tokensTotal, 278344);
+  assert.equal(ana.identity.activity.hasActivity, true);
+  assert.equal(ana.identity.activity.lastRunStatus, 'succeeded');
+  assert.deepEqual(ana.identity.tools.connectors, ['ELUS360']);
+  assert.deepEqual(ana.identity.tools.pluginKeys, ['wandora.organization-adapter-v1']);
+
+  assert.equal(vendas.identity.kind, 'internal');
+  assert.equal(vendas.identity.kindLabel, 'Agente interno');
+  assert.equal(vendas.identity.source, 'paperclip');
+  assert.match(vendas.identity.sourceLabel, /Paperclip/);
+  assert.equal(vendas.identity.who.reportsToLabel, 'Ana (Comercial Digital)');
+  assert.equal(vendas.identity.soul.origin, 'paperclip-capabilities');
+  assert.match(vendas.identity.soul.text, /Setor de Vendas supervisionado/);
+  assert.ok(vendas.identity.can.includes('Criar outros agentes'));
+  assert.ok(vendas.identity.cannot.includes('Falar com o cliente final ou enviar mensagens externas'));
+  assert.equal(vendas.identity.permissionReview.needed, true);
+  assert.equal(vendas.identity.permissionReview.flags[0].code, 'excess-permission-internal');
+  assert.equal(vendas.identity.state.key, 'paused-no-engine');
+  assert.equal(vendas.identity.state.label, 'Pausado · sem motor');
+  assert.ok(vendas.identity.state.reasons.includes('Pausa manual no Paperclip'));
+  assert.ok(vendas.identity.state.reasons.includes('Orçamento mensal de US$ 0,00 (sem verba alocada)'));
+  assert.ok(vendas.identity.state.reasons.includes('Sem binding de setor no Core (runtime pendente)'));
+  assert.ok(vendas.identity.state.reasons.includes('Sem motor Wandora (adaptador process)'));
+  assert.equal(vendas.identity.cost.budgetMonthlyCents, 0);
+  assert.equal(vendas.identity.activity.hasActivity, false);
+  assert.equal(JSON.stringify(data).includes('secretId'), false);
+});
+
+test('coletor mapeia detalhe, permissões, orçamento, sinais e bundle do Paperclip sem vazar segredo', async () => {
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  const anaId = '96aa56f8-2b85-4585-92ce-540d5e890daf';
+  const vendasId = 'f3436782-2f14-4c7d-8c0b-08927c122c01';
+  const token = 'synthetic-operator-token-never-in-output';
+  const mockFetch = async (url) => {
+    const parsed = new URL(String(url));
+    const path = parsed.pathname;
+    if (path === '/api/companies') {
+      return new Response(JSON.stringify([{ id: companyId, name: 'Wandora', issuePrefix: 'WANAA', status: 'active' }]), { status: 200 });
+    }
+    if (path.endsWith('/agents')) {
+      return new Response(JSON.stringify([
+        {
+          id: anaId, name: 'Ana', title: 'Comercial Digital', role: 'ceo', status: 'idle', adapterType: 'wandora_mastra',
+          reportsTo: null, capabilities: 'Atendimento comercial supervisionado pela Wandora.', lastHeartbeatAt: '2026-12-27T11:41:06.215Z',
+          permissions: { canCreateAgents: true, canCreateSkills: true }, budgetMonthlyCents: 0, spentMonthlyCents: '0.0000000',
+        },
+        {
+          id: vendasId, name: 'Vendas', title: 'Especialista em Vendas', role: 'general', status: 'paused', adapterType: 'process',
+          reportsTo: anaId, capabilities: 'Setor de Vendas supervisionado.', permissions: { canCreateAgents: true, canCreateSkills: true },
+          budgetMonthlyCents: 0, spentMonthlyCents: '0.0000000',
+          metadata: { mode: 'supervised', sector: 'vendas', runtimePending: 'wandora_mastra_sector_binding', secretId: 'must-not-leak' },
+        },
+      ]), { status: 200 });
+    }
+    if (path === `/api/agents/${anaId}`) {
+      return new Response(JSON.stringify({
+        id: anaId, permissions: { canCreateAgents: true, canCreateSkills: true },
+        access: { canAssignTasks: true, taskAssignSource: 'ceo_role' },
+        budgetMonthlyCents: 0, spentMonthlyCents: '0.0000000', pauseReason: null,
+        updatedAt: '2026-12-27T11:41:06.215Z',
+        metadata: { pluginManagedAgent: { pluginKey: 'wandora.organization-adapter-v1', agentKey: 'ana-commercial-v1', secretId: 'must-not-leak' } },
+      }), { status: 200 });
+    }
+    if (path === `/api/agents/${vendasId}`) {
+      return new Response(JSON.stringify({
+        id: vendasId, permissions: { canCreateAgents: true, canCreateSkills: true },
+        access: { canAssignTasks: true, taskAssignSource: 'agent_creator' },
+        budgetMonthlyCents: 0, spentMonthlyCents: '0.0000000', pauseReason: 'manual',
+        updatedAt: '2026-12-27T03:24:34.325Z',
+        metadata: { mode: 'supervised', sector: 'vendas', reportsToRole: 'chefe-administrativa', runtimePending: 'wandora_mastra_sector_binding' },
+      }), { status: 200 });
+    }
+    if (path === `/api/agents/${vendasId}/instructions-bundle`) {
+      return new Response(JSON.stringify({
+        mode: 'managed', entryFile: 'AGENTS.md', rootPath: '/paperclip/private', files: [{ path: 'AGENTS.md' }],
+        secretId: 'must-not-leak',
+      }), { status: 200 });
+    }
+    if (path === `/api/agents/${vendasId}/instructions-bundle/file`) {
+      assert.equal(parsed.searchParams.get('path'), 'AGENTS.md');
+      return new Response(JSON.stringify({ path: 'AGENTS.md', content: 'Alma do setor de Vendas no Paperclip.\nNunca fala com o cliente final.' }), { status: 200 });
+    }
+    if (path === `/api/agents/${anaId}/runtime-state`) {
+      return new Response(JSON.stringify({ totalInputTokens: 100, totalOutputTokens: 20, totalCachedInputTokens: 10, totalCostCents: 0, lastRunStatus: 'succeeded' }), { status: 200 });
+    }
+    if (path.endsWith('/tools/connections')) {
+      return new Response(JSON.stringify({ connections: [{ id: 'k1', name: 'ELUS360', status: 'active', enabled: true }] }), { status: 200 });
+    }
+    if (path.endsWith('/issues') || path.endsWith('/approvals')) return new Response('[]', { status: 200 });
+    if (path.endsWith('/dashboard')) return new Response(JSON.stringify({ costs: { monthSpendCents: 0, monthBudgetCents: 0 } }), { status: 200 });
+    if (path.endsWith('/tools/action-requests')) return new Response(JSON.stringify({ actionRequests: [] }), { status: 200 });
+    if (path === '/api/tool-gateway/audit') return new Response(JSON.stringify({ events: [] }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  const snapshot = await collectPaperclipSnapshot({
+    apiBase: 'http://127.0.0.1:3100', token, fetchImpl: mockFetch,
+    now: () => new Date('2026-12-28T09:00:00.000Z'),
+  });
+  const agents = snapshot.companies[0].agents;
+  const ana = agents.find((agent) => agent.name === 'Ana');
+  const vendas = agents.find((agent) => agent.name === 'Vendas');
+  assert.equal(ana.identitySource, 'core');
+  assert.deepEqual(ana.permissions, { canCreateAgents: true, canCreateSkills: true });
+  assert.deepEqual(ana.access, { canAssignTasks: true, taskAssignSource: 'ceo_role' });
+  assert.deepEqual(ana.signals, {
+    mode: null, sector: null, runtimePending: null, reportsToRole: null,
+    setupAdapterPending: false, pluginKey: 'wandora.organization-adapter-v1', agentKey: 'ana-commercial-v1',
+  });
+  assert.equal(vendas.identitySource, 'paperclip');
+  assert.equal(vendas.pauseReason, 'manual');
+  assert.deepEqual(vendas.budget, { monthlyCents: 0, spentCents: 0 });
+  assert.equal(vendas.bundle.mode, 'managed');
+  assert.equal(vendas.bundle.entryText, 'Alma do setor de Vendas no Paperclip.\nNunca fala com o cliente final.');
+  assert.equal(vendas.instructions, 'Alma do setor de Vendas no Paperclip.\nNunca fala com o cliente final.');
+  assert.equal(vendas.instructionsOrigin, 'paperclip-bundle');
+  const serialized = JSON.stringify(snapshot);
+  assert.equal(serialized.includes('must-not-leak'), false);
+  assert.equal(serialized.includes('secretId'), false);
+  assert.equal(serialized.includes('/paperclip/private'), false);
+  assert.equal(serialized.includes(token), false);
+});
+
+test('página do Escritório inclui a ficha de identidade legível sem bloco de TXT cru', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-ui-'));
+  const file = join(dir, 'snapshot.json');
+  await writeFile(file, JSON.stringify(officeSnapshot));
+  const server = createPlatformAdminServer({ port: 8790, auth, clientsFile: file });
+  const base = await listen(server);
+  try {
+    const page = await (await fetch(`${base}/`)).text();
+    for (const marker of ['data-identity-sheet', 'Ficha de identidade legível', 'Alma / instruções em texto legível', 'Quem é', 'Pode', 'Não pode', 'Revisão de permissão', 'Estado real', 'Modelo, ferramentas e custo', 'Última atividade', 'Reporta a:']) {
+      assert.ok(page.includes(marker), `page missing ${marker}`);
+    }
+    assert.equal(page.includes('<pre'), false);
+    const script = /<script>([\s\S]*?)<\/script>/.exec(page);
+    assert.ok(script);
+    assert.doesNotThrow(() => new Script(script[1]));
   } finally { await close(server); }
 });

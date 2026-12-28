@@ -37,11 +37,92 @@ function agentKeyCustody(agent) {
     : 'missing';
 }
 
-function agentInstructions(agent) {
-  if (typeof agent?.capabilities === 'string' && agent.capabilities.trim()) return agent.capabilities.trim().slice(0, 4000);
+function agentSoul(agent) {
+  if (typeof agent?.capabilities === 'string' && agent.capabilities.trim()) {
+    return { text: agent.capabilities.trim().slice(0, 4000), origin: 'capabilities' };
+  }
   const managed = agent?.metadata?.pluginManagedAgent?.instructions;
-  if (typeof managed === 'string' && managed.trim()) return managed.trim().slice(0, 4000);
-  return null;
+  if (typeof managed === 'string' && managed.trim()) {
+    return { text: managed.trim().slice(0, 4000), origin: 'plugin-managed' };
+  }
+  return { text: null, origin: null };
+}
+
+const safeKey = (value, max = 120) => (
+  typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max
+  && /^[A-Za-z0-9._:-]+$/.test(value.trim())
+    ? value.trim()
+    : null
+);
+const nullableBoolean = (value) => (typeof value === 'boolean' ? value : null);
+const finiteCents = (value) => {
+  const numeric = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return Number.isFinite(numeric) && numeric >= 0 && numeric <= 1_000_000_000_000 ? Math.round(numeric) : null;
+};
+
+function agentPermissions(agent) {
+  const permissions = agent?.permissions && typeof agent.permissions === 'object' && !Array.isArray(agent.permissions)
+    ? agent.permissions
+    : {};
+  return {
+    canCreateAgents: nullableBoolean(permissions.canCreateAgents),
+    canCreateSkills: nullableBoolean(permissions.canCreateSkills),
+  };
+}
+
+function agentAccess(detail) {
+  const access = detail?.access && typeof detail.access === 'object' && !Array.isArray(detail.access)
+    ? detail.access
+    : null;
+  return {
+    canAssignTasks: nullableBoolean(access?.canAssignTasks),
+    taskAssignSource: safeKey(access?.taskAssignSource, 40),
+  };
+}
+
+function agentBudget(agent) {
+  return {
+    monthlyCents: finiteCents(agent?.budgetMonthlyCents),
+    spentCents: finiteCents(agent?.spentMonthlyCents),
+  };
+}
+
+function agentSignals(agent) {
+  const metadata = agent?.metadata && typeof agent.metadata === 'object' && !Array.isArray(agent.metadata)
+    ? agent.metadata
+    : {};
+  const pluginManaged = metadata.pluginManagedAgent && typeof metadata.pluginManagedAgent === 'object'
+    ? metadata.pluginManagedAgent
+    : null;
+  const managedResource = metadata.paperclipManagedResource && typeof metadata.paperclipManagedResource === 'object'
+    ? metadata.paperclipManagedResource
+    : null;
+  return {
+    mode: safeKey(metadata.mode, 40),
+    sector: safeKey(metadata.sector, 40),
+    runtimePending: safeKey(metadata.runtimePending, 120),
+    reportsToRole: safeKey(metadata.reportsToRole, 80),
+    setupAdapterPending: metadata.setupAdapterPending === true,
+    pluginKey: safeKey(pluginManaged?.pluginKey ?? managedResource?.pluginKey, 120),
+    agentKey: safeKey(pluginManaged?.agentKey ?? managedResource?.resourceKey, 120),
+  };
+}
+
+function agentBundle(bundle, entryText = null) {
+  const files = Array.isArray(bundle?.files) ? bundle.files : [];
+  const filePaths = [...new Set(files
+    .map((file) => file?.path)
+    .filter((path) => typeof path === 'string' && /^[A-Za-z0-9._/-]{1,160}$/.test(path)))]
+    .slice(0, 20);
+  return {
+    mode: bundle?.mode === 'managed' || bundle?.mode === 'external' ? bundle.mode : null,
+    entryFile: typeof bundle?.entryFile === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(bundle.entryFile)
+      ? bundle.entryFile
+      : null,
+    filePaths,
+    hasFiles: filePaths.length > 0,
+    entryText: typeof entryText === 'string' && entryText.trim() ? entryText.trim().slice(0, 4000) : null,
+  };
 }
 
 function normalizeAgents(value) {
@@ -52,21 +133,36 @@ function normalizeAgents(value) {
     && valid.every((agent) => Object.prototype.hasOwnProperty.call(agent, 'reportsTo')
       && (agent.reportsTo === null || agent.reportsTo === undefined
         || (typeof agent.reportsTo === 'string' && SAFE_IDENTITY.test(agent.reportsTo))));
-  const agents = valid.map((agent) => ({
-    id: agent.id,
-    name: agent.name.trim(),
-    title: typeof agent.title === 'string' ? agent.title.trim().slice(0, 120) : null,
-    role: typeof agent.role === 'string' ? agent.role.trim().slice(0, 80) : null,
-    status: typeof agent.status === 'string' ? agent.status : 'unknown',
-    adapterType: typeof agent.adapterType === 'string' ? agent.adapterType.slice(0, 80) : null,
-    reportsTo: typeof agent.reportsTo === 'string' && SAFE_IDENTITY.test(agent.reportsTo) ? agent.reportsTo : null,
-    model: agentModel(agent),
-    keyCustody: agentKeyCustody(agent),
-    instructions: agentInstructions(agent),
-    lastHeartbeatAt: typeof agent.lastHeartbeatAt === 'string' && !Number.isNaN(Date.parse(agent.lastHeartbeatAt))
-      ? agent.lastHeartbeatAt
-      : null,
-  }));
+  const agents = valid.map((agent) => {
+    const soul = agentSoul(agent);
+    const hasReportsTo = Object.prototype.hasOwnProperty.call(agent, 'reportsTo');
+    return {
+      id: agent.id,
+      name: agent.name.trim(),
+      title: typeof agent.title === 'string' ? agent.title.trim().slice(0, 120) : null,
+      role: typeof agent.role === 'string' ? agent.role.trim().slice(0, 80) : null,
+      status: typeof agent.status === 'string' ? agent.status : 'unknown',
+      adapterType: typeof agent.adapterType === 'string' ? agent.adapterType.slice(0, 80) : null,
+      reportsTo: typeof agent.reportsTo === 'string' && SAFE_IDENTITY.test(agent.reportsTo) ? agent.reportsTo : null,
+      identitySource: hasReportsTo ? (agent.reportsTo ? 'paperclip' : 'core') : 'unknown',
+      model: agentModel(agent),
+      keyCustody: agentKeyCustody(agent),
+      instructions: soul.text,
+      instructionsOrigin: soul.origin,
+      lastHeartbeatAt: typeof agent.lastHeartbeatAt === 'string' && !Number.isNaN(Date.parse(agent.lastHeartbeatAt))
+        ? agent.lastHeartbeatAt
+        : null,
+      updatedAt: typeof agent.updatedAt === 'string' && !Number.isNaN(Date.parse(agent.updatedAt))
+        ? agent.updatedAt
+        : null,
+      pauseReason: safeKey(agent.pauseReason, 60),
+      permissions: agentPermissions(agent),
+      access: agentAccess(null),
+      budget: agentBudget(agent),
+      signals: agentSignals(agent),
+      bundle: agentBundle(null),
+    };
+  });
   return { agents, hierarchyObservable };
 }
 
@@ -279,18 +375,53 @@ export async function collectPaperclipSnapshot({
       get(`/api/tool-gateway/audit?companyId=${companyId}&outcome=asked_first&limit=100&window=all`, { optional: true }),
     ]);
     const { agents, hierarchyObservable } = normalizeAgents(agentsPayload);
-    const runtimeStates = await Promise.all(agents.map((agent) => (
-      get(`/api/agents/${encodeURIComponent(agent.id)}/runtime-state`, { optional: true })
-    )));
+    const [runtimeStates, agentDetails, agentBundles] = await Promise.all([
+      Promise.all(agents.map((agent) => (
+        get(`/api/agents/${encodeURIComponent(agent.id)}/runtime-state`, { optional: true })
+      ))),
+      Promise.all(agents.map((agent) => (
+        get(`/api/agents/${encodeURIComponent(agent.id)}`, { optional: true })
+      ))),
+      Promise.all(agents.map((agent) => (
+        get(`/api/agents/${encodeURIComponent(agent.id)}/instructions-bundle`, { optional: true })
+      ))),
+    ]);
     for (let index = 0; index < agents.length; index += 1) {
       const state = runtimeStates[index];
-      if (!state || typeof state !== 'object') continue;
-      const input = Number.isInteger(state.totalInputTokens) && state.totalInputTokens > 0 ? state.totalInputTokens : 0;
-      const output = Number.isInteger(state.totalOutputTokens) && state.totalOutputTokens > 0 ? state.totalOutputTokens : 0;
-      const cached = Number.isInteger(state.totalCachedInputTokens) && state.totalCachedInputTokens > 0 ? state.totalCachedInputTokens : 0;
-      agents[index].tokens = { input, output, cached, total: input + output };
-      agents[index].costCents = Number.isInteger(state.totalCostCents) && state.totalCostCents >= 0 ? state.totalCostCents : null;
-      agents[index].lastRunStatus = typeof state.lastRunStatus === 'string' ? state.lastRunStatus : null;
+      if (state && typeof state === 'object') {
+        const input = Number.isInteger(state.totalInputTokens) && state.totalInputTokens > 0 ? state.totalInputTokens : 0;
+        const output = Number.isInteger(state.totalOutputTokens) && state.totalOutputTokens > 0 ? state.totalOutputTokens : 0;
+        const cached = Number.isInteger(state.totalCachedInputTokens) && state.totalCachedInputTokens > 0 ? state.totalCachedInputTokens : 0;
+        agents[index].tokens = { input, output, cached, total: input + output };
+        agents[index].costCents = Number.isInteger(state.totalCostCents) && state.totalCostCents >= 0 ? state.totalCostCents : null;
+        agents[index].lastRunStatus = typeof state.lastRunStatus === 'string' ? state.lastRunStatus : null;
+      }
+      const detail = agentDetails[index] && typeof agentDetails[index] === 'object' ? agentDetails[index] : null;
+      if (detail) {
+        agents[index].permissions = agentPermissions(detail);
+        agents[index].access = agentAccess(detail);
+        agents[index].budget = agentBudget(detail);
+        const pauseReason = safeKey(detail.pauseReason, 60);
+        if (pauseReason) agents[index].pauseReason = pauseReason;
+        if (typeof detail.updatedAt === 'string' && !Number.isNaN(Date.parse(detail.updatedAt))) {
+          agents[index].updatedAt = detail.updatedAt;
+        }
+        agents[index].signals = agentSignals(detail);
+      }
+      const bundle = agentBundle(agentBundles[index]);
+      if (bundle.entryFile && bundle.filePaths.includes(bundle.entryFile)) {
+        const filePayload = await get(
+          `/api/agents/${encodeURIComponent(agents[index].id)}/instructions-bundle/file?path=${encodeURIComponent(bundle.entryFile)}`,
+          { optional: true },
+        );
+        const content = typeof filePayload?.content === 'string' ? filePayload.content : null;
+        if (content && content.trim()) {
+          bundle.entryText = content.trim().slice(0, 4000);
+          agents[index].instructions = bundle.entryText;
+          agents[index].instructionsOrigin = 'paperclip-bundle';
+        }
+      }
+      agents[index].bundle = bundle;
     }
     const connectors = normalizeConnections(connectionsPayload);
     const workHistory = normalizeWorkHistory(issuesPayload, agents);

@@ -237,6 +237,18 @@ const ADMIN_PAGE = `<!doctype html>
   .employee h3 { margin: 0; font-size: .95rem; }
   .soul { background: var(--paper); border: 1px solid #E9E3D1; border-radius: 9px; padding: 9px 10px; font-size: .78rem; color: var(--ink-60); line-height: 1.45; margin: 8px 0 10px; }
   .soul b { color: var(--ink); display: block; font-size: .66rem; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 3px; }
+  .id-sheet { display: grid; gap: 8px; margin-top: 8px; }
+  .id-block { border: 1px solid #E9E3D1; border-radius: 9px; padding: 9px 10px; background: var(--paper); font-size: .78rem; color: var(--ink-60); line-height: 1.45; }
+  .id-block b { color: var(--ink); display: block; font-size: .66rem; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 3px; }
+  .id-text { color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+  .id-list { margin: 0; padding-left: 16px; }
+  .id-list li { margin: 2px 0; }
+  .id-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 620px) { .id-grid { grid-template-columns: 1fr; } }
+  .id-flag { border-color: #E7C76A; background: var(--yellow-bg); color: var(--yellow); }
+  .id-flag b { color: var(--yellow); }
+  .id-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .id-kv { display: grid; gap: 2px; }
   .kv { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .77rem; color: var(--ink-60); }
   .kv b { color: var(--ink); font-weight: 700; }
   .employee-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
@@ -417,7 +429,8 @@ const ADMIN_PAGE = `<!doctype html>
     idle: 'Ocioso', running: 'Executando', error: 'Erro', pending: 'Pendente', draft: 'Rascunho', disabled: 'Desligado',
     trialing: 'Em teste', past_due: 'Em atraso', unpaid: 'Não paga', canceled: 'Cancelada', incomplete: 'Incompleta',
     incomplete_expired: 'Incompleta expirada', done: 'Concluída', backlog: 'Backlog', in_progress: 'Em andamento',
-    in_review: 'Em revisão', blocked: 'Bloqueada', cancelled: 'Cancelada'
+    in_review: 'Em revisão', blocked: 'Bloqueada', cancelled: 'Cancelada',
+    succeeded: 'Concluído', failed: 'Falhou'
   };
   var state = {
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
@@ -978,7 +991,7 @@ const ADMIN_PAGE = `<!doctype html>
     return clean.length > limit ? clean.slice(0, limit - 3).trimEnd() + '...' : clean;
   }
 
-  function renderAuxiliaryItem(auxiliary) {
+  function renderAuxiliaryItem(company, auxiliary) {
     var row = el('div', 'auxiliary');
     var top = el('div', 'auxiliary-head');
     var who = el('div', '');
@@ -987,14 +1000,7 @@ const ADMIN_PAGE = `<!doctype html>
     top.appendChild(who);
     top.appendChild(statusPill(auxiliary.status));
     row.appendChild(top);
-    var soul = el('div', 'soul');
-    soul.appendChild(el('b', '', 'Alma / instruções (resumo)'));
-    soul.appendChild(document.createTextNode(summarizeSoul(auxiliary.instructions, 160)));
-    row.appendChild(soul);
-    var kv = el('div', 'kv');
-    kv.appendChild(el('span', '', 'Modelo: ' + modelText(auxiliary)));
-    kv.appendChild(el('span', '', 'Adapter: ' + (auxiliary.adapterType || '—')));
-    row.appendChild(kv);
+    row.appendChild(renderIdentitySheet(company, auxiliary));
     return row;
   }
 
@@ -1021,10 +1027,113 @@ const ADMIN_PAGE = `<!doctype html>
     } else {
       entry.auxiliaryIds.forEach(function (id) {
         var auxiliary = findAgentInCompany(company, id);
-        if (auxiliary) section.appendChild(renderAuxiliaryItem(auxiliary));
+        if (auxiliary) section.appendChild(renderAuxiliaryItem(company, auxiliary));
       });
     }
     card.appendChild(section);
+  }
+  function renderIdentitySheet(company, agent) {
+    var identity = agent.identity || null;
+    var sheet = el('div', 'id-sheet');
+    sheet.setAttribute('data-identity-sheet', agent.id);
+    if (!identity) {
+      sheet.appendChild(el('div', 'empty', 'Ficha de identidade indisponível no snapshot.'));
+      return sheet;
+    }
+    sheet.setAttribute('data-identity-source', identity.source || 'unknown');
+    sheet.setAttribute('data-identity-state', identity.state ? identity.state.key : 'unknown');
+    var tags = el('div', 'id-tags');
+    tags.appendChild(el('span', 'badge ' + (identity.kind === 'visible' ? 'acid' : identity.kind === 'internal' ? 'dark' : 'outline'), identity.kindLabel));
+    tags.appendChild(el('span', 'badge outline', identity.sourceLabel));
+    if (identity.state) {
+      var stateCls = identity.state.key === 'active' ? 'green' : identity.state.key === 'error' ? 'red' : 'yellow';
+      tags.appendChild(el('span', 'badge ' + stateCls, identity.state.label));
+    }
+    sheet.appendChild(tags);
+
+    var who = el('div', 'id-block');
+    who.appendChild(el('b', '', 'Quem é'));
+    var whoLines = el('div', 'id-kv');
+    whoLines.appendChild(el('div', '', 'Nome: ' + identity.who.name));
+    whoLines.appendChild(el('div', '', 'Papel: ' + ([identity.who.title, identity.who.role].filter(Boolean).join(' · ') || 'sem cargo registrado')));
+    whoLines.appendChild(el('div', '', 'Reporta a: ' + identity.who.reportsToLabel));
+    who.appendChild(whoLines);
+    sheet.appendChild(who);
+
+    var soul = el('div', 'id-block');
+    soul.appendChild(el('b', '', 'Alma / instruções em texto legível'));
+    soul.appendChild(el('div', 'small muted', identity.soul.originLabel));
+    soul.appendChild(el('div', 'id-text', identity.soul.text || 'Sem alma/instruções registradas no snapshot.'));
+    sheet.appendChild(soul);
+
+    var perms = el('div', 'id-grid');
+    var permPairs = [
+      ['Pode', identity.can, 'Nenhuma permissão positiva informada no snapshot.'],
+      ['Não pode', identity.cannot, 'Nenhuma restrição informada no snapshot.']
+    ];
+    permPairs.forEach(function (pair) {
+      var block = el('div', 'id-block');
+      block.appendChild(el('b', '', pair[0]));
+      if (!pair[1] || pair[1].length === 0) block.appendChild(el('div', 'small muted', pair[2]));
+      else {
+        var ul = el('ul', 'id-list');
+        pair[1].forEach(function (item) { ul.appendChild(el('li', '', item)); });
+        block.appendChild(ul);
+      }
+      perms.appendChild(block);
+    });
+    sheet.appendChild(perms);
+
+    if (identity.permissionReview && identity.permissionReview.needed) {
+      identity.permissionReview.flags.forEach(function (flag) {
+        var flagBox = el('div', 'id-block id-flag');
+        flagBox.setAttribute('data-permission-review', flag.code || 'review');
+        flagBox.appendChild(el('b', '', 'Revisão de permissão'));
+        flagBox.appendChild(document.createTextNode(flag.message));
+        sheet.appendChild(flagBox);
+      });
+    }
+
+    var state = el('div', 'id-block');
+    state.appendChild(el('b', '', 'Estado real'));
+    state.appendChild(el('div', 'id-text', identity.state.label));
+    if (identity.state.reasons && identity.state.reasons.length) {
+      var reasons = el('ul', 'id-list');
+      identity.state.reasons.forEach(function (reason) { reasons.appendChild(el('li', '', reason)); });
+      state.appendChild(reasons);
+    }
+    sheet.appendChild(state);
+
+    var model = el('div', 'id-block');
+    model.appendChild(el('b', '', 'Modelo, ferramentas e custo'));
+    var modelLines = el('div', 'id-kv');
+    modelLines.appendChild(el('div', '', 'Modelo: ' + modelText(agent) + ' · Adapter: ' + (agent.adapterType || '—')));
+    var custody = agent.keyCustody === 'paperclip_secret_ref' ? 'custódia Paperclip (entregue só na execução)' : agent.keyCustody === 'missing' ? 'chave ausente' : 'não se aplica';
+    modelLines.appendChild(el('div', '', 'Chave: ' + custody));
+    var tokensText = identity.cost.tokensTotal ? fmtTokens(identity.cost.tokensTotal) + ' tokens' : 'sem consumo registrado';
+    var costText = identity.cost.costCents ? usd(identity.cost.costCents) : 'não precificado';
+    var budgetText = identity.cost.budgetMonthlyCents === null || identity.cost.budgetMonthlyCents === undefined
+      ? 'orçamento não informado'
+      : 'orçamento mensal ' + usd(identity.cost.budgetMonthlyCents);
+    modelLines.appendChild(el('div', '', 'Uso: ' + tokensText + ' · custo ' + costText + ' · ' + budgetText));
+    var toolsList = (identity.tools.connectors || []).slice();
+    (identity.tools.pluginKeys || []).forEach(function (key) { toolsList.push('plugin ' + key); });
+    modelLines.appendChild(el('div', '', 'Ferramentas/plugins liberados na empresa: ' + (toolsList.length ? toolsList.join(', ') : 'nenhum ativo no snapshot')));
+    modelLines.appendChild(el('div', 'small muted', identity.tools.note));
+    model.appendChild(modelLines);
+    sheet.appendChild(model);
+
+    var activity = el('div', 'id-block');
+    activity.appendChild(el('b', '', 'Última atividade'));
+    if (identity.activity.hasActivity) {
+      if (identity.activity.lastHeartbeatAt) activity.appendChild(el('div', '', 'Último sinal: ' + fmtAgo(identity.activity.lastHeartbeatAt)));
+      if (identity.activity.lastRunStatus) activity.appendChild(el('div', '', 'Último run: ' + (labels[identity.activity.lastRunStatus] || identity.activity.lastRunStatus)));
+    } else {
+      activity.appendChild(el('div', 'small muted', 'Sem atividade registrada.'));
+    }
+    if (identity.activity.updatedAt) activity.appendChild(el('div', 'small muted', 'Ficha atualizada em ' + fmtDate(identity.activity.updatedAt)));
+    sheet.appendChild(activity);
+    return sheet;
   }
 
   var exclusionCategoryLabels = {
@@ -1602,7 +1711,7 @@ const ADMIN_PAGE = `<!doctype html>
 
     var empPanel = el('section', 'panel');
     var eh = el('div', 'panel-head');
-    var et = el('div'); et.appendChild(el('h2', '', 'Funcionários')); et.appendChild(el('p', '', 'Alma/instruções, modelo, custódia da chave e consumo por agente.'));
+    var et = el('div'); et.appendChild(el('h2', '', 'Funcionários')); et.appendChild(el('p', '', 'Ficha de identidade legível por agente: quem é, alma/instruções, pode/não pode, modelo, ferramentas/plugins, estado real, custo/uso e última atividade.'));
     eh.appendChild(et); empPanel.appendChild(eh);
     var auxInfo = company.auxiliaries || null;
     if (!company.agents.length) empPanel.appendChild(el('div', 'empty', 'Nenhum agente cadastrado nesta empresa.'));
@@ -1624,18 +1733,7 @@ const ADMIN_PAGE = `<!doctype html>
         top.appendChild(who);
         top.appendChild(statusPill(agent.status));
         card.appendChild(top);
-        var soul = el('div', 'soul');
-        soul.appendChild(el('b', '', 'Alma / instruções'));
-        soul.appendChild(document.createTextNode(agent.instructions || 'Sem instruções registradas na ficha do agente.'));
-        card.appendChild(soul);
-        var kv = el('div', 'kv');
-        kv.appendChild(el('span', '', 'Modelo: ' + modelText(agent)));
-        kv.appendChild(el('span', '', 'Adapter: ' + (agent.adapterType || '—')));
-        var custody = agent.keyCustody === 'paperclip_secret_ref' ? 'custódia Paperclip (entregue só na execução)' : agent.keyCustody === 'missing' ? 'chave ausente' : 'não se aplica';
-        kv.appendChild(el('span', '', 'Chave: ' + custody));
-        if (agent.lastHeartbeatAt) kv.appendChild(el('span', '', 'Último sinal: ' + fmtAgo(agent.lastHeartbeatAt)));
-        if (agent.lastRunStatus) kv.appendChild(el('span', '', 'Último run: ' + (labels[agent.lastRunStatus] || agent.lastRunStatus)));
-        card.appendChild(kv);
+        card.appendChild(renderIdentitySheet(company, agent));
         var foot = el('div', 'employee-foot');
         var usage = agent.tokens ? (fmtTokens(agent.tokens.total) + ' tokens · ' + (agent.costCents ? usd(agent.costCents) : 'não precificado')) : 'sem consumo registrado';
         foot.appendChild(el('span', 'small muted', usage));
