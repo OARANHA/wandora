@@ -21,12 +21,12 @@ const CONNECTION = 'c17e0305-cae9-4106-878d-cae359b7aaf2';
 function stateDoc(events: Record<string, unknown>): string {
   return JSON.stringify({ version: 1, events, invites: {} });
 }
-function event(companyId: string, activationStatus: string, connectionId = CONNECTION) {
+function event(companyId: string, activationStatus: string, connectionId = CONNECTION, updatedAt = '2026-12-28T12:00:00.000Z') {
   return {
     status: 'processed',
     companyId,
     activation: { status: activationStatus, companyId, connectionId },
-    updatedAt: '2026-12-28T12:00:00.000Z',
+    updatedAt,
   };
 }
 function clientFor(refs: Record<string, string[]>): PoolClient {
@@ -51,6 +51,28 @@ test('activation parser proves only unambiguous processed activation', () => {
   assert.throws(() => parseElus360ActivationState(stateDoc({ e1: event(COMPANY_A, 'activated', 'not-a-uuid') })));
   assert.equal(
     parseElus360ActivationState(stateDoc({ e1: event(COMPANY_A, 'activated'), e2: event(COMPANY_A, 'failed') })).get(COMPANY_A),
+    'ambiguous',
+  );
+});
+
+test('activation parser recognizes explicit deactivation and never turns it back into active', () => {
+  const parsed = parseElus360ActivationState(stateDoc({
+    e0: event(COMPANY_A, 'activated', CONNECTION, '2026-12-28T10:00:00.000Z'),
+    e1: event(COMPANY_A, 'deactivated', CONNECTION, '2026-12-28T11:00:00.000Z'),
+    e2: event(COMPANY_B, 'deactivated', CONNECTION, '2026-12-28T11:00:00.000Z'),
+    e3: event(COMPANY_C, 'deactivated', CONNECTION, '2026-12-28T11:00:00.000Z'),
+    e4: event(COMPANY_C, 'activated', CONNECTION, '2026-12-28T12:00:00.000Z'),
+  }));
+  assert.equal(parsed.get(COMPANY_A), 'inactive');
+  assert.equal(parsed.get(COMPANY_B), 'inactive');
+  assert.equal(parsed.get(COMPANY_C), 'active');
+  assert.throws(() => parseElus360ActivationState(stateDoc({ e1: event(COMPANY_A, 'deactivated', 'not-a-uuid') })));
+  assert.throws(() => parseElus360ActivationState(stateDoc({ e1: event(COMPANY_A, 'deactivated', CONNECTION, 'not-a-date') })));
+  assert.equal(
+    parseElus360ActivationState(stateDoc({
+      e1: event(COMPANY_A, 'activated', CONNECTION, '2026-12-28T12:00:00.000Z'),
+      e2: event(COMPANY_A, 'deactivated', CONNECTION, '2026-12-28T12:00:00.000Z'),
+    })).get(COMPANY_A),
     'ambiguous',
   );
 });
@@ -86,4 +108,17 @@ test('file projection isolates companies and fails closed on missing or ambiguou
   assert.deepEqual(await projection.resolve(duplicate, ORG_A), { state: 'unavailable' });
   const missing = new OwnerConsoleElus360FileProjection(join(dir, 'absent.json'));
   assert.deepEqual(await missing.resolve(client, ORG_A), { state: 'unavailable' });
+});
+
+test('file projection reports explicit inactive after deactivation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'owner-console-plan-inactive-'));
+  const path = join(dir, 'activation-state.json');
+  await writeFile(path, stateDoc({
+    e1: event(COMPANY_A, 'activated', CONNECTION, '2026-12-28T10:00:00.000Z'),
+    e2: event(COMPANY_A, 'deactivated', CONNECTION, '2026-12-28T11:00:00.000Z'),
+  }));
+  const projection = new OwnerConsoleElus360FileProjection(path);
+  const client = clientFor({ [ORG_A]: [COMPANY_A] });
+  assert.deepEqual(await projection.resolve(client, ORG_A), { state: 'inactive' });
+  assert.notDeepEqual(await projection.resolve(client, ORG_A), { state: 'active' });
 });

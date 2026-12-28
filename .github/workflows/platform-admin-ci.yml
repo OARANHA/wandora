@@ -64,10 +64,12 @@ jobs:
           WANDORA_PAPERCLIP_AUTH_HOST_FILE: /tmp/platform-paperclip-auth.json
           WANDORA_STRIPE_KEY_HOST_FILE: /tmp/platform-stripe-test-key
           WANDORA_STRIPE_ELUS360_PRICE_ID: price_ci_elus360
+          WANDORA_ELUS360_ACTIVATION_DATA_HOST_DIR: /tmp/platform-elus360-activation
         run: |
           echo '{"generatedAt":"2026-12-27T00:00:00.000Z","clients":[]}' > /tmp/platform-clients-snapshot.json
           echo 'sb_publishable_ci_placeholder_key' > /tmp/platform-publishable-key
-          mkdir -p /tmp/platform-office-data
+          mkdir -p /tmp/platform-office-data /tmp/platform-elus360-activation
+          echo '{"version":1,"events":{},"invites":{}}' > /tmp/platform-elus360-activation/activation-state.json
           echo '{"token":"ci-placeholder"}' > /tmp/platform-paperclip-auth.json
           echo 'sk_test_ci_placeholder_key' > /tmp/platform-stripe-test-key
           base="$(docker compose -f infra/stacks/platform-admin/compose.yaml config)"
@@ -98,6 +100,9 @@ jobs:
           grep -q 'WANDORA_STRIPE_ELUS360_PRICE_ID: price_ci_elus360' <<<"$auth"
           grep -q 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL:' <<<"$auth"
           grep -q 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL:' <<<"$auth"
+          grep -q 'WANDORA_ELUS360_ACTIVATION_STATE_FILE: /run/elus360-activation/activation-state.json' <<<"$auth"
+          grep -q 'source: /tmp/platform-elus360-activation' <<<"$auth"
+          grep -q 'target: /run/elus360-activation' <<<"$auth"
           grep -q 'source: /tmp/platform-office-data' <<<"$auth"
           grep -q 'target: /data' <<<"$auth"
           grep -q 'source: /tmp/platform-paperclip-auth.json' <<<"$auth"

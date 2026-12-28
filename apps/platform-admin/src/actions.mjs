@@ -1,4 +1,5 @@
 import { appendAudit, buildAuditEntry, normalizeAuditActor } from './audit.mjs';
+import { Elus360JournalError, prepareElus360JournalEvent } from './elus360-journal.mjs';
 import { allowedConnectionMethods, ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
 import { createElus360CheckoutSession, StripeSourceError } from './stripe.mjs';
@@ -185,7 +186,7 @@ export function isFinancialApproval(approval) {
   return approval?.financial === true || FINANCIAL_PATTERN.test(text);
 }
 
-export function createActionService({ apiBase, getToken, auditFile, stripe = null, dataDir = null, fetchImpl = fetch, now = () => new Date() }) {
+export function createActionService({ apiBase, getToken, auditFile, stripe = null, dataDir = null, elus360ActivationStateFile = null, fetchImpl = fetch, now = () => new Date() }) {
   const base = String(apiBase).replace(/\/+$/, '');
 
   const request = async (method, path, body, { allowNotFound = false } = {}) => {
@@ -795,22 +796,82 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
           approvalGuards = writeGuards.length;
         }
         const beforeEnabled = connection.enabled ?? null;
-        const updatedPayload = await request('PATCH', `/api/tool-connections/${connection.id}`, { enabled });
+        const isElus360 = plugin.slug === ELUS360_SLUG;
+        let journalWrite = null;
+        if (isElus360) {
+          if (!elus360ActivationStateFile) {
+            throw new ActionError('elus360-journal-not-configured', 503, 'Journal de ativação do ELUS360 não configurado; o plugin não foi alterado.');
+          }
+          try {
+            journalWrite = await prepareElus360JournalEvent({
+              filePath: elus360ActivationStateFile,
+              companyId,
+              connectionId: connection.id,
+              enabled,
+              beforeEnabled,
+              now: now(),
+            });
+          } catch (error) {
+            if (error instanceof Elus360JournalError && error.code === 'elus360-journal-not-configured') {
+              throw new ActionError(error.code, 503, 'Journal de ativação do ELUS360 não configurado; o plugin não foi alterado.');
+            }
+            if (error instanceof Elus360JournalError) {
+              throw new ActionError(error.code, 503, 'Não foi possível preparar o registro do estado do ELUS360; o plugin não foi alterado.');
+            }
+            throw error;
+          }
+        }
+        let updatedPayload;
+        try {
+          updatedPayload = await request('PATCH', `/api/tool-connections/${connection.id}`, { enabled });
+        } catch (error) {
+          if (journalWrite) await journalWrite.abort();
+          throw error;
+        }
         const updated = updatedPayload?.connection ?? updatedPayload ?? {};
-        const afterEnabled = typeof updated.enabled === 'boolean' ? updated.enabled : enabled;
+        if (typeof updated.enabled === 'boolean' && updated.enabled !== enabled) {
+          if (journalWrite) await journalWrite.abort();
+          if (typeof beforeEnabled === 'boolean') {
+            await request('PATCH', `/api/tool-connections/${connection.id}`, { enabled: beforeEnabled }).catch(() => undefined);
+          }
+          throw new ActionError('paperclip-state-mismatch', 502, 'O Paperclip não confirmou o novo estado do plugin; a alteração foi revertida.');
+        }
+        const afterEnabled = enabled;
         const afterStatus = typeof updated.status === 'string' ? updated.status : (connection.status ?? null);
         const changed = beforeEnabled !== afterEnabled;
+        if (journalWrite) {
+          try {
+            await journalWrite.commit();
+          } catch {
+            let rolledBack = false;
+            if (typeof beforeEnabled === 'boolean') {
+              try {
+                const rollbackPayload = await request('PATCH', `/api/tool-connections/${connection.id}`, { enabled: beforeEnabled });
+                const rollback = rollbackPayload?.connection ?? rollbackPayload ?? {};
+                rolledBack = (typeof rollback.enabled === 'boolean' ? rollback.enabled : beforeEnabled) === beforeEnabled;
+              } catch { rolledBack = false; }
+            }
+            if (rolledBack) {
+              throw new ActionError('elus360-journal-write-failed', 503, 'Não foi possível registrar o estado no journal do ELUS360; a alteração no Paperclip foi revertida.');
+            }
+            throw new ActionError('elus360-journal-write-failed-rollback-failed', 502, 'Não foi possível registrar o estado no journal do ELUS360 nem reverter o Paperclip; verifique o estado antes de tentar de novo.');
+          }
+        }
         const record = await writeAudit({
           ...auditBase,
           target: { type: 'company', id: companyId, plugin: plugin.slug, connectionId: connection.id },
           summary: `${enabled ? 'Ativar' : 'Desativar'} plugin ${plugin.name} (${pkg.label})`,
           before: { enabled: beforeEnabled, status: connection.status ?? null, approvalGuards },
-          after: { enabled: afterEnabled, status: afterStatus, approvalGuards, changed },
+          after: {
+            enabled: afterEnabled, status: afterStatus, approvalGuards, changed,
+            ...(journalWrite ? { journalEventId: journalWrite.eventId } : {}),
+          },
         });
         return {
           result: {
             companyId, pluginSlug: plugin.slug, pluginName: plugin.name, segment: pkg.id,
             connectionId: connection.id, enabled: afterEnabled, status: afterStatus, changed, approvalGuards,
+            ...(journalWrite ? { journalEventId: journalWrite.eventId } : {}),
           },
           audit: record,
         };

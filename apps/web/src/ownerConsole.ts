@@ -32,7 +32,7 @@ export type OwnerConsolePendingApproval = {
   updatedAt: string;
 };
 
-export type OwnerConsolePlan = 'not-configured' | 'active' | 'unavailable';
+export type OwnerConsolePlan = 'not-configured' | 'active' | 'inactive' | 'unavailable';
 
 export type OwnerConsoleData = {
   company: {
@@ -156,7 +156,7 @@ export function normalizeOwnerConsole(payload: unknown, expectedOrganizationId: 
   }
 
   const planState = isPlainObject(payload.plan)
-    && (payload.plan.state === 'not-configured' || payload.plan.state === 'active' || payload.plan.state === 'unavailable')
+    && (payload.plan.state === 'not-configured' || payload.plan.state === 'active' || payload.plan.state === 'inactive' || payload.plan.state === 'unavailable')
     ? payload.plan.state
     : 'unavailable';
 
