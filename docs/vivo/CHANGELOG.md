@@ -55,11 +55,13 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 |---|---|---|
 | Remediação de permissões dos setores internos Vendas e General no Paperclip: `canCreateAgents=false` e remoção do grant `tasks:assign`, com config/CLI versionadas, ficha fail-closed e alerta de resíduo. | ADR 0436; PR aberto; escrita oficial de 28/12 com auditoria nativa | Parcial: `canAssignTasks` efetivo segue `true` por `simple_default` do Paperclip v2026.1221.0 (bloqueio upstream documentado). Não anunciar como concluído. |
 | Caixa de e-mail por funcionária (fase 1): desenho completo e esqueleto do adapter estreito no Core com provedor simulado em memória, falha fechada sem provedor, aprovação Ask first do dono, limites de leitura, isolamento por empresa e auditoria de intenção. | ADR 0437; PR aberto; 8/8 testes locais no Core | Só esqueleto simulado: nenhum provedor real, credencial, caixa, domínio/DNS, envio ou integração com o Escritório. Não anunciar como disponível. |
+| Canal do dono no WhatsApp (fase 1): desenho e esqueleto simulado no Core para vínculo dono↔número por código de uso único com hash/TTL/tentativas/revogação e comando `APROVAR`/`RECUSAR <código>` ligado à intenção congelada, com isolamento por empresa, papel `owner`, falha fechada sem provedor e auditoria sem PII. | ADR 0438; PR aberto; 11/11 testes locais no Core | Só esqueleto simulado: nenhum provedor Meta, credencial, webhook, rota, tabela, envio real ou tela no app/Escritório. Não anunciar como disponível. |
 
 ## Em desenho / não iniciado
 
 - Criação guardada de auxiliares, invisibilidade no app do cliente, regra de nunca falar com dono/cliente, teto de uso e auditoria (ADR 0433 §4).
 - Caixa de e-mail própria da Ana: só o esqueleto simulado do adapter no Core (ADR 0437); provedor real, caixa, domínio/DNS e ficha no Escritório ficam para a fatia seguinte. Canal Telegram e áudio/STT seguem não iniciados.
+- Canal do dono no WhatsApp: só desenho e esqueleto simulado no Core (ADR 0438); persistência/migração, rota/webhook, decider real na fila existente, provedor Meta em modo teste e telas do app/Escritório ficam para as fatias seguintes.
 - Outras frentes registradas em ADR sem implementação ou ativação em produção.
 
 ## Não anunciar como disponível
