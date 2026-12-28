@@ -5,6 +5,7 @@ import {
   ActivationError,
   activateElus360ForCompany,
   ensureOrganizationAdapterConfig,
+  resolveManagedCatalogAgentId,
 } from './paperclip.mjs';
 import { createMemoryStateStore } from './state.mjs';
 import { eventMetadataCandidates, extractProvisioningMetadata } from './provisioning.mjs';
@@ -58,6 +59,8 @@ function provisioningSummary(record) {
     ...(record.userId ? { userId: record.userId } : {}),
     ...(record.employeeId ? { employeeId: record.employeeId } : {}),
     ...(record.employeeStatus ? { employeeStatus: record.employeeStatus } : {}),
+    ...(record.managedAgentId ? { managedAgentId: record.managedAgentId } : {}),
+    ...(Array.isArray(record.agentIds) && record.agentIds.length > 0 ? { agentIds: record.agentIds } : {}),
     ...(record.reason ? { reason: record.reason } : {}),
   };
 }
@@ -85,6 +88,9 @@ export function createStripeActivationService({
   provisioningClient = null,
   resolveAgent = true,
   agentId,
+  managedAgentLinkAttempts = 8,
+  managedAgentLinkDelayMs = 250,
+  sleep = (delayMs) => new Promise((resolve) => { setTimeout(resolve, delayMs); }),
 }) {
   if (!api) throw new Error('Paperclip API client is required');
   if (!webhookSecret) throw new Error('Stripe webhook secret is required');
@@ -98,6 +104,24 @@ export function createStripeActivationService({
     queue = run.then(() => undefined, () => undefined);
     return run;
   };
+
+  const requestedLinkAttempts = Math.trunc(managedAgentLinkAttempts);
+  const linkAttempts = Number.isFinite(requestedLinkAttempts)
+    ? Math.min(20, Math.max(1, requestedLinkAttempts))
+    : 8;
+  const requestedLinkDelayMs = Math.trunc(managedAgentLinkDelayMs);
+  const linkDelayMs = Number.isFinite(requestedLinkDelayMs)
+    ? Math.min(2_000, Math.max(0, requestedLinkDelayMs))
+    : 250;
+
+  async function resolveManagedAnaWithRetry(companyId) {
+    for (let attempt = 1; ; attempt += 1) {
+      const agentId = await resolveManagedCatalogAgentId(api, companyId);
+      if (agentId) return agentId;
+      if (attempt >= linkAttempts) return null;
+      if (linkDelayMs > 0) await sleep(linkDelayMs);
+    }
+  }
 
   async function processRawEvent({ rawBody, signatureHeader }) {
     const body = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
@@ -268,21 +292,74 @@ export function createStripeActivationService({
           };
           await stateStore.save(state);
         } else {
+          const pendingLink = prior?.status === 'pending_managed_agent'
+            && prior.organizationId && prior.userId && prior.employeeId;
+          let coreResult = null;
+          if (pendingLink) {
+            coreResult = {
+              organizationId: prior.organizationId,
+              userId: prior.userId,
+              employeeId: prior.employeeId,
+              employeeStatus: prior.employeeStatus ?? 'active',
+            };
+          } else {
+            try {
+              const adapterSecret = provisioningClient.deriveOrganizationAdapterSecret(companyId);
+              await ensureOrganizationAdapterConfig(api, { companyId, secret: adapterSecret });
+              const provisioned = await provisioningClient.provision({
+                requestKey,
+                paperclipCompanyId: companyId,
+                supabaseUserId: invitedUserId,
+                profile: provisioningIntent.profile,
+              });
+              coreResult = {
+                organizationId: provisioned.organizationId,
+                userId: provisioned.userId,
+                employeeId: provisioned.employeeId,
+                employeeStatus: provisioned.employeeStatus,
+              };
+            } catch (error) {
+              const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'provisioning-error';
+              const terminal = error?.retryable === false || error?.status === 409 || error?.status === 422;
+              state.provisioning[requestKey] = {
+                status: terminal ? 'failed' : 'uncertain',
+                errorCode,
+                companyId,
+                eventId: event.id,
+                updatedAt: now().toISOString(),
+              };
+              state.events[event.id] = {
+                status: 'activated',
+                companyId,
+                activation: activationSummary(activation),
+                invite: inviteResult,
+                updatedAt: now().toISOString(),
+              };
+              await stateStore.save(state);
+              throw new ActivationError(
+                'provisioning-failed',
+                `Core provisioning failed (${errorCode}); retry the same event safely.`,
+                error?.status === 409 ? 409 : 503,
+              );
+            }
+          }
+
+          let managedAgentId = null;
+          let resolveError = null;
           try {
-            const adapterSecret = provisioningClient.deriveOrganizationAdapterSecret(companyId);
-            await ensureOrganizationAdapterConfig(api, { companyId, secret: adapterSecret });
-            const provisioned = await provisioningClient.provision({
-              requestKey,
-              paperclipCompanyId: companyId,
-              supabaseUserId: invitedUserId,
-              profile: provisioningIntent.profile,
-            });
+            managedAgentId = await resolveManagedAnaWithRetry(companyId);
+          } catch (error) {
+            resolveError = error;
+          }
+          if (!managedAgentId) {
+            const errorCode = typeof resolveError?.code === 'string'
+              ? resolveError.code.slice(0, 80)
+              : 'managed-agent-pending';
+            const terminal = resolveError?.status === 409 || resolveError?.status === 422;
             provisioning = {
-              status: 'completed',
-              organizationId: provisioned.organizationId,
-              userId: provisioned.userId,
-              employeeId: provisioned.employeeId,
-              employeeStatus: provisioned.employeeStatus,
+              status: terminal ? 'failed' : 'pending_managed_agent',
+              ...(terminal ? {} : coreResult),
+              errorCode,
             };
             state.provisioning[requestKey] = {
               ...provisioning,
@@ -290,12 +367,34 @@ export function createStripeActivationService({
               eventId: event.id,
               updatedAt: now().toISOString(),
             };
+            state.events[event.id] = {
+              status: 'activated',
+              companyId,
+              activation: activationSummary(activation),
+              invite: inviteResult,
+              updatedAt: now().toISOString(),
+            };
             await stateStore.save(state);
+            throw new ActivationError(
+              'provisioning-failed',
+              `Managed Ana agent is not available (${errorCode}); retry the same event safely.`,
+              terminal ? 409 : 503,
+            );
+          }
+
+          let linked;
+          try {
+            linked = await activateElus360ForCompany(api, {
+              companyId,
+              agentId: managedAgentId,
+              resolveAgent: false,
+            });
           } catch (error) {
-            const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'provisioning-error';
+            const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'managed-agent-link-error';
             const terminal = error?.retryable === false || error?.status === 409 || error?.status === 422;
             state.provisioning[requestKey] = {
-              status: terminal ? 'failed' : 'uncertain',
+              status: terminal ? 'failed' : 'pending_managed_agent',
+              ...(terminal ? {} : coreResult),
               errorCode,
               companyId,
               eventId: event.id,
@@ -311,10 +410,24 @@ export function createStripeActivationService({
             await stateStore.save(state);
             throw new ActivationError(
               'provisioning-failed',
-              `Core provisioning failed (${errorCode}); retry the same event safely.`,
+              `Managed Ana linking failed (${errorCode}); retry the same event safely.`,
               error?.status === 409 ? 409 : 503,
             );
           }
+          activation = linked;
+          provisioning = {
+            status: 'completed',
+            ...coreResult,
+            managedAgentId,
+            ...(Array.isArray(linked?.agentIds) ? { agentIds: linked.agentIds } : {}),
+          };
+          state.provisioning[requestKey] = {
+            ...provisioning,
+            companyId,
+            eventId: event.id,
+            updatedAt: now().toISOString(),
+          };
+          await stateStore.save(state);
         }
       }
     }

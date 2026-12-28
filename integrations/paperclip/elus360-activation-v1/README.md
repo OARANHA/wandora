@@ -73,5 +73,6 @@ Quando `WANDORA_CORE_PROVISIONING_URL` e `WANDORA_ELUS360_PROVISIONING_SECRET_FI
 1. configura o segredo `wandora-organization-adapter-hmac` e o plugin `wandora.organization-adapter-v1` para a empresa no Paperclip (valor derivado do segredo de provisionamento; nunca persistido no estado/log);
 2. chama o endpoint interno assinado do Core `POST /internal/v1/provisioning/elus360` com a chave idempotente `elus360:provision:<companyId>`;
 3. o Core cria/reusa organização, membership owner, perfil, elegibilidade, Ana ativa e vínculo Paperclip↔Core; replay do mesmo evento ou novo evento da mesma empresa não duplica nada e não reenvia convite.
+4. depois do Core concluir, o ativador resolve a Ana gerenciada pelo metadata estável `pluginManagedAgent.agentKey = ana-commercial-v1` na API do Paperclip e faz o `finish` aditivo do ELUS360 incluindo os bindings existentes + Ana, sem remover vínculos. Se a Ana ainda não estiver visível, há retry limitado; persistindo a ausência, o estado fica `pending_managed_agent` com os IDs do Core e o replay do mesmo evento conclui o vínculo sem repetir o provisionamento Core.
 
 Sem essas variáveis o fluxo legado (ativação ELUS360 + convite) continua igual. Caixa de e-mail não faz parte deste passo.
