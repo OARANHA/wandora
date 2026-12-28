@@ -1,6 +1,6 @@
 # ADR 0445 — Ligar/desligar o ELUS360 no Escritório registra no journal v1 e desativação explícita no console
 
-- Status: **IMPLEMENTADO EM CÓDIGO / PR ABERTO SEM MERGE E SEM DEPLOY**
+- Status: **IMPLEMENTADO E DEPLOYADO EM PRODUÇÃO EM 28/12 20:19 UTC (main 3dd297); PROJEÇÃO DO CONSOLE LIGADA SOMENTE LEITURA**
 - Data: 2026-12-28
 - Base: `main` `984e711dd8d1758671f3bd9758dd0891f01ee1ab` (merge do PR #449)
 - Estende: ADR 0416, ADR 0419, ADR 0444
@@ -27,9 +27,9 @@ O toggle do plugin ELUS360 no Escritório (`company.plugin`) alterava apenas a c
 4. **Parser do console do dono** (Core): eventos `processed` são ordenados por `updatedAt` (ISO válido obrigatório) por empresa.
    - `activated`/`already_active` provam `active`; `deactivated` prova `inactive` de forma explícita; o evento mais recente vence.
    - empate no timestamp mais recente, status processado desconhecido, vínculo/connectionId inválido ou data inválida resultam em `ambiguous`/`unavailable`/erro fail-closed, nunca `active`.
-   - a projeção devolve `inactive` para empresa desativada; a projeção continua **desligada por padrão** em produção (`WANDORA_OWNER_CONSOLE_ELUS360_STATE_FILE` ausente).
+   - a projeção devolve `inactive` para empresa desativada; em produção desde 28/12 20:19 UTC a projeção está ligada **somente leitura** (`WANDORA_OWNER_CONSOLE_ELUS360_STATE_FILE=/run/elus360-activation/activation-state.json`, mount `ro`); ausente/relativo mantém `not-configured`.
 5. **Console Web**: aceita o estado `inactive` e mostra texto simples em pt-BR ("ELUS360 DESATIVADO.") sem preço, cobrança, botão ou escrita.
-6. **Infra/config**: `WANDORA_ELUS360_ACTIVATION_STATE_FILE` é opcional e só aceita caminho absoluto; o overlay `platform-admin/compose.auth.yaml` monta o diretório de dados do ativador em `/run/elus360-activation` (rw) e aponta para `/run/elus360-activation/activation-state.json`. O mount rw é necessário porque a troca atômica usa `rename` no mesmo diretório. A variável `WANDORA_ELUS360_ACTIVATION_DATA_HOST_DIR` deve ser definida no deploy; sem ela o compose falha fechado. Deploy desta fatia exige montar o diretório e reiniciar apenas o Platform Admin; a projeção do Core continua desligada.
+6. **Infra/config**: `WANDORA_ELUS360_ACTIVATION_STATE_FILE` é opcional e só aceita caminho absoluto; o overlay `platform-admin/compose.auth.yaml` monta o diretório de dados do ativador em `/run/elus360-activation` (rw) e aponta para `/run/elus360-activation/activation-state.json`. O mount rw é necessário porque a troca atômica usa `rename` no mesmo diretório. A variável `WANDORA_ELUS360_ACTIVATION_DATA_HOST_DIR` deve ser definida no deploy; sem ela o compose falha fechado. Deploy desta fatia em 28/12 20:19 UTC montou o diretório no Platform Admin, recriou Platform Admin/Core/Web e ligou a projeção do Core somente leitura (`ro` + `WANDORA_OWNER_CONSOLE_ELUS360_STATE_FILE=/run/elus360-activation/activation-state.json`). Nenhum toggle real de empresa foi acionado na janela; a prova foi um probe do módulo de journal com abort e hash inalterado.
 
 ## 3. Prova e testes
 
@@ -41,6 +41,6 @@ O toggle do plugin ELUS360 no Escritório (`company.plugin`) alterava apenas a c
 ## 4. Limites e não-objetivos
 
 - Sem migração nova; migração 021, policies ELUS360, Stripe teste e envio real permanecem intocados.
-- Sem habilitar a projeção do console do dono em produção nesta fatia.
+- A projeção do console do dono foi habilitada somente leitura em produção em 28/12 20:19 UTC, lendo o journal v1 montado `ro` no Core; o toggle real de uma empresa ELUS360 não foi acionado na janela. O histórico de divergências do journal será tratado pelo ADR 0446 sem aplicação automática em produção.
 - Escrita entre processos distintos no mesmo arquivo (webhook do ativador e toggle do Escritório) usa `rename` atômico e mescla sobre o documento lido; não há lock distribuído. O ativador deve evitar rodar o webhook em paralelo ao toggle no mesmo instante; resíduo conhecido documentado, sem alterar o serviço do ativador.
 - Sem preço, cobrança, Stripe, botão ou escrita financeira no app.

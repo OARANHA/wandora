@@ -80,6 +80,7 @@ export async function prepareElus360JournalEvent({
   source = 'office-toggle',
   now = new Date(),
   eventId = null,
+  eventIdPrefix = 'office_toggle',
 }) {
   if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0') || !isAbsolute(filePath)) {
     throw new Elus360JournalError('elus360-journal-not-configured', 'Journal do ELUS360 não configurado com caminho absoluto.');
@@ -88,6 +89,9 @@ export async function prepareElus360JournalEvent({
   const connection = assertUuid(connectionId, 'connection');
   if (typeof enabled !== 'boolean') {
     throw new Elus360JournalError('elus360-journal-state-invalid', 'Estado do plugin inválido para o journal.');
+  }
+  if (typeof eventIdPrefix !== 'string' || !/^[a-z][a-z0-9_-]{0,40}$/.test(eventIdPrefix)) {
+    throw new Elus360JournalError('elus360-journal-prefix-invalid', 'Prefixo de evento inválido no journal do ELUS360.');
   }
   const timestamp = now instanceof Date ? now : new Date(now);
   if (Number.isNaN(timestamp.getTime())) {
@@ -108,9 +112,9 @@ export async function prepareElus360JournalEvent({
   }
 
   const events = document.events;
-  let id = typeof eventId === 'string' && eventId.trim() ? eventId.trim() : `office_toggle_${randomUUID()}`;
+  let id = typeof eventId === 'string' && eventId.trim() ? eventId.trim() : `${eventIdPrefix}_${randomUUID()}`;
   while (Object.prototype.hasOwnProperty.call(events, id)) {
-    id = `office_toggle_${randomUUID()}`;
+    id = `${eventIdPrefix}_${randomUUID()}`;
   }
   let eventTime = timestamp.getTime();
   for (const existing of Object.values(events)) {
