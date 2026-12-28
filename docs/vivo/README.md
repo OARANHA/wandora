@@ -15,6 +15,10 @@ Esta pasta é a camada de leitura humana. Ela não substitui as fontes de autori
 
 O [CHANGELOG.md](CHANGELOG.md) é vendável: diz o que pode ser anunciado, o que está pronto mas ainda não deployado e o que não pode ser prometido.
 
+## Auditoria e matriz de produto (transversal)
+
+- [Auditoria de produto tela por tela — Wandora × ELUS360 (2026-12-28)](auditoria-matriz-produto-2026-12-28/README.md): matriz das telas do cliente e do Escritório, funcionalidades candidatas a toggle, o que o ELUS360 já entrega sem duplicar e proposta de pacotes/limites para revisão do Aranha.
+
 ## Regra de vida (obrigatória)
 
 1. Toda feature mergeada atualiza o [CHANGELOG.md](CHANGELOG.md) e a camada afetada no mesmo PR ou no PR imediatamente seguinte.
