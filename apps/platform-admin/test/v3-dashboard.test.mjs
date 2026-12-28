@@ -618,6 +618,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const stripeKey = 'sk_test_1234567890abcdef';
   await writeFile(authFile, JSON.stringify({ credentials: { 'http://paperclip.test': { token: 'operator-token-123456' } } }));
   const monthStart = Date.UTC(2026, 11, 1) / 1000;
+  let lastStripeCheckoutForm = null;
   const mockPaperclip = async (url, init) => {
     const parsedUrl = new URL(String(url));
     const path = parsedUrl.pathname;
@@ -630,6 +631,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
         return jsonResponse({ id: 'price_elus360test', active: true, livemode: false, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_elus', name: 'ELUS360', livemode: false } });
       }
       if (path === '/v1/checkout/sessions') {
+        lastStripeCheckoutForm = String(init.body);
         return jsonResponse({ id: 'cs_test_server_1', livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_server_1', expires_at: nowSeconds + 1800 });
       }
       if (path === '/v1/subscriptions') {
@@ -718,7 +720,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     assert.equal(page.includes('id="token"'), false);
@@ -805,6 +807,65 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(checkoutBody.result.checkout.livemode, undefined);
     assert.equal(checkoutBody.audit.action, 'company.checkout.elus360');
     assert.equal(JSON.stringify(checkoutBody).includes(stripeKey), false);
+    assert.equal(checkoutBody.audit.after.provisioningProfile, false);
+    const legacyForm = new URLSearchParams(lastStripeCheckoutForm);
+    assert.equal(legacyForm.get('metadata[provisioning_version]'), null);
+    assert.equal(legacyForm.get('metadata[prov_org]'), null);
+
+    const companyProfile = {
+      organizationDisplayName: 'Wandora Perfil HTTP',
+      entityType: 'pj',
+      legalName: 'Wandora Perfil HTTP LTDA',
+      taxId: '11222333000181',
+      responsibleName: 'Responsavel HTTP',
+      contactEmail: 'perfil.http@example.test',
+      phone: '11999999999',
+      postalCode: '01001000',
+      addressLine1: 'Praca da Se',
+      addressNumber: '1',
+      addressComplement: null,
+      district: 'Se',
+      city: 'Sao Paulo',
+      stateCode: 'SP',
+      website: null,
+      businessSegment: 'servicos',
+      timezone: 'America/Sao_Paulo',
+    };
+    lastStripeCheckoutForm = null;
+    const profileCheckoutResponse = await fetch(`${base}/internal/v1/platform/actions/elus360-checkout`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: null, companyProfile }),
+    });
+    assert.equal(profileCheckoutResponse.status, 200);
+    const profileCheckoutBody = await profileCheckoutResponse.json();
+    assert.equal(profileCheckoutBody.result.checkout.sessionId, 'cs_test_server_1');
+    assert.equal(profileCheckoutBody.audit.after.provisioningProfile, true);
+    const profileForm = new URLSearchParams(lastStripeCheckoutForm);
+    assert.equal(profileForm.get('customer_email'), 'perfil.http@example.test');
+    assert.equal(profileForm.get('metadata[provisioning_version]'), 'elus360-v1');
+    assert.equal(profileForm.get('subscription_data[metadata][provisioning_version]'), 'elus360-v1');
+    assert.equal(profileForm.get('metadata[prov_org]'), 'Wandora Perfil HTTP');
+    assert.equal(profileForm.get('metadata[prov_entity]'), 'pj');
+    assert.equal(profileForm.get('metadata[prov_tax]'), '11222333000181');
+    assert.equal(profileForm.get('subscription_data[metadata][prov_timezone]'), 'America/Sao_Paulo');
+    const profileAuditRaw = await readFile(join(dataDir, 'audit.jsonl'), 'utf8');
+    for (const pii of ['perfil.http@example.test', '11222333000181', 'Wandora Perfil HTTP LTDA', 'Responsavel HTTP', 'Praca da Se']) {
+      assert.equal(profileAuditRaw.includes(pii), false, `auditoria não pode conter ${pii}`);
+      assert.equal(JSON.stringify(profileCheckoutBody).includes(pii), false, `resposta não pode conter ${pii}`);
+    }
+
+    lastStripeCheckoutForm = null;
+    const invalidProfileResponse = await fetch(`${base}/internal/v1/platform/actions/elus360-checkout`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', companyProfile: { ...companyProfile, legalName: '' } }),
+    });
+    assert.equal(invalidProfileResponse.status, 400);
+    const invalidProfileBody = await invalidProfileResponse.json();
+    assert.equal(invalidProfileBody.error, 'stripe-profile-invalid');
+    assert.equal(invalidProfileBody.message, 'Perfil da empresa inválido para o checkout.');
+    assert.equal(lastStripeCheckoutForm, null);
     const pluginOffResponse = await fetch(`${base}/internal/v1/platform/actions/company-plugin`, {
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
       body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: false }),
