@@ -366,6 +366,35 @@ export async function activateElus360ForCompany(api, {
   };
 }
 
+const MANAGED_CATALOG_AGENT_KEY = 'ana-commercial-v1';
+
+function isManagedCatalogAgent(agent) {
+  if (!agent || typeof agent.id !== 'string' || agent.status === 'terminated') return false;
+  const metadata = agent.metadata && typeof agent.metadata === 'object' && !Array.isArray(agent.metadata)
+    ? agent.metadata
+    : null;
+  const managed = metadata?.pluginManagedAgent;
+  const resource = metadata?.paperclipManagedResource;
+  if (!managed || typeof managed !== 'object' || managed.agentKey !== MANAGED_CATALOG_AGENT_KEY) return false;
+  return managed.pluginKey === ORGANIZATION_ADAPTER_PLUGIN_KEY
+    || resource?.pluginKey === ORGANIZATION_ADAPTER_PLUGIN_KEY;
+}
+
+export async function resolveManagedCatalogAgentId(api, companyId) {
+  requireUuid(companyId, 'companyId');
+  const agents = asArray(await api.get(`/api/companies/${companyId}/agents`), 'agents');
+  const candidates = agents.filter(isManagedCatalogAgent);
+  if (candidates.length === 0) return null;
+  if (candidates.length > 1) {
+    throw new ActivationError(
+      'managed-agent-ambiguous',
+      'More than one managed Ana agent exists for this company.',
+      409,
+    );
+  }
+  return candidates[0].id;
+}
+
 export async function ensureOrganizationAdapterConfig(api, { companyId, secret }) {
   requireUuid(companyId, 'companyId');
   if (typeof secret !== 'string' || secret.length < 32 || secret.length > 8_192) {

@@ -106,7 +106,10 @@ function makeFakeApi({
   ],
 } = {}) {
   const calls = [];
-  const state = { connections: [...connections], config, catalogEntries, secrets: [...secrets], orgConfig: null };
+  const state = {
+    connections: [...connections], config, catalogEntries, secrets: [...secrets], orgConfig: null,
+    profileBindings: profileBindings.map((binding) => ({ ...binding })),
+  };
   const api = {
     async get(path) {
       calls.push({ method: 'GET', path });
@@ -140,7 +143,7 @@ function makeFakeApi({
             id: 'prof1',
             defaultAction: 'deny',
             entries: state.catalogEntries.map((entry) => ({ catalogEntryId: entry.id })),
-            bindings: [...profileBindings],
+            bindings: state.profileBindings.map((binding) => ({ ...binding })),
             metadata: { connectionId },
           }],
         };
@@ -174,6 +177,8 @@ function makeFakeApi({
       }
       const finishMatch = path.match(/^\/api\/companies\/[^/]+\/tools\/apps\/([^/]+)\/finish$/);
       if (finishMatch) {
+        const agentIds = Array.isArray(body?.access?.agentIds) ? body.access.agentIds : [];
+        state.profileBindings = agentIds.map((agentId) => ({ targetType: 'agent', targetId: agentId }));
         return { connection: { id: finishMatch[1], status: 'active' }, profile: { id: 'prof1' } };
       }
       throw new Error(`unexpected POST ${path}`);
@@ -687,7 +692,26 @@ function provisioningEvent(id = 'evt_test_provisioning_1', email = 'cliente.prov
   return event;
 }
 
-function makeFakeProvisioningClient() {
+function managedAnaAgent() {
+  return {
+    id: ANA_AGENT,
+    name: 'Ana',
+    role: 'ceo',
+    status: 'idle',
+    lifecycleState: 'ready',
+    adapterType: 'wandora_mastra',
+    metadata: {
+      pluginManagedAgent: { pluginKey: ORGANIZATION_ADAPTER_PLUGIN_KEY, agentKey: 'ana-commercial-v1' },
+      paperclipManagedResource: {
+        pluginKey: ORGANIZATION_ADAPTER_PLUGIN_KEY,
+        resourceKind: 'agent',
+        resourceKey: 'ana-commercial-v1',
+      },
+    },
+  };
+}
+
+function makeFakeProvisioningClient({ onProvision = null } = {}) {
   const calls = [];
   return {
     calls,
@@ -696,6 +720,7 @@ function makeFakeProvisioningClient() {
     },
     async provision(input) {
       calls.push(input);
+      if (onProvision) onProvision(input);
       return {
         requestKey: input.requestKey,
         organizationId: '00000000-0000-4000-8000-0000000000a1',
@@ -709,11 +734,14 @@ function makeFakeProvisioningClient() {
   };
 }
 
-test('checkout de teste com perfil cria núcleo pelo Core e é idempotente em replay e novo evento', async () => {
-  const fake = makeFakeApi();
+test('checkout de teste com perfil cria núcleo pelo Core, vincula a Ana gerenciada e é idempotente em replay e novo evento', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }, { id: OTHER_AGENT, role: 'general', status: 'paused' }];
+  const fake = makeFakeApi({ agents });
   let invites = 0;
   const store = createMemoryStateStore();
-  const client = makeFakeProvisioningClient();
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+  });
   const service = createStripeActivationService({
     api: fake.api,
     webhookSecret: WEBHOOK_SECRET,
@@ -730,6 +758,10 @@ test('checkout de teste com perfil cria núcleo pelo Core e é idempotente em re
   assert.equal(first.provisioning.userId, INVITED_USER);
   assert.equal(first.provisioning.employeeId, '00000000-0000-4000-8000-0000000000c1');
   assert.equal(first.provisioning.employeeStatus, 'active');
+  assert.equal(first.provisioning.managedAgentId, ANA_AGENT);
+  assert.deepEqual(first.provisioning.agentIds, [AGENT, ANA_AGENT]);
+  assert.equal(first.activation.status, 'active_configured');
+  assert.deepEqual(first.activation.agentIds, [AGENT, ANA_AGENT]);
   assert.equal(invites, 1);
   assert.equal(client.calls.length, 1);
   assert.equal(client.calls[0].paperclipCompanyId, COMPANY);
@@ -753,6 +785,8 @@ test('checkout de teste com perfil cria núcleo pelo Core e é idempotente em re
   assert.equal(second.status, 'processed');
   assert.equal(second.invite.status, 'already-sent');
   assert.equal(second.provisioning.status, 'completed');
+  assert.equal(second.activation.status, 'already_active');
+  assert.deepEqual(second.activation.agentIds, [AGENT, ANA_AGENT]);
   assert.equal(invites, 1);
   assert.equal(client.calls.length, 1);
   assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFirst);
@@ -767,10 +801,13 @@ test('checkout de teste com perfil cria núcleo pelo Core e é idempotente em re
 });
 
 test('invoice.paid com metadata vazio no topo e rico em subscription_details é aceito e não duplica no segundo evento', async () => {
-  const fake = makeFakeApi();
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }, { id: OTHER_AGENT, role: 'general', status: 'paused' }];
+  const fake = makeFakeApi({ agents });
   let invites = 0;
   const store = createMemoryStateStore();
-  const client = makeFakeProvisioningClient();
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+  });
   const service = createStripeActivationService({
     api: fake.api,
     webhookSecret: WEBHOOK_SECRET,
@@ -789,6 +826,7 @@ test('invoice.paid com metadata vazio no topo e rico em subscription_details é 
   const invoice = await service.handleRawEvent(signed(realisticInvoicePaidEvent({ id: 'evt_test_invoice_nested_2' })));
   assert.equal(invoice.status, 'processed');
   assert.equal(invoice.activation.status, 'already_active');
+  assert.deepEqual(invoice.activation.agentIds, [AGENT, ANA_AGENT]);
   assert.equal(invoice.invite.status, 'already-sent');
   assert.equal(invoice.provisioning.status, 'completed');
   assert.equal(invites, 1, 'invoice.paid não pode reenviar convite');
@@ -804,7 +842,9 @@ test('invoice.paid como segundo evento com dois ceo não chama finish e preserva
   });
   let invites = 0;
   const store = createMemoryStateStore();
-  const client = makeFakeProvisioningClient();
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+  });
   const service = createStripeActivationService({
     api: fake.api,
     webhookSecret: WEBHOOK_SECRET,
@@ -815,26 +855,118 @@ test('invoice.paid como segundo evento com dois ceo não chama finish e preserva
   });
   const first = await service.handleRawEvent(signed(provisioningEvent('evt_test_two_ceo_checkout')));
   assert.equal(first.status, 'processed');
-  assert.equal(first.activation.status, 'activated');
+  assert.equal(first.activation.status, 'active_configured');
+  assert.deepEqual(first.activation.agentIds, [AGENT, ANA_AGENT]);
   assert.equal(first.provisioning.status, 'completed');
+  assert.equal(first.provisioning.managedAgentId, ANA_AGENT);
   const finishPostsAfterFirst = fake.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/finish')).length;
-  assert.equal(finishPostsAfterFirst, 1);
+  assert.equal(finishPostsAfterFirst, 2, 'finish inicial da Diretoria + finish aditivo da Ana');
   const postsAfterFirst = fake.calls.filter((call) => call.method === 'POST').length;
-
-  // Core creates the managed Ana after the checkout activation; now two agents have role ceo.
-  agents.push({ id: ANA_AGENT, role: 'ceo', status: 'idle' });
+  assert.equal(agents.filter((agent) => agent.role === 'ceo').length, 2);
 
   const second = await service.handleRawEvent(signed(realisticInvoicePaidEvent({ id: 'evt_test_two_ceo_invoice' }, { paperclip_company_id: COMPANY })));
   assert.equal(second.status, 'processed');
   assert.equal(second.activation.status, 'already_active');
-  assert.equal(second.activation.agentId, AGENT);
-  assert.deepEqual(second.activation.agentIds, [AGENT]);
+  assert.deepEqual(second.activation.agentIds, [AGENT, ANA_AGENT]);
+  assert.equal(second.activation.agentId, [...second.activation.agentIds].sort()[0]);
   assert.equal(second.invite.status, 'already-sent');
   assert.equal(second.provisioning.status, 'completed');
   assert.equal(invites, 1);
   assert.equal(client.calls.length, 1);
   assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFirst);
   assert.equal(fake.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/finish')).length, finishPostsAfterFirst);
+});
+
+test('Ana gerenciada ausente no primeiro instante aparece no retry e converge vinculada', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({
+    agents,
+    profileBindings: [{ targetType: 'agent', targetId: AGENT }],
+  });
+  const sleeps = [];
+  let invites = 0;
+  const client = makeFakeProvisioningClient();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { invites += 1; return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: createMemoryStateStore(),
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+    managedAgentLinkAttempts: 3,
+    managedAgentLinkDelayMs: 50,
+    sleep: async (delayMs) => {
+      sleeps.push(delayMs);
+      if (sleeps.length === 1) agents.push(managedAnaAgent());
+    },
+  });
+  const result = await service.handleRawEvent(signed(provisioningEvent('evt_test_ana_late')));
+  assert.equal(result.status, 'processed');
+  assert.equal(result.provisioning.status, 'completed');
+  assert.equal(result.provisioning.managedAgentId, ANA_AGENT);
+  assert.deepEqual(result.provisioning.agentIds, [AGENT, ANA_AGENT]);
+  assert.deepEqual(sleeps, [50]);
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1);
+});
+
+test('Ana gerenciada ainda inexistente fica pending reconciliável e converge no replay sem repetir Core', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({
+    agents,
+    profileBindings: [{ targetType: 'agent', targetId: AGENT }],
+  });
+  let invites = 0;
+  const store = createMemoryStateStore();
+  const client = makeFakeProvisioningClient();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { invites += 1; return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+    managedAgentLinkAttempts: 2,
+    managedAgentLinkDelayMs: 0,
+    sleep: async () => {},
+  });
+  await assert.rejects(
+    service.handleRawEvent(signed(provisioningEvent('evt_test_ana_pending'))),
+    (error) => error instanceof ActivationError && error.code === 'provisioning-failed' && error.status === 503,
+  );
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1);
+  let state = await store.load();
+  const pending = state.provisioning[`elus360:provision:${COMPANY}`];
+  assert.equal(pending.status, 'pending_managed_agent');
+  assert.equal(pending.errorCode, 'managed-agent-pending');
+  assert.equal(pending.organizationId, '00000000-0000-4000-8000-0000000000a1');
+  assert.equal(state.events.evt_test_ana_pending.status, 'activated');
+  const finishPostsBeforeReplay = fake.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/finish')).length;
+
+  agents.push(managedAnaAgent());
+  const retry = await service.handleRawEvent(signed(provisioningEvent('evt_test_ana_pending')));
+  assert.equal(retry.status, 'processed');
+  assert.equal(retry.provisioning.status, 'completed');
+  assert.equal(retry.provisioning.managedAgentId, ANA_AGENT);
+  assert.deepEqual(retry.activation.agentIds, [AGENT, ANA_AGENT]);
+  assert.equal(invites, 1);
+  assert.equal(client.calls.length, 1, 'replay do pending não repete o provisionamento Core');
+  assert.equal(
+    fake.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/finish')).length,
+    finishPostsBeforeReplay + 1,
+  );
+  state = await store.load();
+  assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'completed');
+  assert.equal(state.events.evt_test_ana_pending.status, 'processed');
+
+  const third = await service.handleRawEvent(signed(provisioningEvent('evt_test_ana_pending')));
+  assert.equal(third.status, 'duplicate-event');
+  assert.equal(client.calls.length, 1);
+  assert.equal(
+    fake.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/finish')).length,
+    finishPostsBeforeReplay + 1,
+  );
 });
 
 test('invoice.paid com produto divergente continua rejeitado sem chamar Paperclip', async () => {
@@ -853,7 +985,8 @@ test('invoice.paid com produto divergente continua rejeitado sem chamar Papercli
 });
 
 test('falha de provisionamento preserva ativação/convite e só repete o passo pendente no mesmo evento', async () => {
-  const fake = makeFakeApi();
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({ agents });
   let invites = 0;
   const store = createMemoryStateStore();
   let fail = true;
@@ -863,6 +996,7 @@ test('falha de provisionamento preserva ativação/convite e só repete o passo 
     },
     async provision(input) {
       if (fail) throw new ProvisioningClientError('provisioning-unavailable', 'down', { status: 502, retryable: true });
+      if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent());
       return {
         requestKey: input.requestKey,
         organizationId: '00000000-0000-4000-8000-0000000000a1',
@@ -891,16 +1025,28 @@ test('falha de provisionamento preserva ativação/convite e só repete o passo 
   assert.equal(state.events.evt_test_provisioning_1.status, 'activated');
   assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'uncertain');
   const postsAfterFailure = fake.calls.filter((call) => call.method === 'POST').length;
+  const configPostsBeforeRetry = fake.calls.filter((call) => call.method === 'POST'
+    && (call.path.includes('/secrets') || call.path.endsWith('/config'))).length;
 
   fail = false;
   const retry = await service.handleRawEvent(signed(provisioningEvent()));
   assert.equal(retry.status, 'processed');
   assert.equal(retry.provisioning.status, 'completed');
+  assert.equal(retry.provisioning.managedAgentId, ANA_AGENT);
+  assert.deepEqual(retry.activation.agentIds, [AGENT, ANA_AGENT]);
   assert.equal(invites, 1, 'convite não pode ser reenviado no retry');
-  assert.equal(fake.calls.filter((call) => call.method === 'POST').length, postsAfterFailure, 'config do adapter já criada não se repete');
+  const postsAfterRetry = fake.calls.filter((call) => call.method === 'POST');
+  assert.equal(postsAfterRetry.length, postsAfterFailure + 1, 'retry só cria o finish aditivo do vínculo da Ana');
+  assert.equal(postsAfterRetry.filter((call) => call.path.endsWith('/finish')).length, 2);
+  assert.equal(
+    postsAfterRetry.filter((call) => call.path.includes('/secrets') || call.path.endsWith('/config')).length,
+    configPostsBeforeRetry,
+    'config/segredos da ativação e do adapter não se repetem',
+  );
   state = await store.load();
   assert.equal(state.events.evt_test_provisioning_1.status, 'processed');
   assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'completed');
+  assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].managedAgentId, ANA_AGENT);
 });
 
 test('provisionamento falha fechado antes de escrever quando perfil é inválido ou cliente não está configurado', async () => {
