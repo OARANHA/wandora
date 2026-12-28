@@ -41,6 +41,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CONFIRMATION_VERSION_RE = /^sha256:[0-9a-f]{64}$/;
 const WORK_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/work\/attention-required$/;
 const SEND_PROPOSAL_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/work\/([^/]+)\/proposals\/([^/]+)\/send$/;
+const REJECT_PROPOSAL_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/work\/([^/]+)\/proposals\/([^/]+)\/reject$/;
+const APPROVALS_QUEUE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/approvals$/;
 const DIGITAL_EMPLOYEES_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees$/;
 const STARTER_WORKFORCE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/starter-workforce$/;
 const DIGITAL_EMPLOYEE_ACTIVATE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/activate$/;
@@ -401,6 +403,46 @@ export function createHumanSupervisionHandler(
           profile,
         });
         return { status: 200, body: { profile: updated } };
+      }
+
+      const approvalsQueueMatch = APPROVALS_QUEUE_PATH_RE.exec(request.pathname);
+      if (approvalsQueueMatch) {
+        if (!sendProposalService) return { status: 404, body: { error: 'not-found' } };
+        if (request.method !== 'GET') return { status: 405, body: { error: 'method-not-allowed' } };
+        const organizationId = approvalsQueueMatch[1];
+        if (!organizationId || !UUID_RE.test(organizationId)) return { status: 404, body: { error: 'not-found' } };
+        const items = await sendProposalService.listPendingApprovals({
+          authorization: request.authorization,
+          organizationId,
+        });
+        return { status: 200, body: { items } };
+      }
+
+      const rejectMatch = REJECT_PROPOSAL_PATH_RE.exec(request.pathname);
+      if (rejectMatch) {
+        if (!sendProposalService) return { status: 404, body: { error: 'not-found' } };
+        if (request.method !== 'POST') return { status: 405, body: { error: 'method-not-allowed' } };
+        const organizationId = rejectMatch[1];
+        const workItemId = rejectMatch[2];
+        const proposalId = rejectMatch[3];
+        if (
+          !organizationId
+          || !workItemId
+          || !proposalId
+          || !UUID_RE.test(organizationId)
+          || !UUID_RE.test(workItemId)
+          || !UUID_RE.test(proposalId)
+        ) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.rawBody?.trim()) return { status: 400, body: { error: 'invalid-decision-request' } };
+        const result = await sendProposalService.rejectProposal({
+          authorization: request.authorization,
+          organizationId,
+          workItemId,
+          proposalId,
+        });
+        return { status: 200, body: result };
       }
 
       const sendMatch = SEND_PROPOSAL_PATH_RE.exec(request.pathname);

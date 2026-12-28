@@ -216,10 +216,17 @@ test('owner sends only the canonical proposal and replay never calls Gateway twi
        FROM wandora.audit_records WHERE organization_id = $1 ORDER BY created_at, id`,
     [ORG_A],
   );
-  assert.deepEqual(audits.rows.map((row) => row.action), ['proposal-send-requested', 'outbound-sent']);
-  assert.equal(audits.rows[0]?.actor_type, 'human');
-  assert.equal(audits.rows[0]?.actor_id, USER);
-  assert.equal(audits.rows[0]?.correlation_id, `proposal-send:${PROPOSAL_A}`);
+  assert.deepEqual(
+    audits.rows.map((row) => row.action).sort(),
+    ['approval-decided', 'outbound-sent', 'proposal-send-requested'],
+  );
+  const byAction = new Map(audits.rows.map((row) => [row.action, row]));
+  assert.equal(byAction.get('approval-decided')?.actor_type, 'human');
+  assert.equal(byAction.get('approval-decided')?.actor_id, USER);
+  assert.equal(byAction.get('approval-decided')?.correlation_id, `proposal-approve:${PROPOSAL_A}`);
+  assert.equal(byAction.get('proposal-send-requested')?.actor_type, 'human');
+  assert.equal(byAction.get('proposal-send-requested')?.actor_id, USER);
+  assert.equal(byAction.get('proposal-send-requested')?.correlation_id, `proposal-send:${PROPOSAL_A}`);
 
   const receipt = await fixturePool.query(
     `SELECT result FROM wandora_private.inbound_event_receipts WHERE organization_id = $1 AND event_id = $2`,
@@ -433,4 +440,148 @@ test('new inbound arriving during provider call keeps newer supervision state af
     [ORG_A],
   );
   assert.equal(outbound.rows[0]?.count, 1);
+});
+
+test('fila lista texto exato e destinatário mascarado, aprova uma vez e recusa depois falha sem novo envio', async () => {
+  await resetFixture();
+  const calls: PrivateGatewayTextCommand[] = [];
+  const service = new HumanSendProposalService(runtimePool, verifier(), successfulGateway(calls), CONN_A, () => NOW);
+
+  const queue = await service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_A });
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0]?.proposalId, PROPOSAL_A);
+  assert.equal(queue[0]?.text, 'Resposta segura A');
+  assert.equal(queue[0]?.contactLabel, 'Cliente A');
+  assert.equal(queue[0]?.channel, 'whatsapp');
+  assert.match(queue[0]?.recipientMasked ?? '', /^\+5551.*0001$/);
+  assert.equal(queue[0]?.sendAction.state, 'ready');
+  if (queue[0]?.sendAction.state !== 'ready') throw new Error('expected ready action');
+  const approvalVersion = queue[0].sendAction.confirmation.version;
+
+  const approved = await service.sendProposal({
+    authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A,
+    confirmationVersion: approvalVersion,
+  });
+  assert.equal(approved.status, 'sent');
+  assert.equal(calls.length, 1);
+
+  const replay = await service.sendProposal({
+    authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A,
+    confirmationVersion: approvalVersion,
+  });
+  assert.deepEqual(replay, approved);
+  assert.equal(calls.length, 1, 'replay da aprovação não pode chamar o gateway de novo');
+
+  const after = await service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_A });
+  assert.equal(after.length, 0);
+  const audits = await fixturePool.query(
+    `SELECT action::text AS action FROM wandora.audit_records WHERE organization_id = $1 ORDER BY created_at, id`,
+    [ORG_A],
+  );
+  assert.deepEqual(
+    audits.rows.map((row) => row.action).sort(),
+    ['approval-decided', 'outbound-sent', 'proposal-send-requested'],
+  );
+
+  await assert.rejects(
+    service.rejectProposal({ authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A }),
+    (error: unknown) => error instanceof HumanSendProposalConflictError && error.code === 'already-decided',
+  );
+  assert.equal(calls.length, 1, 'recusar depois de aprovado não pode chamar o gateway');
+  const afterRejectAttempt = await fixturePool.query(
+    `SELECT count(*)::int AS count FROM wandora.audit_records WHERE organization_id = $1 AND action = 'approval-decided'`,
+    [ORG_A],
+  );
+  assert.equal(afterRejectAttempt.rows[0]?.count, 1, 'recusa após aprovação não cria nova auditoria');
+});
+
+test('recusa registra auditoria, não chama gateway, limpa a fila e replay é idempotente', async () => {
+  await resetFixture();
+  const calls: PrivateGatewayTextCommand[] = [];
+  const service = new HumanSendProposalService(runtimePool, verifier(), successfulGateway(calls), CONN_A, () => NOW);
+
+  const rejected = await service.rejectProposal({
+    authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A,
+  });
+  assert.deepEqual(rejected, {
+    status: 'rejected', proposalId: PROPOSAL_A, conversationId: CONV_A, alreadyDecided: false,
+  });
+  assert.equal(calls.length, 0);
+
+  const replay = await service.rejectProposal({
+    authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A,
+  });
+  assert.equal(replay.alreadyDecided, true);
+  assert.equal(calls.length, 0);
+
+  const work = await fixturePool.query(`SELECT status::text AS status FROM wandora.work_items WHERE id = $1`, [WORK_A]);
+  assert.equal(work.rows[0]?.status, 'completed');
+  const attempts = await fixturePool.query(`SELECT count(*)::int AS count FROM wandora_private.outbound_attempts`);
+  assert.equal(attempts.rows[0]?.count, 0);
+  const outbound = await fixturePool.query(
+    `SELECT count(*)::int AS count FROM wandora.messages WHERE organization_id = $1 AND direction = 'outbound'`,
+    [ORG_A],
+  );
+  assert.equal(outbound.rows[0]?.count, 0);
+  const audits = await fixturePool.query(
+    `SELECT actor_type::text AS actor_type, actor_id, action::text AS action, subject_type, subject_id, correlation_id
+       FROM wandora.audit_records WHERE organization_id = $1`,
+    [ORG_A],
+  );
+  assert.equal(audits.rows.length, 1);
+  assert.deepEqual(audits.rows[0], {
+    actor_type: 'human',
+    actor_id: USER,
+    action: 'approval-decided',
+    subject_type: 'work-proposal',
+    subject_id: PROPOSAL_A,
+    correlation_id: `proposal-reject:${PROPOSAL_A}`,
+  });
+
+  const queue = await service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_A });
+  assert.equal(queue.length, 0);
+  await assert.rejects(
+    service.sendProposal({
+      authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A,
+      confirmationVersion: DUMMY_CONFIRMATION,
+    }),
+    (error: unknown) => error instanceof HumanSendProposalConflictError && error.code === 'proposal-not-current',
+  );
+  assert.equal(calls.length, 0);
+  await assertScopeReset();
+});
+
+test('somente owner/admin da própria empresa lista ou recusa aprovações; member e outra empresa falham fechado', async () => {
+  await resetFixture();
+  const calls: PrivateGatewayTextCommand[] = [];
+  const service = new HumanSendProposalService(runtimePool, verifier(), successfulGateway(calls), CONN_A, () => NOW);
+
+  await fixturePool.query(
+    `UPDATE wandora.memberships SET role = 'member' WHERE organization_id = $1 AND user_id = $2`,
+    [ORG_A, USER],
+  );
+  await assert.rejects(
+    service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_A }),
+    (error: unknown) => error instanceof HumanAccessError && error.code === 'forbidden',
+  );
+  await assert.rejects(
+    service.rejectProposal({ authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A }),
+    (error: unknown) => error instanceof HumanAccessError && error.code === 'forbidden',
+  );
+  await assert.rejects(
+    service.listPendingApprovals({ authorization: 'Bearer valid', organizationId: ORG_B }),
+    (error: unknown) => error instanceof HumanAccessError && error.code === 'forbidden',
+  );
+  await assert.rejects(
+    service.rejectProposal({ authorization: 'Bearer valid', organizationId: ORG_B, workItemId: WORK_B, proposalId: PROPOSAL_B }),
+    (error: unknown) => error instanceof HumanAccessError && error.code === 'forbidden',
+  );
+  const workA = await fixturePool.query(`SELECT status::text AS status FROM wandora.work_items WHERE id = $1`, [WORK_A]);
+  const workB = await fixturePool.query(`SELECT status::text AS status FROM wandora.work_items WHERE id = $1`, [WORK_B]);
+  assert.equal(workA.rows[0]?.status, 'attention-required');
+  assert.equal(workB.rows[0]?.status, 'attention-required');
+  const audits = await fixturePool.query(`SELECT count(*)::int AS count FROM wandora.audit_records`);
+  assert.equal(audits.rows[0]?.count, 0);
+  assert.equal(calls.length, 0);
+  await assertScopeReset();
 });
