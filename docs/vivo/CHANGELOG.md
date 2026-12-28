@@ -51,7 +51,9 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 ## Em revisão
 
-Nenhum item no momento.
+| O que muda | Evidência | Observação |
+|---|---|---|
+| Remediação de permissões dos setores internos Vendas e General no Paperclip: `canCreateAgents=false` e remoção do grant `tasks:assign`, com config/CLI versionadas, ficha fail-closed e alerta de resíduo. | ADR 0436; PR aberto; escrita oficial de 28/12 com auditoria nativa | Parcial: `canAssignTasks` efetivo segue `true` por `simple_default` do Paperclip v2026.1221.0 (bloqueio upstream documentado). Não anunciar como concluído. |
 
 ## Em desenho / não iniciado
 

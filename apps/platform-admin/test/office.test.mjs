@@ -747,3 +747,98 @@ test('página do Escritório inclui a ficha de identidade legível sem bloco de 
     assert.doesNotThrow(() => new Script(script[1]));
   } finally { await close(server); }
 });
+
+test('ficha após a remediação: Vendas/General não criam agentes, Ana preservada e resíduo simple_default fica explícito', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-remediated-'));
+  const file = join(dir, 'snapshot.json');
+  const anaId = '96aa56f8-2b85-4585-92ce-540d5e890daf';
+  const vendasId = 'f3436782-2f14-4c7d-8c0b-08927c122c01';
+  const generalId = '55053206-823e-4dc2-be61-23e1722af630';
+  const internal = (id, name, title, pauseReason) => ({
+    id, name, title, role: 'general', status: 'paused', adapterType: 'process', reportsTo: anaId,
+    identitySource: 'paperclip', model: null, keyCustody: 'not_applicable', instructions: 'Setor interno supervisionado.',
+    instructionsOrigin: 'capabilities', pauseReason,
+    permissions: { canCreateAgents: false, canCreateSkills: true },
+    access: { canAssignTasks: true, taskAssignSource: 'simple_default' },
+    budget: { monthlyCents: 0, spentCents: 0 }, signals: {}, bundle: { mode: null, entryFile: 'AGENTS.md', filePaths: [], hasFiles: false, entryText: null },
+    updatedAt: '2026-12-28T10:09:20.000Z', lastHeartbeatAt: null, tokens: null, costCents: null,
+  });
+  const snapshot = {
+    generatedAt: '2026-12-28T10:10:00.000Z', clients: [],
+    companies: [{
+      id: 'b98e1128-54df-42ce-ac38-823162af3741', name: 'Wandora', prefix: 'WANAA', status: 'active', packages: ['funcionario-digital'],
+      agents: [
+        {
+          id: anaId, name: 'Ana', title: 'Comercial Digital', role: 'ceo', status: 'idle', adapterType: 'wandora_mastra',
+          reportsTo: null, identitySource: 'core', model: { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+          keyCustody: 'paperclip_secret_ref', instructions: 'Atendimento supervisionado.', instructionsOrigin: 'capabilities',
+          permissions: { canCreateAgents: true, canCreateSkills: true }, access: { canAssignTasks: true, taskAssignSource: 'ceo_role' },
+          budget: { monthlyCents: 0, spentCents: 0 }, signals: {}, bundle: { mode: null, entryFile: 'AGENTS.md', filePaths: [], hasFiles: false, entryText: null },
+          lastHeartbeatAt: null, updatedAt: '2026-12-28T10:09:20.000Z', lastRunStatus: null, tokens: null, costCents: null,
+        },
+        internal(vendasId, 'Vendas', 'Especialista em Vendas', 'manual'),
+        internal(generalId, 'General', null, 'setup'),
+      ],
+      connectors: [],
+    }],
+  };
+  await writeFile(file, JSON.stringify(snapshot));
+  const data = await loadOfficeSnapshot(file);
+  const wandora = data.companies[0];
+  const ana = wandora.agents.find((agent) => agent.name === 'Ana');
+  const vendas = wandora.agents.find((agent) => agent.name === 'Vendas');
+  const general = wandora.agents.find((agent) => agent.name === 'General');
+  assert.ok(ana.identity.can.includes('Criar outros agentes'));
+  assert.equal(ana.identity.permissionReview.needed, false);
+  for (const agent of [vendas, general]) {
+    assert.equal(agent.identity.cannot.includes('Criar outros agentes'), true);
+    assert.equal(agent.identity.can.includes('Criar outros agentes'), false);
+    assert.equal(agent.identity.can.includes('Atribuir tarefas (regra padrão do Paperclip para membro ativo)'), true);
+    assert.equal(agent.identity.permissionReview.needed, true);
+    assert.deepEqual(agent.identity.permissionReview.flags.map((flag) => flag.code), [
+      'excess-permission-internal',
+      'assign-simple-default-residual',
+    ]);
+  }
+});
+
+test('permissão não legível na ficha falha fechada sem presumir permissão', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-unreadable-'));
+  const file = join(dir, 'snapshot.json');
+  const anaId = '96aa56f8-2b85-4585-92ce-540d5e890daf';
+  const vendasId = 'f3436782-2f14-4c7d-8c0b-08927c122c01';
+  const snapshot = {
+    generatedAt: '2026-12-28T10:10:00.000Z', clients: [],
+    companies: [{
+      id: 'b98e1128-54df-42ce-ac38-823162af3741', name: 'Wandora', prefix: 'WANAA', status: 'active', packages: ['funcionario-digital'],
+      agents: [
+        {
+          id: anaId, name: 'Ana', title: 'Comercial Digital', role: 'ceo', status: 'idle', adapterType: 'wandora_mastra',
+          reportsTo: null, identitySource: 'core', model: null, keyCustody: 'paperclip_secret_ref', instructions: null,
+          instructionsOrigin: null, permissions: { canCreateAgents: true, canCreateSkills: true },
+          access: { canAssignTasks: true, taskAssignSource: 'ceo_role' }, budget: { monthlyCents: 0, spentCents: 0 },
+          signals: {}, bundle: { mode: null, entryFile: null, filePaths: [], hasFiles: false, entryText: null },
+          lastHeartbeatAt: null, updatedAt: null, tokens: null, costCents: null,
+        },
+        {
+          id: vendasId, name: 'Vendas', title: 'Especialista em Vendas', role: 'general', status: 'paused', adapterType: 'process',
+          reportsTo: anaId, identitySource: 'paperclip', model: null, keyCustody: 'not_applicable', instructions: null,
+          instructionsOrigin: null, pauseReason: 'manual',
+          permissions: { canCreateAgents: null, canCreateSkills: true },
+          access: { canAssignTasks: null, taskAssignSource: null }, budget: { monthlyCents: 0, spentCents: 0 },
+          signals: {}, bundle: { mode: null, entryFile: null, filePaths: [], hasFiles: false, entryText: null },
+          updatedAt: null, lastHeartbeatAt: null, tokens: null, costCents: null,
+        },
+      ],
+      connectors: [],
+    }],
+  };
+  await writeFile(file, JSON.stringify(snapshot));
+  const data = await loadOfficeSnapshot(file);
+  const vendas = data.companies[0].agents.find((agent) => agent.name === 'Vendas');
+  assert.equal(vendas.identity.can.includes('Criar outros agentes'), false);
+  assert.equal(vendas.identity.can.includes('Atribuir tarefas'), false);
+  assert.equal(vendas.identity.cannot.includes('Permissões não legíveis no snapshot (tratadas como negadas até nova coleta)'), true);
+  assert.equal(vendas.identity.permissionReview.needed, true);
+  assert.ok(vendas.identity.permissionReview.flags.some((flag) => flag.code === 'permission-unreadable'));
+});

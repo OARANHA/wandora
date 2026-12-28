@@ -1,0 +1,79 @@
+{
+  "schema": "wandora.paperclip-agent-permissions-evidence/v1",
+  "capturedAt": "2026-12-28T10:12:19Z",
+  "paperclip": {
+    "version": "v2026.1221.0",
+    "commit": "f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7"
+  },
+  "companyId": "b98e1128-54df-42ce-ac38-823162af3741",
+  "officialWrite": {
+    "endpoint": "PATCH /api/agents/:id/permissions",
+    "body": { "canCreateAgents": false, "canAssignTasks": false },
+    "targets": [
+      "f3436782-2f14-4c7d-8c0b-08927c122c01",
+      "55053206-823e-4dc2-be61-23e1722af630"
+    ],
+    "httpStatus": [200, 200],
+    "executedAtUtc": ["2026-12-28T10:09:19.952Z", "2026-12-28T10:09:20.395Z"],
+    "paperclipAudit": {
+      "action": "agent.permissions_updated",
+      "rows": [
+        {
+          "entityId": "55053206-823e-4dc2-be61-23e1722af630",
+          "createdAt": "2026-12-28T10:09:19.976Z",
+          "details": { "canCreateAgents": false, "canAssignTasks": false, "canCreateSkills": true, "trustPreset": "standard" }
+        },
+        {
+          "entityId": "f3436782-2f14-4c7d-8c0b-08927c122c01",
+          "createdAt": "2026-12-28T10:09:20.418Z",
+          "details": { "canCreateAgents": false, "canAssignTasks": false, "canCreateSkills": true, "trustPreset": "standard" }
+        }
+      ]
+    }
+  },
+  "before": {
+    "Ana": {
+      "permissions": { "canCreateAgents": true, "canCreateSkills": true },
+      "access": { "canAssignTasks": true, "taskAssignSource": "ceo_role" },
+      "grantsCount": 15
+    },
+    "Vendas": {
+      "permissions": { "canCreateAgents": true, "canCreateSkills": true },
+      "access": { "canAssignTasks": true, "taskAssignSource": "agent_creator" },
+      "grantsCount": 15,
+      "hasTasksAssignGrant": true
+    },
+    "General": {
+      "permissions": { "canCreateAgents": true, "canCreateSkills": true },
+      "access": { "canAssignTasks": true, "taskAssignSource": "agent_creator" },
+      "grantsCount": 0,
+      "hasTasksAssignGrant": false
+    }
+  },
+  "after": {
+    "Ana": {
+      "permissions": { "canCreateAgents": true, "canCreateSkills": true },
+      "access": { "canAssignTasks": true, "taskAssignSource": "ceo_role" },
+      "grantsCount": 15
+    },
+    "Vendas": {
+      "permissions": { "canCreateAgents": false, "canCreateSkills": true, "canAssignTasks": false },
+      "access": { "canAssignTasks": true, "taskAssignSource": "simple_default" },
+      "grantsCount": 14,
+      "hasTasksAssignGrant": false,
+      "keptTasksAssignScope": { "subtreeRootAgentId": "f3436782-2f14-4c7d-8c0b-08927c122c01" }
+    },
+    "General": {
+      "permissions": { "canCreateAgents": false, "canCreateSkills": true, "canAssignTasks": false },
+      "access": { "canAssignTasks": true, "taskAssignSource": "simple_default" },
+      "grantsCount": 0,
+      "hasTasksAssignGrant": false
+    }
+  },
+  "residual": {
+    "code": "simple-default-assignment-residual",
+    "affected": ["Vendas", "General"],
+    "source": "simple_default",
+    "reason": "Paperclip v2026.1221.0 keeps effective task assignment for active agent members via simple_default; no official API/config disables it without an upstream patch or a membership/status decision."
+  }
+}
