@@ -28,6 +28,7 @@ function consoleService(snapshot?: OwnerConsoleSnapshot): HumanOwnerConsoleReadS
         recentWork: [],
         pendingApprovals: [],
         plan: { state: 'not-configured' },
+        ownerWhatsappChannel: { state: 'not-configured' },
       };
     },
   } as unknown as HumanOwnerConsoleReadService;
@@ -42,6 +43,14 @@ test('owner console GET is canonical read-only and rejects non-GET', async () =>
       role: 'commercial-assistant',
       status: 'active',
       autonomy: 'supervised',
+      approvalRequiredFor: [
+        'discount',
+        'special-price',
+        'delivery-deadline',
+        'payment-terms',
+        'contractual',
+      ],
+      mailbox: { state: 'not-configured', address: null },
     }],
     recentWork: [{
       id: '40000000-0000-0000-0000-0000000000a1',
@@ -60,6 +69,7 @@ test('owner console GET is canonical read-only and rejects non-GET', async () =>
       updatedAt: '2026-12-28T12:00:00.000Z',
     }],
     plan: { state: 'not-configured' },
+    ownerWhatsappChannel: { state: 'not-configured' },
   };
   const handler = createHumanSupervisionHandler(baseService(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, consoleService(snapshot));
 
@@ -75,6 +85,8 @@ test('owner console GET is canonical read-only and rejects non-GET', async () =>
   assert.equal(encoded.includes('token'), false);
   assert.equal(encoded.includes('paperclip'), false);
   assert.equal(encoded.includes('stripe'), false);
+  assert.equal(encoded.includes('phone'), false);
+  assert.equal(encoded.includes('auxiliar'), false);
 
   const post = await handler({
     method: 'POST',

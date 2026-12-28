@@ -21,6 +21,16 @@ O **Console do dono v1** (ADR 0443) está disponível em produção desde o depl
 
 A tela é somente leitura: não envia mensagens, não altera dados e não mexe em dinheiro.
 
+### Em revisão (ainda não disponível)
+
+O cartão **Minha funcionária** (ADR 0448) está em revisão, sem merge e sem deploy. Quando chegar a produção, ele mostrará na mesma página inicial:
+
+- nome, função e status em linguagem simples (**Trabalhando** / **Pausada**);
+- o que a funcionária pode fazer e o que ela não faz sem aprovação do dono (desconto, preço especial, prazo de entrega, condição de pagamento e compromisso contratual);
+- o ELUS360 ativo ou não, conforme a projeção já existente do journal;
+- **e-mail da funcionária** e **canal do dono no WhatsApp** sempre como **Em preparação**, nunca como ativo ou conectado, porque não há caixa, número, provedor ou envio real ligados;
+- **auxiliares internos não aparecem** para o dono.
+
 ## O que ainda não está disponível (não prometer)
 
 - Fila unificada de **Aprovações** no app. Ela está pronta para deploy, mas ainda não está em produção; hoje a atenção humana aparece em Trabalho.

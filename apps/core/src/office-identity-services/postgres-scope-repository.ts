@@ -1,11 +1,10 @@
 import type { Pool } from 'pg';
-import type {
-  IdentityServicesOrganizationScope,
-  IdentityServicesScopeRepository,
+import {
+  OFFICE_IDENTITY_SAFE_CATALOG_KEY_RE,
+  OFFICE_IDENTITY_UUID_RE,
+  type IdentityServicesOrganizationScope,
+  type IdentityServicesScopeRepository,
 } from './contracts.js';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SAFE_CATALOG_KEY = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 
 /**
  * Read-only scope resolution under the existing `wandora_core_runtime` RLS
@@ -16,7 +15,7 @@ const SAFE_CATALOG_KEY = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 export function createPostgresIdentityServicesScopeRepository(pool: Pool): IdentityServicesScopeRepository {
   return {
     async resolveOrganizationScope(organizationId: string): Promise<IdentityServicesOrganizationScope | null> {
-      if (typeof organizationId !== 'string' || !UUID_RE.test(organizationId)) return null;
+      if (typeof organizationId !== 'string' || !OFFICE_IDENTITY_UUID_RE.test(organizationId)) return null;
       const client = await pool.connect();
       try {
         await client.query('BEGIN READ ONLY');
@@ -48,8 +47,8 @@ export function createPostgresIdentityServicesScopeRepository(pool: Pool): Ident
         await client.query('COMMIT');
         const catalogKeysByEmployee: Record<string, string> = {};
         for (const row of hires.rows) {
-          if (typeof row.employee_id !== 'string' || !UUID_RE.test(row.employee_id)) continue;
-          if (typeof row.catalog_key !== 'string' || !SAFE_CATALOG_KEY.test(row.catalog_key)) continue;
+          if (typeof row.employee_id !== 'string' || !OFFICE_IDENTITY_UUID_RE.test(row.employee_id)) continue;
+          if (typeof row.catalog_key !== 'string' || !OFFICE_IDENTITY_SAFE_CATALOG_KEY_RE.test(row.catalog_key)) continue;
           catalogKeysByEmployee[row.employee_id] = row.catalog_key;
         }
         return { providerCompanyRef, catalogKeysByEmployee };
