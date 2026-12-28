@@ -14,6 +14,9 @@ import {
 import { useAuth } from '../AuthProvider';
 import {
   loadOwnerConsole,
+  type OwnerConsoleApprovalRequirement,
+  type OwnerConsolePlan,
+  type OwnerConsoleServiceState,
   type OwnerConsoleWorkState,
 } from '../ownerConsole';
 import { workResultPlainText } from '../workResultFormat';
@@ -59,7 +62,28 @@ const shortDate = new Intl.DateTimeFormat('pt-BR', {
 });
 
 function statusLabel(status: 'active' | 'paused'): string {
-  return status === 'active' ? 'Ativa' : 'Pausada';
+  return status === 'active' ? 'Trabalhando' : 'Pausada';
+}
+
+const approvalRequirementLabel: Record<OwnerConsoleApprovalRequirement, string> = {
+  discount: 'Dar desconto',
+  'special-price': 'Fechar preço especial',
+  'delivery-deadline': 'Prometer prazo de entrega',
+  'payment-terms': 'Definir condição de pagamento',
+  contractual: 'Assumir compromisso contratual',
+};
+
+const serviceStateDetail: Record<OwnerConsoleServiceState, string> = {
+  'not-configured': 'Ainda não configurado. Nada real está ligado e nada é enviado.',
+  simulated: 'Modo simulado de teste: sem caixa ou conexão real e sem envio real.',
+  unavailable: 'Não foi possível confirmar agora. Nada foi presumido.',
+};
+
+function planSummaryLabel(state: OwnerConsolePlan): string {
+  if (state === 'active') return 'Ativo';
+  if (state === 'inactive') return 'Desativado';
+  if (state === 'not-configured') return 'Não informado';
+  return 'Indisponível';
 }
 
 function roleLine(role: 'owner' | 'admin' | 'member'): string {
@@ -184,7 +208,7 @@ export function DashboardPage() {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <MetricCard icon={UsersRound} value={String(employees.length)} label="funcionárias digitais" note={activeEmployees ? `${activeEmployees} ativa(s) agora` : 'nenhuma ativa agora'} tone="lime" />
+        <MetricCard icon={UsersRound} value={String(employees.length)} label="funcionárias digitais" note={activeEmployees ? `${activeEmployees} trabalhando agora` : 'ninguém trabalhando agora'} tone="lime" />
         <MetricCard icon={BriefcaseBusiness} value={String(recentWork.length)} label="trabalhos recentes" note="registrados pela equipe" tone="white" />
         <MetricCard icon={CheckCircle2} value={String(pendingApprovals.length)} label="aprovações pendentes" note="esperando sua decisão" tone="sun" />
       </section>
@@ -193,7 +217,7 @@ export function DashboardPage() {
         <div className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-5 wandora-pop sm:p-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">sua funcionária</div>
+              <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">minha funcionária</div>
               <h2 className="wandora-display m-0 mt-2 text-[clamp(1.45rem,2.2vw,2rem)] leading-none">QUEM TRABALHA COM VOCÊ.</h2>
             </div>
             <Link to="/team" className="rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-3 py-2 text-xs font-black wandora-pop-sm wandora-press">
@@ -203,21 +227,76 @@ export function DashboardPage() {
 
           <div className="mt-5 space-y-3">
             {employees.length ? employees.map((employee) => (
-              <div key={employee.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#09090b] bg-[#f8f4e8] p-4">
-                <div className="flex items-center gap-3">
-                  <span className="grid size-11 place-items-center rounded-xl border-2 border-[#09090b] bg-[#ff7a1a] text-white">
-                    <Bot className="size-6" />
-                  </span>
-                  <div>
-                    <div className="font-black">{employee.name}</div>
-                    <div className="text-xs text-[#09090b]/50">
-                      {roleLabel[employee.role]} · trabalha em modo supervisionado
+              <div key={employee.id} className="space-y-4 rounded-2xl border-2 border-[#09090b] bg-[#f8f4e8] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-11 place-items-center rounded-xl border-2 border-[#09090b] bg-[#ff7a1a] text-white">
+                      <Bot className="size-6" />
+                    </span>
+                    <div>
+                      <div className="font-black">{employee.name}</div>
+                      <div className="text-xs text-[#09090b]/50">
+                        {roleLabel[employee.role]} · trabalha em modo supervisionado
+                      </div>
                     </div>
                   </div>
+                  <span className={`rounded-full border-2 border-[#09090b] px-3 py-1 text-[10px] font-black uppercase tracking-[0.08em] ${employee.status === 'active' ? 'bg-[#d2e823]' : 'bg-white'}`}>
+                    {statusLabel(employee.status)}
+                  </span>
                 </div>
-                <span className={`rounded-full border-2 border-[#09090b] px-3 py-1 text-[10px] font-black uppercase tracking-[0.08em] ${employee.status === 'active' ? 'bg-[#d2e823]' : 'bg-white'}`}>
-                  {statusLabel(employee.status)}
-                </span>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border-2 border-[#09090b]/15 bg-white p-3">
+                    <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">o que ela pode fazer</div>
+                    <ul className="m-0 mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-[#09090b]/65">
+                      <li>Ler o que o cliente escreve e organizar o atendimento comercial.</li>
+                      <li>Preparar respostas e propostas para você revisar.</li>
+                      <li>Trabalhar em modo supervisionado, com você decidindo o que precisa de aprovação.</li>
+                    </ul>
+                  </div>
+                  <div className="rounded-xl border-2 border-[#09090b]/15 bg-white p-3">
+                    <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">o que ela não faz sem sua aprovação</div>
+                    {employee.approvalRequiredFor === null ? (
+                      <p className="m-0 mt-2 text-xs leading-5 text-[#09090b]/60">
+                        Não foi possível confirmar agora quais assuntos precisam da sua aprovação.
+                      </p>
+                    ) : employee.approvalRequiredFor.length === 0 ? (
+                      <p className="m-0 mt-2 text-xs leading-5 text-[#09090b]/60">
+                        Nenhum assunto de aprovação foi informado agora.
+                      </p>
+                    ) : (
+                      <ul className="m-0 mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-[#09090b]/65">
+                        {employee.approvalRequiredFor.map((requirement) => (
+                          <li key={requirement}>{approvalRequirementLabel[requirement]}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                <dl className="m-0 grid gap-2 rounded-xl border-2 border-[#09090b]/15 bg-white p-3 text-xs sm:grid-cols-3">
+                  <div>
+                    <dt className="wandora-mono text-[9px] font-black text-[#09090b]/40">ELUS360</dt>
+                    <dd className="m-0 mt-1 font-black text-[#09090b]">{planSummaryLabel(data.plan.state)}</dd>
+                  </div>
+                  <div>
+                    <dt className="wandora-mono text-[9px] font-black text-[#09090b]/40">e-mail da funcionária</dt>
+                    <dd className="m-0 mt-1 font-black text-[#09090b]">Em preparação</dd>
+                    <dd className="m-0 mt-1 leading-5 text-[#09090b]/55">
+                      {serviceStateDetail[employee.mailbox.state]}
+                      {employee.mailbox.state === 'simulated' && employee.mailbox.address
+                        ? ` Endereço de teste: ${employee.mailbox.address}`
+                        : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="wandora-mono text-[9px] font-black text-[#09090b]/40">canal do dono no WhatsApp</dt>
+                    <dd className="m-0 mt-1 font-black text-[#09090b]">Em preparação</dd>
+                    <dd className="m-0 mt-1 leading-5 text-[#09090b]/55">
+                      {serviceStateDetail[data.ownerWhatsappChannel.state]}
+                    </dd>
+                  </div>
+                </dl>
               </div>
             )) : (
               <p className="m-0 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm text-[#09090b]/50">

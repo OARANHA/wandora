@@ -56,6 +56,14 @@ function payloadFor(orgId, label) {
       role: 'commercial-assistant',
       status: 'active',
       autonomy: 'supervised',
+      approvalRequiredFor: [
+        'discount',
+        'special-price',
+        'delivery-deadline',
+        'payment-terms',
+        'contractual',
+      ],
+      mailbox: { state: 'simulated', address: `ana-${label.toLowerCase()}@simulado.wandora.invalid` },
     }],
     recentWork: [{
       id: `40000000-0000-0000-0000-0000000000${label.toLowerCase()}1`,
@@ -74,6 +82,7 @@ function payloadFor(orgId, label) {
       updatedAt: '2026-12-28T12:00:00.000Z',
     }],
     plan: { state: 'not-configured' },
+    ownerWhatsappChannel: { state: 'simulated' },
   };
 }
 
@@ -91,6 +100,9 @@ assert(data.employees.length === 1 && data.employees[0]?.name === 'Ana A', 'owne
 assert(data.recentWork.length === 1 && data.recentWork[0]?.title === 'Trabalho A', 'owner_console_work_missing');
 assert(data.pendingApprovals.length === 1 && data.pendingApprovals[0]?.contactLabel === 'Cliente A', 'owner_console_approval_missing');
 assert(data.plan.state === 'not-configured', 'owner_console_plan_must_fail_closed');
+assert(data.employees[0]?.approvalRequiredFor?.length === 5, 'owner_console_approval_requirements_missing');
+assert(data.employees[0]?.mailbox?.state === 'simulated', 'owner_console_mailbox_state_missing');
+assert(data.ownerWhatsappChannel.state === 'simulated', 'owner_console_channel_state_missing');
 assert(!JSON.stringify(data).includes('Empresa B'), 'owner_console_cross_company_leak');
 
 await expectRejects(
@@ -127,6 +139,61 @@ assert(unavailablePlan.plan.state === 'unavailable', 'owner_console_unavailable_
 const inactivePlan = normalizeOwnerConsole({ ...payloadFor(ORG_A, 'A'), plan: { state: 'inactive' } }, ORG_A);
 assert(inactivePlan.plan.state === 'inactive', 'owner_console_inactive_plan_must_be_accepted');
 
+const missingServices = normalizeOwnerConsole({
+  ...payloadFor(ORG_A, 'A'),
+  employees: [{
+    ...payloadFor(ORG_A, 'A').employees[0],
+    approvalRequiredFor: undefined,
+    mailbox: undefined,
+  }],
+  ownerWhatsappChannel: undefined,
+}, ORG_A);
+assert(missingServices.employees[0]?.approvalRequiredFor === null, 'owner_console_approval_missing_must_fail_closed');
+assert(missingServices.employees[0]?.mailbox.state === 'unavailable', 'owner_console_mailbox_missing_must_fail_closed');
+assert(missingServices.ownerWhatsappChannel.state === 'unavailable', 'owner_console_channel_missing_must_fail_closed');
+
+const invalidServices = normalizeOwnerConsole({
+  ...payloadFor(ORG_A, 'A'),
+  employees: [{
+    ...payloadFor(ORG_A, 'A').employees[0],
+    approvalRequiredFor: ['discount', 'invented-commitment'],
+    mailbox: { state: 'active', address: 'ana@example.com' },
+  }],
+  ownerWhatsappChannel: { state: 'connected' },
+}, ORG_A);
+assert(invalidServices.employees[0]?.approvalRequiredFor === null, 'owner_console_unknown_approval_must_fail_closed');
+assert(invalidServices.employees[0]?.mailbox.state === 'unavailable', 'owner_console_real_mailbox_must_fail_closed');
+assert(invalidServices.employees[0]?.mailbox.address === null, 'owner_console_real_mailbox_address_leak');
+assert(invalidServices.ownerWhatsappChannel.state === 'unavailable', 'owner_console_connected_channel_must_fail_closed');
+
+const simulatedRealDomain = normalizeOwnerConsole({
+  ...payloadFor(ORG_A, 'A'),
+  employees: [{
+    ...payloadFor(ORG_A, 'A').employees[0],
+    mailbox: { state: 'simulated', address: 'ana@example.com' },
+  }],
+}, ORG_A);
+assert(simulatedRealDomain.employees[0]?.mailbox.state === 'unavailable', 'owner_console_simulated_real_domain_must_fail_closed');
+assert(!JSON.stringify(simulatedRealDomain).includes('ana@example.com'), 'owner_console_real_domain_leak');
+
+const auxiliaryDropped = normalizeOwnerConsole({
+  ...payloadFor(ORG_A, 'A'),
+  employees: [
+    ...payloadFor(ORG_A, 'A').employees,
+    {
+      id: '30000000-0000-0000-0000-0000000000c1',
+      name: 'Auxiliar interno',
+      role: 'auxiliary',
+      status: 'active',
+      autonomy: 'supervised',
+      approvalRequiredFor: [],
+      mailbox: { state: 'not-configured', address: null },
+    },
+  ],
+}, ORG_A);
+assert(auxiliaryDropped.employees.length === 1, 'owner_console_auxiliary_must_not_appear');
+assert(!JSON.stringify(auxiliaryDropped).includes('Auxiliar interno'), 'owner_console_auxiliary_leak');
+
 const cleaned = normalizeOwnerConsole({
   ...payloadFor(ORG_A, 'A'),
   recentWork: [...payloadFor(ORG_A, 'A').recentWork, payloadFor(ORG_B, 'B').recentWork[0]],
@@ -142,7 +209,20 @@ assert(cleaned.pendingApprovals.length <= 20, 'owner_console_approval_bounds_mis
 
 for (const required of [
   'painel do dono · somente leitura',
-  'sua funcionária',
+  'minha funcionária',
+  'Trabalhando',
+  'Pausada',
+  'o que ela pode fazer',
+  'o que ela não faz sem sua aprovação',
+  'Dar desconto',
+  'Fechar preço especial',
+  'Prometer prazo de entrega',
+  'Definir condição de pagamento',
+  'Assumir compromisso contratual',
+  'Em preparação',
+  'e-mail da funcionária',
+  'canal do dono no WhatsApp',
+  'planSummaryLabel(data.plan.state)',
   'o que ela fez',
   'aprovações pendentes',
   'plano e ELUS360',
@@ -161,6 +241,10 @@ for (const required of [
 ]) {
   assert(dashboard.includes(required), `owner_console_required_copy_missing:${required}`);
 }
+
+assert((dashboard.match(/Em preparação/g) ?? []).length >= 2, 'owner_console_services_preparing_label_missing');
+assert(!dashboard.toLowerCase().includes('auxiliar'), 'owner_console_auxiliary_section_forbidden');
+assert(!dashboard.includes('>Conectado<'), 'owner_console_connected_label_forbidden');
 
 for (const forbidden of [
   'contrato atual',

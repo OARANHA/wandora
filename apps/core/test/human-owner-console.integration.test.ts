@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import { HumanAuthError, type HumanTokenVerifier } from '../src/human-auth/es256-jwks.js';
 import { HumanAccessError, HumanSupervisionReadService } from '../src/supervision/human-read.js';
 import { HumanOwnerConsoleReadService } from '../src/supervision/human-owner-console.js';
+import { createOwnerConsoleServicesProjection } from '../src/supervision/owner-console-services.js';
 
 const ORG_A = '00000000-0000-4000-8000-0000000000a1';
 const ORG_B = '00000000-0000-4000-8000-0000000000b1';
@@ -138,7 +139,17 @@ async function assertScopeReset(): Promise<void> {
 test('owner console returns only the selected company and never invents plan or sensitive fields', async () => {
   await resetFixture();
   const humanRead = new HumanSupervisionReadService(runtimePool, verifier());
-  const service = new HumanOwnerConsoleReadService(runtimePool, humanRead);
+  const servicesProjection = createOwnerConsoleServicesProjection({
+    mailboxSource: {
+      listSimulatedMailboxes: () => [
+        { organizationId: ORG_A, employeeId: EMP_A, address: 'ana@simulado.wandora.invalid', status: 'simulated' },
+        { organizationId: ORG_B, employeeId: EMP_B, address: 'segredo@simulado.wandora.invalid', status: 'simulated' },
+        { organizationId: ORG_A, employeeId: EMP_B, address: 'vazamento@simulado.wandora.invalid', status: 'simulated' },
+      ],
+    },
+    ownerChannelSource: { listActiveSimulatedOrganizationIds: () => [ORG_A] },
+  });
+  const service = new HumanOwnerConsoleReadService(runtimePool, humanRead, undefined, servicesProjection);
   const snapshot = await service.getOwnerConsole('Bearer valid', ORG_A);
 
   assert.deepEqual(snapshot.company, { id: ORG_A, name: 'Empresa A', role: 'owner' });
@@ -148,6 +159,14 @@ test('owner console returns only the selected company and never invents plan or 
     role: 'commercial-assistant',
     status: 'active',
     autonomy: 'supervised',
+    approvalRequiredFor: [
+      'discount',
+      'special-price',
+      'delivery-deadline',
+      'payment-terms',
+      'contractual',
+    ],
+    mailbox: { state: 'simulated', address: 'ana@simulado.wandora.invalid' },
   }]);
   assert.equal(snapshot.recentWork.length, 1);
   assert.equal(snapshot.recentWork[0]?.title, 'Resumo da empresa A');
@@ -158,11 +177,13 @@ test('owner console returns only the selected company and never invents plan or 
   assert.equal(snapshot.pendingApprovals[0]?.contactLabel, 'Cliente A');
   assert.equal(snapshot.pendingApprovals[0]?.proposalSummary, 'Resposta segura da empresa A');
   assert.deepEqual(snapshot.plan, { state: 'not-configured' });
+  assert.deepEqual(snapshot.ownerWhatsappChannel, { state: 'simulated' });
 
   const encoded = JSON.stringify(snapshot);
   for (const forbidden of [
     'Empresa B', 'Ana B', 'Segredo da empresa B', 'Cliente B', 'company-b', 'agent-b',
     'run-b', 'exec-b', 'Stripe', 'stripe', 'secret', 'token', 'paperclip',
+    'segredo@simulado', 'vazamento@simulado', '+55',
   ]) {
     assert.equal(encoded.includes(forbidden), false, `owner console leaked ${forbidden}`);
   }

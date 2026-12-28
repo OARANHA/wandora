@@ -30,6 +30,7 @@ import { HumanSupervisionReadService } from '../supervision/human-read.js';
 import { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
 import { HumanOfficeConnectionsReadService } from '../supervision/human-office-connections.js';
 import { OwnerConsoleElus360FileProjection, ownerConsoleElus360StateFileFromEnv } from '../supervision/owner-console-plan.js';
+import { createOwnerConsoleServicesProjectionFromEnv } from '../supervision/owner-console-services.js';
 import { HumanSendProposalService } from '../supervision/human-send-proposal.js';
 import {
   PaperclipApprovalService,
@@ -225,8 +226,14 @@ const ownerConsoleElus360StateFile = ownerConsoleElus360StateFileFromEnv(process
 const ownerConsolePlanProjection = ownerConsoleElus360StateFile
   ? new OwnerConsoleElus360FileProjection(ownerConsoleElus360StateFile)
   : undefined;
+const ownerConsoleServicesProjection = createOwnerConsoleServicesProjectionFromEnv(process.env);
 const humanOwnerConsoleService = pool && humanReadService
-  ? new HumanOwnerConsoleReadService(pool, humanReadService, ownerConsolePlanProjection)
+  ? new HumanOwnerConsoleReadService(
+      pool,
+      humanReadService,
+      ownerConsolePlanProjection,
+      ownerConsoleServicesProjection,
+    )
   : undefined;
 const ownerWhatsappSimulated = (() => {
   try {

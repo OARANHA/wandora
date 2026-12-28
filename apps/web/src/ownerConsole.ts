@@ -1,9 +1,25 @@
+export type OwnerConsoleApprovalRequirement =
+  | 'discount'
+  | 'special-price'
+  | 'delivery-deadline'
+  | 'payment-terms'
+  | 'contractual';
+
+export type OwnerConsoleServiceState = 'not-configured' | 'simulated' | 'unavailable';
+
+export type OwnerConsoleEmployeeMailbox = {
+  state: OwnerConsoleServiceState;
+  address: string | null;
+};
+
 export type OwnerConsoleEmployee = {
   id: string;
   name: string;
   role: 'commercial-assistant';
   status: 'active' | 'paused';
   autonomy: 'supervised';
+  approvalRequiredFor: OwnerConsoleApprovalRequirement[] | null;
+  mailbox: OwnerConsoleEmployeeMailbox;
 };
 
 export type OwnerConsoleWorkState =
@@ -44,6 +60,7 @@ export type OwnerConsoleData = {
   recentWork: OwnerConsoleWorkItem[];
   pendingApprovals: OwnerConsolePendingApproval[];
   plan: { state: OwnerConsolePlan };
+  ownerWhatsappChannel: { state: OwnerConsoleServiceState };
 };
 
 const WORK_STATES = new Set<OwnerConsoleWorkState>([
@@ -54,6 +71,22 @@ const WORK_STATES = new Set<OwnerConsoleWorkState>([
   'review-ready',
   'execution-uncertain',
 ]);
+
+const APPROVAL_REQUIREMENTS = new Set<OwnerConsoleApprovalRequirement>([
+  'discount',
+  'special-price',
+  'delivery-deadline',
+  'payment-terms',
+  'contractual',
+]);
+
+const SERVICE_STATES = new Set<OwnerConsoleServiceState>([
+  'not-configured',
+  'simulated',
+  'unavailable',
+]);
+
+const SIMULATED_MAILBOX_ADDRESS = /^[a-z0-9][a-z0-9._-]{0,63}@simulado\.wandora\.invalid$/;
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -71,6 +104,48 @@ function asText(value: unknown, maxLength = 4_000): string | null {
 function asIsoDate(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 40 || Number.isNaN(Date.parse(value))) return null;
   return value;
+}
+
+function normalizeApprovalRequirements(value: unknown): OwnerConsoleApprovalRequirement[] | null {
+  if (!Array.isArray(value) || value.length > 10) return null;
+  const requirements: OwnerConsoleApprovalRequirement[] = [];
+  for (const raw of value) {
+    if (typeof raw !== 'string' || !APPROVAL_REQUIREMENTS.has(raw as OwnerConsoleApprovalRequirement)) {
+      return null;
+    }
+    const requirement = raw as OwnerConsoleApprovalRequirement;
+    if (!requirements.includes(requirement)) requirements.push(requirement);
+  }
+  return requirements;
+}
+
+function normalizeServiceState(value: unknown): OwnerConsoleServiceState {
+  return typeof value === 'string' && SERVICE_STATES.has(value as OwnerConsoleServiceState)
+    ? value as OwnerConsoleServiceState
+    : 'unavailable';
+}
+
+function normalizeMailbox(value: unknown): OwnerConsoleEmployeeMailbox {
+  if (!isPlainObject(value)) return { state: 'unavailable', address: null };
+  if (Object.keys(value).some((key) => key !== 'state' && key !== 'address')) {
+    return { state: 'unavailable', address: null };
+  }
+  const state = normalizeServiceState(value.state);
+  if (state !== 'simulated') {
+    if (value.address != null) return { state: 'unavailable', address: null };
+    return { state, address: null };
+  }
+  const address = asText(value.address, 200);
+  if (!address || !SIMULATED_MAILBOX_ADDRESS.test(address)) {
+    return { state: 'unavailable', address: null };
+  }
+  return { state: 'simulated', address };
+}
+
+function normalizeOwnerWhatsappChannel(value: unknown): { state: OwnerConsoleServiceState } {
+  if (!isPlainObject(value)) return { state: 'unavailable' };
+  if (Object.keys(value).some((key) => key !== 'state')) return { state: 'unavailable' };
+  return { state: normalizeServiceState(value.state) };
 }
 
 /**
@@ -114,7 +189,15 @@ export function normalizeOwnerConsole(payload: unknown, expectedOrganizationId: 
       || (status !== 'active' && status !== 'paused')
     ) continue;
     employeeIds.add(id);
-    employees.push({ id, name, role: 'commercial-assistant', status, autonomy: 'supervised' });
+    employees.push({
+      id,
+      name,
+      role: 'commercial-assistant',
+      status,
+      autonomy: 'supervised',
+      approvalRequiredFor: normalizeApprovalRequirements(raw.approvalRequiredFor),
+      mailbox: normalizeMailbox(raw.mailbox),
+    });
   }
 
   const recentWork: OwnerConsoleWorkItem[] = [];
@@ -170,6 +253,7 @@ export function normalizeOwnerConsole(payload: unknown, expectedOrganizationId: 
       (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
     ),
     plan: { state: planState },
+    ownerWhatsappChannel: normalizeOwnerWhatsappChannel(payload.ownerWhatsappChannel),
   };
 }
 

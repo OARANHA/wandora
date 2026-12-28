@@ -1,9 +1,22 @@
 import type { Pool, PoolClient } from 'pg';
+import {
+  EMPLOYEE_APPROVAL_COMMITMENTS,
+  type EmployeeApprovalCommitment,
+} from '../ana/policy.js';
+import { isOfficeIdentitySimulatedAddress } from '../office-identity-services/contracts.js';
 import type { DigitalEmployeeWorkState } from '../organization-adapter/contracts.js';
 import {
   HumanAccessError,
   type HumanSupervisionReadService,
 } from './human-read.js';
+import {
+  isOwnerConsoleServiceState,
+  type OwnerConsoleEmployeeMailbox,
+  type OwnerConsoleIdentityServices,
+  type OwnerConsoleOwnerWhatsappChannel,
+  type OwnerConsoleServicesProjection,
+  type OwnerConsoleServiceState,
+} from './owner-console-services.js';
 
 export type OwnerConsoleEmployee = {
   id: string;
@@ -11,6 +24,8 @@ export type OwnerConsoleEmployee = {
   role: 'commercial-assistant';
   status: 'active' | 'paused';
   autonomy: 'supervised';
+  approvalRequiredFor: EmployeeApprovalCommitment[];
+  mailbox: OwnerConsoleEmployeeMailbox;
 };
 
 export type OwnerConsoleWorkItem = {
@@ -47,6 +62,7 @@ export type OwnerConsoleSnapshot = {
   recentWork: OwnerConsoleWorkItem[];
   pendingApprovals: OwnerConsolePendingApproval[];
   plan: OwnerConsolePlan;
+  ownerWhatsappChannel: OwnerConsoleOwnerWhatsappChannel;
 };
 
 type EmployeeRow = {
@@ -85,6 +101,40 @@ const WORK_STATE_BY_STATUS: Record<string, DigitalEmployeeWorkState> = {
   execution_uncertain: 'execution-uncertain',
 };
 
+function normalizeServiceState(value: unknown): OwnerConsoleServiceState {
+  return isOwnerConsoleServiceState(value) ? value : 'unavailable';
+}
+
+function normalizeMailbox(value: unknown): OwnerConsoleEmployeeMailbox {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { state: 'unavailable', address: null };
+  }
+  const record = value as Record<string, unknown>;
+  const state = normalizeServiceState(record.state);
+  if (state !== 'simulated') return { state, address: null };
+  if (!isOfficeIdentitySimulatedAddress(record.address)) {
+    return { state: 'unavailable', address: null };
+  }
+  return { state: 'simulated', address: record.address };
+}
+
+function normalizeOwnerChannel(value: unknown): OwnerConsoleOwnerWhatsappChannel {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { state: 'unavailable' };
+  }
+  return { state: normalizeServiceState((value as Record<string, unknown>).state) };
+}
+
+function fallbackIdentityServices(employeeIds: string[]): OwnerConsoleIdentityServices {
+  return {
+    mailboxes: new Map(employeeIds.map((employeeId) => [employeeId, {
+      state: 'unavailable' as const,
+      address: null,
+    }])),
+    ownerWhatsappChannel: { state: 'unavailable' },
+  };
+}
+
 function summaryPreview(value: string | null, maxLength: number): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.replace(/\s+/g, ' ').trim();
@@ -107,6 +157,7 @@ export class HumanOwnerConsoleReadService {
     private readonly pool: Pool,
     private readonly humanRead: HumanSupervisionReadService,
     private readonly planProjection?: OwnerConsolePlanProjection,
+    private readonly servicesProjection?: OwnerConsoleServicesProjection,
   ) {}
 
   async getOwnerConsole(
@@ -150,7 +201,7 @@ export class HumanOwnerConsoleReadService {
           LIMIT 50`,
         [organizationId],
       );
-      const employees: OwnerConsoleEmployee[] = [];
+      const visibleEmployees: Array<Omit<OwnerConsoleEmployee, 'approvalRequiredFor' | 'mailbox'>> = [];
       for (const row of employeeResult.rows) {
         if (
           row.role !== 'commercial-assistant'
@@ -159,7 +210,7 @@ export class HumanOwnerConsoleReadService {
           || !row.id
           || !row.display_name?.trim()
         ) continue;
-        employees.push({
+        visibleEmployees.push({
           id: row.id,
           name: row.display_name.trim(),
           role: 'commercial-assistant',
@@ -167,6 +218,24 @@ export class HumanOwnerConsoleReadService {
           autonomy: 'supervised',
         });
       }
+
+      const employeeIds = visibleEmployees.map((employee) => employee.id);
+      let identityServices: OwnerConsoleIdentityServices;
+      if (this.servicesProjection) {
+        try {
+          identityServices = await this.servicesProjection.resolve(organizationId, employeeIds);
+        } catch {
+          identityServices = fallbackIdentityServices(employeeIds);
+        }
+      } else {
+        identityServices = fallbackIdentityServices(employeeIds);
+      }
+      const employees: OwnerConsoleEmployee[] = visibleEmployees.map((employee) => ({
+        ...employee,
+        approvalRequiredFor: [...EMPLOYEE_APPROVAL_COMMITMENTS],
+        mailbox: normalizeMailbox(identityServices.mailboxes.get(employee.id)),
+      }));
+      const ownerWhatsappChannel = normalizeOwnerChannel(identityServices.ownerWhatsappChannel);
 
       const workResult = await client.query<WorkRow>(
         `SELECT w.id::text AS id,
@@ -265,6 +334,7 @@ export class HumanOwnerConsoleReadService {
         recentWork,
         pendingApprovals,
         plan,
+        ownerWhatsappChannel,
       };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
