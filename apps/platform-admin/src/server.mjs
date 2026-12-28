@@ -1342,6 +1342,10 @@ const ADMIN_PAGE = `<!doctype html>
         approveBtn.type = 'button'; approveBtn.style.marginTop = '10px';
         approveBtn.onclick = function (a) { return function () { approvePending(company, a); }; }(approval);
         card.appendChild(approveBtn);
+        var rejectBtn = el('button', 'btn small', 'Recusar escrita');
+        rejectBtn.type = 'button'; rejectBtn.style.marginTop = '10px'; rejectBtn.style.marginLeft = '8px';
+        rejectBtn.onclick = function (a) { return function () { rejectPending(company, a); }; }(approval);
+        card.appendChild(rejectBtn);
       }
       approvalsPanel.appendChild(card);
     });
@@ -1647,6 +1651,20 @@ const ADMIN_PAGE = `<!doctype html>
     body.appendChild(el('p', '', (next ? 'Ligar' : 'Desligar') + ' o conector "' + connector.name + '" em ' + company.name + '? A ação fica registrada na auditoria.'));
     openModal(next ? 'Ligar conector' : 'Desligar conector', body, next ? 'Ligar conector' : 'Desligar conector', !next, function () {
       return postAction('internal/v1/platform/actions/connector-enabled', { connectionId: connector.id, enabled: next }, next ? 'Conector ligado e auditado.' : 'Conector desligado e auditado.');
+    });
+  }
+
+  function rejectPending(company, approval) {
+    var body = el('div', '');
+    body.appendChild(el('p', '', 'Recusar a escrita pendente "' + (approval.title || approval.type || 'aprovação') + '" em ' + company.name + '? Nada será gravado nem executado; a decisão fica auditada.'));
+    var note = el('textarea');
+    note.rows = 3; note.placeholder = 'Nota de decisão (opcional)'; note.maxLength = 4000;
+    body.appendChild(modalField('Nota de decisão', note));
+    openModal('Recusar escrita pendente', body, 'Recusar escrita', false, function () {
+      return postAction('internal/v1/platform/actions/approval-reject', {
+        approvalId: approval.id,
+        decisionNote: note.value.trim() || null
+      }, 'Escrita recusada e auditada.');
     });
   }
 
@@ -2024,6 +2042,12 @@ export function createPlatformAdminServer(config, options = {}) {
           decisionNote: body.decisionNote ?? null,
           aranhaConfirmed: body.aranhaConfirmed === true,
         });
+      } else if (actionName === 'approval-reject') {
+        outcome = await actionService.rejectApproval({
+          actor,
+          approvalId: body.approvalId,
+          decisionNote: body.decisionNote ?? null,
+        });
       } else if (actionName === 'elus360-checkout') {
         outcome = await actionService.createElus360Checkout({
           actor,
@@ -2182,7 +2206,7 @@ export function createPlatformAdminServer(config, options = {}) {
       const actor = await authorize(request, response);
       if (!actor) return;
       const actionName = url.pathname.slice('/internal/v1/platform/actions/'.length);
-      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'elus360-checkout', 'company-package', 'company-plugin'].includes(actionName)) {
+      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'approval-reject', 'elus360-checkout', 'company-package', 'company-plugin'].includes(actionName)) {
         json(response, 404, { error: 'not-found' });
         return;
       }

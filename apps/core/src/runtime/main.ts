@@ -20,6 +20,10 @@ import { HumanStarterWorkforceReadinessService } from '../supervision/human-star
 import { HumanGroundingService } from '../supervision/human-grounding.js';
 import { HumanSupervisionReadService } from '../supervision/human-read.js';
 import { HumanSendProposalService } from '../supervision/human-send-proposal.js';
+import {
+  PaperclipApprovalService,
+  createPaperclipApprovalsClient,
+} from '../supervision/paperclip-approvals.js';
 import { loadRuntimeConfig } from './config.js';
 import { createGatewayIngressHandler } from './gateway-ingress.js';
 import { createHumanSupervisionHandler } from './human-supervision.js';
@@ -172,6 +176,17 @@ const humanSendProposalService = pool && humanVerifier && config.humanSendPropos
     )
   : undefined;
 
+const paperclipApprovalService = pool && humanVerifier && config.paperclipApprovals
+  ? new PaperclipApprovalService(
+      pool,
+      humanVerifier,
+      createPaperclipApprovalsClient({
+        apiBase: config.paperclipApprovals.apiBase,
+        operatorToken: config.paperclipApprovals.operatorToken,
+      }),
+    )
+  : undefined;
+
 const humanDigitalEmployeeHireService = pool
   && humanVerifier
   && config.humanDigitalEmployeeHire
@@ -208,6 +223,7 @@ const handleHumanSupervision = humanReadService
       companyRegistryLookup,
       humanStarterWorkforceReadinessService,
       humanDigitalEmployeeDevelopmentService,
+      paperclipApprovalService,
     )
   : undefined;
 
@@ -230,6 +246,7 @@ server.listen(config.port, '0.0.0.0', () => {
     humanApi: Boolean(handleHumanSupervision),
     customerCompanyOnboarding: Boolean(humanCompanyProfileService),
     humanSendProposal: Boolean(humanSendProposalService),
+    paperclipApprovals: Boolean(paperclipApprovalService),
     humanDigitalEmployeeHire: Boolean(humanDigitalEmployeeHireService),
     humanDigitalEmployeeActivation: Boolean(humanDigitalEmployeeActivationService),
     humanDigitalEmployeeWork: Boolean(humanDigitalEmployeeWorkService),
