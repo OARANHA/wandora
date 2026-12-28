@@ -26,6 +26,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify Evolution Manager has no public Traefik route
+        shell: bash
+        run: |
+          set -euo pipefail
+          # ADR 0439: the Evolution Manager is loopback-only. The internal
+          # messaging path must stay on http://wandora-evolution:8080 and no
+          # dynamic Traefik file may publish the Manager hostname publicly.
+          test ! -e infra/stacks/traefik/dynamic/manager.yml
+          if grep -R -F 'Host(`manager.wandora.com.br`)' infra/stacks/traefik/dynamic; then
+            echo 'public Evolution Manager router is forbidden (ADR 0439)' >&2
+            exit 1
+          fi
+          grep -q 'WANDORA_EVOLUTION_BASE_URL: http://wandora-evolution:8080' infra/stacks/messaging-gateway/compose.outbound-evolution.yaml
+
       - name: Resolve container secret GID
         shell: bash
         run: echo "WANDORA_CI_CONTAINER_SECRET_GID=$(id -g)" >> "$GITHUB_ENV"

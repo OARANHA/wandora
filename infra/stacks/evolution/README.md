@@ -35,11 +35,16 @@ Never paste live secrets into documentation, issues, PRs, logs or chat transcrip
 
 ## Operator Manager
 
-`https://manager.wandora.com.br` is an operator-only hostname routed by Traefik. The DNS record is Cloudflare-proxied. Evolution still requires its API key for privileged requests.
+The Manager has **no public Traefik route** (ADR 0439). `manager.wandora.com.br` is no longer routed, so the UI and API are not reachable from the internet; the Cloudflare DNS record can be removed by the operator at any time. No public hostname is required for the internal consumer path.
 
-Cloudflare Access is the preferred additional edge gate before this surface is considered production-hardened.
+Operator access stays on the VPS loopback only:
 
-Evolution 2.3.7 rejects requests whose `Origin` is not allow-listed and also rejects some server-to-server requests that omit `Origin`. The Traefik Manager route injects the canonical Manager origin. Wandora's Evolution transport sends the Wandora application origin on internal provider calls for the same reason.
+- SSH tunnel to the loopback port already published by the container: `ssh -N -L 18081:127.0.0.1:8081 <operator>@<vps>`, then open `http://127.0.0.1:18081/manager`. The local port `18081` is already in `CORS_ORIGIN`;
+- or local diagnostics on the VPS at `http://127.0.0.1:8081`.
+
+Evolution still requires its API key for privileged requests. Never put the key in a URL, chat, log or Git. The internal path (`wandora-messaging-gateway` -> `http://wandora-evolution:8080`) and the private per-instance webhook do not depend on the old public hostname.
+
+Evolution 2.3.7 rejects requests whose `Origin` is not allow-listed and also rejects some server-to-server requests that omit `Origin`. Wandora's Evolution transport sends the Wandora application origin on internal provider calls; the Manager tunnel uses the loopback origin that is already allow-listed.
 
 ## WhatsApp pairing
 
@@ -79,7 +84,7 @@ This is a validated laboratory provider path, not a production-complete messagin
 - tenant-scoped connection resolution and authorization in Wandora Core;
 - production observability and alerting;
 - backup/restore procedure for provider state;
-- Cloudflare Access for the Manager surface;
+- Manager surface stays loopback-only (public route removed; ADR 0439); do not re-add a public router without an explicit edge gate decision;
 - documented provider reconnect/re-pair operational procedure.
 
 ## License notice
