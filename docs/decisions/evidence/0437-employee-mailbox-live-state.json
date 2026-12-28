@@ -1,0 +1,115 @@
+{
+  "schema": "wandora.employee-mailbox-phase1-evidence/v1",
+  "capturedAt": "2026-12-28T10:38:00Z",
+  "baseMain": "2e54f00fee05b81b073e93eae45a111219c315ef",
+  "paperclip": {
+    "version": "v2026.1221.0",
+    "commit": "f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7",
+    "liveReadMethod": "read-only SELECT against wandora-paperclip embedded database; no write"
+  },
+  "liveCompany": {
+    "companyId": "b98e1128-54df-42ce-ac38-823162af3741",
+    "name": "Wandora",
+    "agents": [
+      {
+        "name": "Ana",
+        "role": "ceo",
+        "status": "idle",
+        "adapterType": "wandora_mastra",
+        "permissions": { "canCreateAgents": true, "canCreateSkills": true }
+      },
+      {
+        "name": "General",
+        "role": "general",
+        "status": "paused",
+        "adapterType": "process",
+        "permissions": { "canAssignTasks": false, "canCreateAgents": false, "canCreateSkills": true }
+      },
+      {
+        "name": "Vendas",
+        "role": "general",
+        "status": "paused",
+        "adapterType": "process",
+        "permissions": { "canAssignTasks": false, "canCreateAgents": false, "canCreateSkills": true }
+      }
+    ],
+    "toolConnections": [
+      { "name": "Wandora ELUS360 Read-Only V1", "transport": "local_stdio", "status": "active", "enabled": true, "health": "ok" },
+      { "name": "ELUS360", "transport": "plugin", "status": "active", "enabled": true, "health": "ok" },
+      { "name": "Stripe for the organization", "transport": "mcp_remote", "status": "active", "enabled": true, "health": "ok" }
+    ],
+    "email": {
+      "email_endpoints": 0,
+      "email_sends": 0,
+      "email_messages": 0,
+      "companySecretsMatchingMail": 0,
+      "emailToolConnections": 0,
+      "discoveredEmailCatalogEntries": 0
+    }
+  },
+  "emailCatalogInPinnedSource": {
+    "appDefinitionFiles": 130,
+    "emailRelated": [
+      {
+        "slug": "agentmail",
+        "methods": ["email-agent"],
+        "purpose": "channel",
+        "transport": "rest_api",
+        "auth": "api_key",
+        "riskTier": "S3",
+        "ownershipModes": ["customer"],
+        "requiredResourceFilters": ["inbox"]
+      },
+      {
+        "slug": "resend",
+        "methods": ["mcp-oauth"],
+        "transport": "mcp_remote",
+        "auth": "oauth",
+        "riskTier": "S4",
+        "scopesHint": ["full_access"]
+      },
+      {
+        "slug": "gmail",
+        "methods": [
+          { "key": "paperclip-read", "riskTier": "S3" },
+          { "key": "customer-read-oauth", "riskTier": "S3" },
+          { "key": "paperclip-draft", "riskTier": "S4" },
+          { "key": "customer-draft-oauth", "riskTier": "S4" },
+          { "key": "paperclip-archive", "riskTier": "S4" },
+          { "key": "customer-archive-oauth", "riskTier": "S4" }
+        ]
+      }
+    ],
+    "nativeEmailRoutesInPinnedSource": [
+      "GET /companies/:companyId/email/connections",
+      "POST /companies/:companyId/email/connections",
+      "POST /companies/:companyId/email/connections/:connectionId/inspect",
+      "POST /companies/:companyId/email/connections/:connectionId/check-address",
+      "GET /companies/:companyId/email/inboxes",
+      "POST /companies/:companyId/email/inspect",
+      "POST /companies/:companyId/email/inboxes",
+      "POST /email/inboxes/:endpointId/control",
+      "POST /email/inboxes/:endpointId/reconnect",
+      "POST /companies/:companyId/email/deliveries/:publicationId/resolve",
+      "POST /companies/:companyId/email/send",
+      "GET /companies/:companyId/email/tasks/:issueId",
+      "GET /companies/:companyId/email/deliveries/:publicationId",
+      "POST /api/chat-webhooks/agentmail/:publicId"
+    ],
+    "galleryReference": {
+      "observedAt": "2026-12-28",
+      "source": "apps/platform-admin/src/packages.mjs CATALOG_REFERENCE",
+      "builtInApps": 101,
+      "pluginApps": 1,
+      "totalEntries": 102,
+      "agentmailExcludedFromPackages": true,
+      "resendExcludedFromPackages": true
+    }
+  },
+  "officeIdentitySheet": {
+    "hasEmailField": false,
+    "source": "apps/platform-admin/src/office.mjs, scripts/collect-paperclip-snapshot.mjs, ADR 0435",
+    "note": "Ficha de identidade mostra alma, pode/não pode, modelo, custo, estado e última atividade; não há campo de e-mail nem no snapshot."
+  },
+  "productionChanges": []
+}
