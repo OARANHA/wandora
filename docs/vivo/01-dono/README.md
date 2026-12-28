@@ -36,14 +36,14 @@ Com o deploy do acumulado #455/#456 sobre `main 87a843dc`, o cartão **Minha fun
 
 ## O que ainda não está disponível (não prometer)
 
-- Fila unificada de **Aprovações** no app. A correção para a fila ler propostas pendentes com o envio automático desligado está em revisão, sem deploy nesta janela; até lá, a atenção humana real aparece em Trabalho/Início.
+- Envio real de respostas pela fila de **Aprovações** no app. A fila já lê propostas pendentes com o envio automático desligado desde 28/12 23:10 UTC (#459), mas aprovar é fail-closed (não envia) e recusar não envia nada; o clique autenticado do dono na fila ainda não foi verificado nesta janela. A atenção humana continua aparecendo em Trabalho/Início.
 - Enviar respostas a clientes pelo app. O envio está desligado em produção.
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
 - Auxiliares internos/ocultos: a leitura no Escritório está pronta, mas ainda não deployada; não há criação nem ocultação no app.
 - Cadastro público, venda real, Telegram, áudio e caixa de e-mail própria da Ana.
 - Mostrar plano contratado no app: o plano segue **não informado**. O ELUS360 já é projetado somente leitura a partir do journal v1; a divergência histórica da empresa Wandora (plugin habilitado ao vivo no Paperclip sem evento no journal) foi reconciliada e auditada em 28/12 21:06 UTC (ADR 0446) e a projeção agora retorna ativa. Empresas sem estado no journal continuam fail-closed (não informado). Não há cobrança ou pagamento.
 - Canal do dono pelo WhatsApp: existe só o desenho e o esqueleto simulado no Core (vínculo por código e decisão `APROVAR`/`RECUSAR` sem envio real, ADR 0438). Ainda não há provedor Meta, webhook, persistência nem tela de vínculo; não prometer.
-- **Meu Escritório**: está em produção desde 28/12 22:45 UTC (ADR 0447, PR #455) como tela somente leitura; continuam fora do ar conexão real, OAuth, envio, vínculo real e provedor. A correção de resiliência da lista de Trabalho (funcionária sem vínculo e contadores honestos) está em revisão, sem deploy; não prometer a correção antes da próxima janela.
+- **Meu Escritório**: está em produção desde 28/12 22:45 UTC (ADR 0447, PR #455) como tela somente leitura; continuam fora do ar conexão real, OAuth, envio, vínculo real e provedor. A correção de resiliência da lista de Trabalho (funcionária sem vínculo e contadores honestos) está em produção desde 28/12 23:10 UTC (#459); o clique autenticado do dono ainda não foi verificado nesta janela.
 
 ## Páginas desta camada (a produzir)
 

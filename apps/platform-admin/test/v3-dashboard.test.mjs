@@ -51,6 +51,11 @@ test('alerts cover critical company, stopped agent, broken connector and VPS dis
         { id: 'k2', name: 'ELUS360', status: 'paused', enabled: true },
         { id: 'k3', name: 'Draft', status: 'draft', enabled: false },
       ],
+    }, {
+      id: 'e7422a00-0000-4000-8000-000000000001', name: 'Wandora Customer Hire Canary', test: true,
+      health: { status: 'yellow', reasons: ['Todos os agentes pausados'] },
+      agents: [{ id: 't1', name: 'Ana', status: 'paused' }],
+      connectors: [],
     }],
   };
   const alerts = computeAlerts(snapshot, {
@@ -59,10 +64,12 @@ test('alerts cover critical company, stopped agent, broken connector and VPS dis
   });
   const codes = alerts.map((alert) => alert.code);
   assert.equal(codes.filter((code) => code === 'company-critical').length, 1);
-  assert.equal(codes.filter((code) => code === 'agent-stopped').length, 2);
+  assert.equal(codes.filter((code) => code === 'agent-stopped').length, 3);
   assert.equal(codes.filter((code) => code === 'connector-broken').length, 2);
-  assert.ok(alerts.some((alert) => alert.code === 'vps-disk' && alert.severity === 'red'));
-  assert.ok(alerts.some((alert) => alert.code === 'billing-overdue' && alert.severity === 'yellow'));
+  assert.ok(alerts.some((alert) => alert.code === 'vps-disk' && alert.severity === 'red' && alert.test === false));
+  assert.ok(alerts.some((alert) => alert.code === 'billing-overdue' && alert.severity === 'yellow' && alert.test === true));
+  assert.ok(alerts.some((alert) => alert.code === 'agent-stopped' && alert.companyName === 'Wandora Customer Hire Canary' && alert.test === true));
+  assert.ok(alerts.some((alert) => alert.code === 'company-critical' && alert.companyName === 'Wandora' && alert.test === false));
   assert.equal(alerts[0].severity, 'red');
   const disk = collectDiskUsage(tmpdir(), () => new Date(nowMs));
   assert.equal(disk.available, true);
@@ -744,11 +751,12 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido']) {
+    for (const marker of ['Painel de super admin', 'account-chip', 'MODO TESTE', 'Alertas reais', 'Empresas de teste', 'badge test', 'isTestActor', 'Empresas reais', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(page);
     assert.ok(scriptMatch);
+    assert.equal(page.includes('livemode=false'), false);
     assert.doesNotThrow(() => new Script(scriptMatch[1]));
     const iconResponse = await fetch(`${base}/assets/brands/google-calendar.svg`);
     assert.equal(iconResponse.status, 200);

@@ -22,6 +22,17 @@ const IDENTITY_SOURCES = new Set(['core', 'paperclip', 'unknown']);
 const BUNDLE_MODES = new Set(['managed', 'external']);
 const INSTRUCTION_ORIGINS = new Set(['capabilities', 'plugin-managed', 'paperclip-bundle']);
 const SIGNAL_KEY = /^[A-Za-z0-9._:-]{1,120}$/;
+const TEST_COMPANY_MARKERS = /\b(canary|e2e|proof)\b/gi;
+
+export function testCompanyMarkers(name) {
+  if (typeof name !== 'string') return [];
+  const matches = name.match(TEST_COMPANY_MARKERS) || [];
+  return [...new Set(matches.map((marker) => marker.toLowerCase()))];
+}
+
+export function isTestCompanyName(name) {
+  return testCompanyMarkers(name).length > 0;
+}
 
 export class OfficeSourceError extends Error {
   constructor(code, message) {
@@ -620,11 +631,14 @@ function normalizeCompany(value) {
   const approvals = value.approvals === undefined || value.approvals === null ? [] : value.approvals;
   if (!Array.isArray(approvals) || approvals.length > 50) throw invalid('Company approvals are invalid.');
   const hierarchyObservable = value.hierarchyObservable === true;
+  const testMarkers = testCompanyMarkers(value.name);
   const company = {
     id: value.id,
     name: value.name.trim(),
     prefix: value.prefix?.trim() || null,
     status,
+    test: testMarkers.length > 0,
+    testMarkers,
     packages: value.packages.map((key) => ({ key, label: PRODUCT_LABELS.get(key) })),
     agents,
     hierarchyObservable,
@@ -669,12 +683,24 @@ export async function loadOfficeSnapshot(filePath) {
   }
   companies.sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
 
+  const summarize = (list) => {
+    const totals = {
+      companies: list.length,
+      agents: list.reduce((total, company) => total + company.agents.length, 0),
+      connectors: list.reduce((total, company) => total + company.connectors.length, 0),
+      health: { green: 0, yellow: 0, red: 0 },
+    };
+    for (const company of list) totals.health[company.health.status] += 1;
+    return totals;
+  };
   const summary = {
     companies: companies.length,
     agents: companies.reduce((total, company) => total + company.agents.length, 0),
     connectors: companies.reduce((total, company) => total + company.connectors.length, 0),
     packages: Object.fromEntries(PRODUCTS.map((product) => [product.key, 0])),
     health: { green: 0, yellow: 0, red: 0 },
+    real: summarize(companies.filter((company) => !company.test)),
+    test: summarize(companies.filter((company) => company.test)),
   };
   for (const company of companies) {
     summary.health[company.health.status] += 1;

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Script } from 'node:vm';
-import { loadOfficeSnapshot } from '../src/office.mjs';
+import { isTestCompanyName, loadOfficeSnapshot, testCompanyMarkers } from '../src/office.mjs';
 import { createPlatformAdminServer } from '../src/server.mjs';
 import { collectPaperclipSnapshot } from '../scripts/collect-paperclip-snapshot.mjs';
 
@@ -129,7 +129,53 @@ test('office snapshot normalizes companies, packages, models, connectors and tra
     connectors: 1,
     packages: { 'funcionario-digital': 2, elus360: 1 },
     health: { green: 1, yellow: 1, red: 0 },
+    real: { companies: 2, agents: 2, connectors: 1, health: { green: 1, yellow: 1, red: 0 } },
+    test: { companies: 0, agents: 0, connectors: 0, health: { green: 0, yellow: 0, red: 0 } },
   });
+  assert.equal(wandora.test, false);
+  assert.deepEqual(wandora.testMarkers, []);
+  assert.equal(data.companies[0].test, false);
+});
+
+test('office snapshot marks canary, E2E and proof companies as test without removing them', async () => {
+  assert.equal(isTestCompanyName('Wandora Customer Hire Canary'), true);
+  assert.equal(isTestCompanyName('Wandora ELUS360 Checkout E2E 20261227'), true);
+  assert.equal(isTestCompanyName('Wandora Internal Supervised Proof'), true);
+  assert.equal(isTestCompanyName('Wandora'), false);
+  assert.equal(isTestCompanyName('28PRO'), false);
+  assert.deepEqual(testCompanyMarkers('Wandora ELUS360 Checkout E2E 20261227'), ['e2e']);
+  const base = structuredClone(officeSnapshot);
+  const testNames = [
+    'Wandora Customer Hire Canary',
+    'Wandora ELUS360 Checkout E2E 20261227',
+    'Wandora Internal Supervised Proof',
+  ];
+  for (const [index, name] of testNames.entries()) {
+    base.companies.push({
+      id: `test-company-${index}`,
+      name,
+      prefix: `T${index}`,
+      status: 'active',
+      packages: ['funcionario-digital'],
+      agents: [{ id: `test-agent-${index}`, name: 'Ana', status: 'paused', adapterType: 'wandora_mastra' }],
+      connectors: [],
+    });
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-office-test-'));
+  const file = join(dir, 'snapshot.json');
+  await writeFile(file, JSON.stringify(base));
+  const data = await loadOfficeSnapshot(file);
+  assert.equal(data.companies.length, 5);
+  const testCompanies = data.companies.filter((company) => company.test);
+  assert.deepEqual(testCompanies.map((company) => company.name).sort(), [...testNames].sort());
+  assert.equal(data.companies.filter((company) => !company.test).length, 2);
+  assert.deepEqual(data.summary.real, {
+    companies: 2, agents: 2, connectors: 1, health: { green: 1, yellow: 1, red: 0 },
+  });
+  assert.deepEqual(data.summary.test, {
+    companies: 3, agents: 3, connectors: 0, health: { green: 0, yellow: 3, red: 0 },
+  });
+  assert.equal(data.summary.companies, 5);
 });
 
 test('office snapshot fails closed for invalid model, packages or duplicate companies', async () => {

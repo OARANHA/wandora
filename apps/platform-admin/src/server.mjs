@@ -189,6 +189,14 @@ const ADMIN_PAGE = `<!doctype html>
   .badge.yellow { background: var(--yellow-bg); color: var(--yellow); }
   .badge.green { background: var(--green-bg); color: var(--green); }
   .badge.blue { background: var(--blue-bg); color: var(--blue); }
+  .badge.test { background: #7A2E0E; color: #fff; letter-spacing: .05em; text-transform: uppercase; }
+  .badge.test.big { font-size: .8rem; padding: 5px 11px; border-radius: 9px; }
+  .test-fold { margin-top: 12px; border: 1px dashed #C9BFA5; border-radius: 12px; padding: 10px 12px; background: #FBF8EF; }
+  .test-fold > summary { cursor: pointer; font-weight: 750; font-size: .82rem; color: var(--ink); }
+  .test-fold[open] > summary { margin-bottom: 8px; }
+  .test-note { border: 1px dashed #C9BFA5; background: #FFF8E6; border-radius: 10px; padding: 10px 12px; font-size: .8rem; color: #5C4A14; line-height: 1.45; }
+  .test-banner { border: 2px solid #7A2E0E; background: #FFF4EC; color: #5B2208; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: .84rem; }
+  .test-banner b { font-weight: 800; }
 
   /* Tables */
   table { width: 100%; border-collapse: collapse; }
@@ -517,6 +525,22 @@ const ADMIN_PAGE = `<!doctype html>
     pill.appendChild(document.createTextNode(text || labels[status] || status || '—'));
     return pill;
   };
+  var isTestCompany = function (c) { return !!(c && c.test === true); };
+  var testBadge = function (label, big) { return el('span', 'badge test' + (big ? ' big' : ''), label || 'TESTE'); };
+  var isTestActor = function (actor) {
+    if (!actor) return false;
+    return /\.test$/i.test(String(actor.email || '')) || /\.test$/i.test(String(actor.subject || ''));
+  };
+  var appendActor = function (container, entry) {
+    var actor = entry && entry.actor ? entry.actor : {};
+    var label = actor.email || actor.subject || 'operador';
+    container.appendChild(document.createTextNode(label));
+    if (isTestActor(actor)) {
+      container.appendChild(document.createTextNode(' '));
+      container.appendChild(testBadge());
+    }
+    return container;
+  };
   var toast = function (message, kind) {
     var node = $('toast');
     node.textContent = message;
@@ -572,13 +596,18 @@ const ADMIN_PAGE = `<!doctype html>
 
   function updateChrome() {
     var office = state.office;
-    var red = state.alerts.filter(function (a) { return a.severity === 'red'; }).length;
-    var yellow = state.alerts.filter(function (a) { return a.severity === 'yellow'; }).length;
-    $('nav-companies').textContent = office ? office.summary.companies : '0';
+    var realAlerts = state.alerts.filter(function (a) { return a.test !== true; });
+    var testAlerts = state.alerts.length - realAlerts.length;
+    var red = realAlerts.filter(function (a) { return a.severity === 'red'; }).length;
+    var yellow = realAlerts.filter(function (a) { return a.severity === 'yellow'; }).length;
+    var realCompanies = office ? office.companies.filter(function (c) { return !isTestCompany(c); }).length : 0;
+    var testCompanies = office ? office.companies.length - realCompanies : 0;
+    $('nav-companies').textContent = office ? String(realCompanies) : '0';
+    $('nav-companies').title = realCompanies + ' empresa(s) real(is)' + (testCompanies ? ' · ' + testCompanies + ' de teste' : '');
     var badge = $('nav-alerts');
-    badge.textContent = String(state.alerts.length);
+    badge.textContent = String(realAlerts.length);
     badge.className = 'nav-badge' + (red > 0 ? ' red' : '');
-    badge.title = red + ' crítico(s), ' + yellow + ' em atenção';
+    badge.title = red + ' crítico(s) real(is), ' + yellow + ' em atenção' + (testAlerts ? ' · ' + testAlerts + ' alerta(s) de teste recolhidos' : '');
     var dot = $('live-dot');
     if (state.refresh && state.refresh.lastError) { dot.className = 'live-dot error'; $('live-text').textContent = 'atualização com erro'; }
     else { dot.className = 'live-dot'; $('live-text').textContent = office ? ('ao vivo · ' + fmtAgo(office.generatedAt)) : 'ao vivo'; }
@@ -654,9 +683,9 @@ const ADMIN_PAGE = `<!doctype html>
     container.appendChild(card);
   }
 
-  function renderAlertsList(container, alerts, max) {
+  function renderAlertsList(container, alerts, max, emptyText) {
     if (!alerts.length) {
-      container.appendChild(el('div', 'empty', 'Nenhum alerta ativo. Tudo operando dentro do esperado.'));
+      container.appendChild(el('div', 'empty', emptyText || 'Nenhum alerta ativo. Tudo operando dentro do esperado.'));
       return;
     }
     var visible = max ? alerts.slice(0, max) : alerts;
@@ -668,6 +697,7 @@ const ADMIN_PAGE = `<!doctype html>
       var top = el('div', 'approval-head');
       top.appendChild(el('div', 'a-title', a.title));
       top.appendChild(el('span', 'pill ' + a.severity, a.severity === 'red' ? 'Crítico' : 'Atenção'));
+      if (a.test === true) top.appendChild(testBadge());
       body.appendChild(top);
       body.appendChild(el('div', 'a-cat', a.category || ''));
       body.appendChild(el('div', 'a-detail', a.detail || ''));
@@ -687,21 +717,30 @@ const ADMIN_PAGE = `<!doctype html>
     var root = $('page-overview');
     root.innerHTML = '';
     var office = state.office;
-    var activeAgents = 0, pausedAgents = 0;
-    office.companies.forEach(function (c) {
-      c.agents.forEach(function (a) {
-        if (a.status === 'paused' || a.status === 'archived') pausedAgents++; else activeAgents++;
+    var realCompanies = office.companies.filter(function (c) { return !isTestCompany(c); });
+    var testCompanies = office.companies.filter(isTestCompany);
+    var realAlerts = state.alerts.filter(function (a) { return a.test !== true; });
+    var testAlerts = state.alerts.filter(function (a) { return a.test === true; });
+    var countAgents = function (companies) {
+      var counts = { active: 0, paused: 0 };
+      companies.forEach(function (c) {
+        c.agents.forEach(function (a) {
+          if (a.status === 'paused' || a.status === 'archived') counts.paused++; else counts.active++;
+        });
       });
-    });
-    var red = state.alerts.filter(function (a) { return a.severity === 'red'; }).length;
-    var yellow = state.alerts.filter(function (a) { return a.severity === 'yellow'; }).length;
+      return counts;
+    };
+    var realAgents = countAgents(realCompanies);
+    var testAgents = countAgents(testCompanies);
+    var realHealth = { green: 0, yellow: 0, red: 0 };
+    realCompanies.forEach(function (c) { realHealth[c.health.status] += 1; });
+    var red = realAlerts.filter(function (a) { return a.severity === 'red'; }).length;
+    var yellow = realAlerts.filter(function (a) { return a.severity === 'yellow'; }).length;
     var billing = state.billing || {};
     var kpis = el('div', 'grid kpis');
-    addKpi(kpis, 'Empresas', String(office.summary.companies), office.summary.health.green + ' saudáveis · ' + office.summary.health.yellow + ' atenção');
-    addKpi(kpis, 'Agentes ativos', String(activeAgents), pausedAgents + ' parados');
-    addKpi(kpis, 'Alertas', String(state.alerts.length), red + ' críticos · ' + yellow + ' atenção', red > 0 ? 'acid' : '');
-    addKpi(kpis, 'Receita do mês', billing.configured && !billing.error ? money(billing.revenueMonthCents, billing.currency) : '—', billing.configured && !billing.error ? (billing.mode === 'test' ? 'Stripe modo teste' : 'Stripe') : 'Stripe teste pendente');
-    addKpi(kpis, 'Próxima cobrança', billing.configured && !billing.error && billing.nextChargeAt ? fmtDay(billing.nextChargeAt) : '—', billing.configured && !billing.error ? 'Stripe modo teste' : 'sem dados de cobrança');
+    addKpi(kpis, 'Empresas', String(realCompanies.length), realHealth.green + ' saudáveis · ' + realHealth.yellow + ' atenção' + (realHealth.red ? ' · ' + realHealth.red + ' críticas' : '') + (testCompanies.length ? ' · ' + testCompanies.length + ' de teste fora das contagens' : ''));
+    addKpi(kpis, 'Agentes ativos', String(realAgents.active), realAgents.paused + ' parados' + (testCompanies.length ? ' · ' + (testAgents.active + testAgents.paused) + ' em empresas de teste' : ''));
+    addKpi(kpis, 'Alertas', String(realAlerts.length), red + ' críticos · ' + yellow + ' atenção' + (testAlerts.length ? ' · ' + testAlerts.length + ' de teste recolhidos' : ''), red > 0 ? 'acid' : '');
     root.appendChild(kpis);
 
     var split = el('div', 'split');
@@ -709,62 +748,86 @@ const ADMIN_PAGE = `<!doctype html>
     var alertPanel = el('section', 'panel');
     var alertHead = el('div', 'panel-head');
     var alertTitle = el('div');
-    alertTitle.appendChild(el('h2', '', 'Alertas'));
-    alertTitle.appendChild(el('p', '', 'Empresas críticas, agentes parados, conectores e infraestrutura.'));
+    alertTitle.appendChild(el('h2', '', 'Alertas reais'));
+    alertTitle.appendChild(el('p', '', 'Empresas reais, agentes parados, conectores e infraestrutura. Alertas de teste ficam recolhidos abaixo.'));
     alertHead.appendChild(alertTitle);
     var healthBtn = el('button', 'btn ghost small', 'Ver saúde');
     healthBtn.type = 'button'; healthBtn.onclick = function () { showPage('health'); };
     alertHead.appendChild(healthBtn);
     alertPanel.appendChild(alertHead);
-    renderAlertsList(alertPanel, state.alerts, 4);
+    renderAlertsList(alertPanel, realAlerts, 4, 'Nenhum alerta real ativo. Tudo operando dentro do esperado.');
+    if (testAlerts.length) {
+      var testAlertFold = el('details', 'test-fold');
+      testAlertFold.appendChild(el('summary', '', 'Alertas de teste (' + testAlerts.length + ') — fora das contagens reais'));
+      renderAlertsList(testAlertFold, testAlerts, 0);
+      alertPanel.appendChild(testAlertFold);
+    }
     left.appendChild(alertPanel);
 
     var companiesPanel = el('section', 'panel');
     var ch = el('div', 'panel-head');
-    var ct = el('div'); ct.appendChild(el('h2', '', 'Empresas')); ct.appendChild(el('p', '', 'Semáforo de saúde e pacotes.'));
+    var ct = el('div'); ct.appendChild(el('h2', '', 'Empresas reais')); ct.appendChild(el('p', '', 'Semáforo de saúde e pacotes. Empresas de teste ficam recolhidas abaixo.'));
     ch.appendChild(ct);
     var allBtn = el('button', 'btn ghost small', 'Ver todas');
     allBtn.type = 'button'; allBtn.onclick = function () { showPage('companies'); };
     ch.appendChild(allBtn); companiesPanel.appendChild(ch);
-    var wrap = el('div', 'table-wrap');
-    var table = el('table');
-    var thead = el('thead'); thead.innerHTML = '<tr><th>Empresa</th><th>Saúde</th><th>Pacotes</th><th>Agentes</th><th>Conectores</th></tr>';
-    table.appendChild(thead);
-    var tbody = el('tbody');
-    office.companies.slice(0, 6).forEach(function (c) {
-      var tr = el('tr', 'clickable');
-      var tdName = el('td');
-      tdName.appendChild(el('div', 'cell-main', c.name));
-      tdName.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
-      tr.appendChild(tdName);
-      var tdHealth = el('td'); tdHealth.appendChild(healthPill(c.health)); tr.appendChild(tdHealth);
-      var tdPkgs = el('td');
-      c.packages.forEach(function (p) { tdPkgs.appendChild(el('span', 'badge', p.label)); });
-      tr.appendChild(tdPkgs);
-      tr.appendChild(el('td', '', String(c.agents.length)));
-      tr.appendChild(el('td', '', String(c.connectors.length)));
-      tr.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
-      tbody.appendChild(tr);
-    });
-    table.appendChild(tbody); wrap.appendChild(table); companiesPanel.appendChild(wrap);
+    if (!realCompanies.length) companiesPanel.appendChild(el('div', 'empty', 'Nenhuma empresa real no snapshot.'));
+    else {
+      var wrap = el('div', 'table-wrap');
+      var table = el('table');
+      var thead = el('thead'); thead.innerHTML = '<tr><th>Empresa</th><th>Saúde</th><th>Pacotes</th><th>Agentes</th><th>Conectores</th></tr>';
+      table.appendChild(thead);
+      var tbody = el('tbody');
+      realCompanies.slice(0, 6).forEach(function (c) {
+        var tr = el('tr', 'clickable');
+        var tdName = el('td');
+        tdName.appendChild(el('div', 'cell-main', c.name));
+        tdName.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
+        tr.appendChild(tdName);
+        var tdHealth = el('td'); tdHealth.appendChild(healthPill(c.health)); tr.appendChild(tdHealth);
+        var tdPkgs = el('td');
+        c.packages.forEach(function (p) { tdPkgs.appendChild(el('span', 'badge', p.label)); });
+        tr.appendChild(tdPkgs);
+        tr.appendChild(el('td', '', String(c.agents.length)));
+        tr.appendChild(el('td', '', String(c.connectors.length)));
+        tr.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody); wrap.appendChild(table); companiesPanel.appendChild(wrap);
+    }
+    if (testCompanies.length) {
+      var testCompanyFold = el('details', 'test-fold');
+      testCompanyFold.appendChild(el('summary', '', 'Empresas de teste (' + testCompanies.length + ') — fora das contagens e da saúde real'));
+      testCompanies.forEach(function (c) {
+        var row = el('div', 'connector-row clickable');
+        var info = el('div', '');
+        var nameLine = el('div', 'cell-main');
+        nameLine.appendChild(document.createTextNode(c.name));
+        nameLine.appendChild(document.createTextNode(' '));
+        nameLine.appendChild(testBadge());
+        info.appendChild(nameLine);
+        info.appendChild(el('div', 'cell-sub', (c.prefix || c.id.slice(0, 8)) + ' · ' + c.agents.length + ' agente(s) · ' + c.connectors.length + ' conector(es)'));
+        row.appendChild(info);
+        row.appendChild(healthPill(c.health));
+        row.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
+        testCompanyFold.appendChild(row);
+      });
+      companiesPanel.appendChild(testCompanyFold);
+    }
     left.appendChild(companiesPanel);
     split.appendChild(left);
 
     var right = el('div');
     var financePanel = el('section', 'panel');
     var fh = el('div', 'panel-head');
-    var ft = el('div'); ft.appendChild(el('h2', '', 'Financeiro (Stripe teste)')); ft.appendChild(el('p', '', 'Receita, pagamentos e atrasos.'));
+    var ft = el('div'); ft.appendChild(el('h2', '', 'Financeiro')); ft.appendChild(el('p', '', 'Cobrança em modo teste; valores não são receita real.'));
     fh.appendChild(ft);
+    fh.appendChild(testBadge('MODO TESTE', true));
     var fbtn = el('button', 'btn ghost small', 'Abrir');
     fbtn.type = 'button'; fbtn.onclick = function () { showPage('finance'); };
     fh.appendChild(fbtn); financePanel.appendChild(fh);
     if (billing.configured && !billing.error) {
-      financePanel.appendChild(el('p', 'small muted', 'Modo teste · livemode=false · atualizado ' + fmtAgo(billing.generatedAt)));
-      var fg = el('div', 'finance-grid');
-      fg.appendChild(financeCard('Receita do mês', money(billing.revenueMonthCents, billing.currency), billing.paidThisMonth + ' pagamento(s) no mês'));
-      fg.appendChild(financeCard('Em atraso', String(billing.overdueCount), money(billing.overdueAmountCents, billing.currency)));
-      fg.appendChild(financeCard('Próxima cobrança', billing.nextChargeAt ? fmtDay(billing.nextChargeAt) : '—', ''));
-      financePanel.appendChild(fg);
+      financePanel.appendChild(el('div', 'test-note', 'Stripe de teste: nenhuma cobrança real foi feita e os valores de teste não são receita real. Receita, atrasos e próxima cobrança ficam na página Financeiro, marcados como MODO TESTE. Atualizado ' + fmtAgo(billing.generatedAt) + '.'));
     } else {
       financePanel.appendChild(el('div', 'banner warn', billing.error ? ('Stripe teste com erro: ' + billing.error) : 'Stripe em modo teste ainda não conectado (aguardando chave de teste no cofre).'));
     }
@@ -790,7 +853,7 @@ const ADMIN_PAGE = `<!doctype html>
 
     var auditPanel = el('section', 'panel');
     var ah = el('div', 'panel-head');
-    var at = el('div'); at.appendChild(el('h2', '', 'Últimas ações auditadas')); at.appendChild(el('p', '', 'Quem fez, o quê e quando.'));
+    var at = el('div'); at.appendChild(el('h2', '', 'Últimas ações auditadas')); at.appendChild(el('p', '', 'Quem fez, o quê e quando. Selo TESTE indica autor com e-mail .test.'));
     ah.appendChild(at); auditPanel.appendChild(ah);
     if (!state.audit.length) auditPanel.appendChild(el('div', 'empty', 'Nenhuma ação de controle registrada ainda.'));
     else {
@@ -799,7 +862,10 @@ const ADMIN_PAGE = `<!doctype html>
         var row = el('div', 'connector-row');
         var leftInfo = el('div');
         leftInfo.appendChild(el('div', 'cell-main', entry.summary || entry.action));
-        leftInfo.appendChild(el('div', 'cell-sub', (entry.actor && (entry.actor.email || entry.actor.subject) || 'operador') + ' · ' + fmtAgo(entry.at)));
+        var sub = el('div', 'cell-sub');
+        appendActor(sub, entry);
+        sub.appendChild(document.createTextNode(' · ' + fmtAgo(entry.at)));
+        leftInfo.appendChild(sub);
         row.appendChild(leftInfo);
         row.appendChild(el('span', 'badge ' + (entry.result === 'ok' ? 'green' : 'red'), entry.result === 'ok' ? 'ok' : 'erro'));
         list.appendChild(row);
@@ -874,7 +940,8 @@ const ADMIN_PAGE = `<!doctype html>
     toolbar.appendChild(seg);
     panel.appendChild(toolbar);
     var list = filteredCompanies();
-    panel.appendChild(el('p', 'small muted', list.length + ' de ' + state.office.companies.length + ' empresa(s)'));
+    var testCount = list.filter(isTestCompany).length;
+    panel.appendChild(el('p', 'small muted', list.length + ' de ' + state.office.companies.length + ' empresa(s)' + (testCount ? ' · ' + testCount + ' de teste marcadas TESTE' : '')));
 
     if (!list.length) {
       panel.appendChild(el('div', 'empty', 'Nenhuma empresa encontrada com esses filtros.'));
@@ -884,7 +951,10 @@ const ADMIN_PAGE = `<!doctype html>
         var card = el('div', 'company-card');
         var top = el('div', 'card-top');
         var title = el('div');
-        title.appendChild(el('h3', '', c.name));
+        var cardName = el('h3');
+        cardName.appendChild(document.createTextNode(c.name));
+        if (isTestCompany(c)) { cardName.appendChild(document.createTextNode(' ')); cardName.appendChild(testBadge()); }
+        title.appendChild(cardName);
         title.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
         top.appendChild(title);
         top.appendChild(healthPill(c.health));
@@ -913,7 +983,10 @@ const ADMIN_PAGE = `<!doctype html>
       list.forEach(function (c) {
         var tr = el('tr', 'clickable');
         var tdName = el('td');
-        tdName.appendChild(el('div', 'cell-main', c.name));
+        var nameLine = el('div', 'cell-main');
+        nameLine.appendChild(document.createTextNode(c.name));
+        if (isTestCompany(c)) { nameLine.appendChild(document.createTextNode(' ')); nameLine.appendChild(testBadge()); }
+        tdName.appendChild(nameLine);
         tdName.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
         tr.appendChild(tdName);
         var tdHealth = el('td');
@@ -1948,6 +2021,7 @@ const ADMIN_PAGE = `<!doctype html>
     var title = el('div', 'detail-title');
     title.style.marginTop = '10px';
     title.appendChild(el('h2', '', company.name));
+    if (isTestCompany(company)) title.appendChild(testBadge('TESTE', true));
     if (company.prefix) title.appendChild(el('span', 'badge dark', company.prefix));
     title.appendChild(healthPill(company.health));
     title.appendChild(el('span', 'badge ' + (company.status === 'active' ? 'green' : company.status === 'paused' ? 'yellow' : 'red'), labels[company.status] || company.status));
@@ -1973,6 +2047,13 @@ const ADMIN_PAGE = `<!doctype html>
     }
     head.appendChild(actions);
     root.appendChild(head);
+    if (isTestCompany(company)) {
+      var testBanner = el('div', 'test-banner');
+      testBanner.appendChild(testBadge('TESTE', true));
+      var markerText = (company.testMarkers || []).length ? ' (' + company.testMarkers.join(', ') + ')' : '';
+      testBanner.appendChild(el('span', '', 'Empresa de teste' + markerText + ': dados de validação, não é cliente real. Ela continua no Escritório, apenas marcada e fora das contagens reais.'));
+      root.appendChild(testBanner);
+    }
 
     var kpis = el('div', 'grid kpis');
     var activeConnectors = company.connectors.filter(function (c) { return c.enabled && c.status === 'active'; }).length;
@@ -2187,12 +2268,17 @@ const ADMIN_PAGE = `<!doctype html>
     var billing = state.billing || { configured: false };
     var banner = el('div', 'banner ' + (billing.configured && !billing.error ? 'ok' : billing.error ? 'bad' : 'warn'));
     var text = el('div', '');
+    text.appendChild(testBadge('MODO TESTE', true));
+    text.appendChild(document.createTextNode(' '));
     if (billing.configured && !billing.error) {
-      text.innerHTML = '<b>Stripe em modo teste</b> · livemode=false · nenhuma cobrança real foi feita';
+      text.appendChild(el('b', '', 'Stripe em modo teste'));
+      text.appendChild(document.createTextNode(' · nenhuma cobrança real foi feita · valores abaixo são de teste, não são receita real'));
     } else if (billing.error) {
-      text.innerHTML = '<b>Stripe em modo teste com erro</b> · ' + String(billing.error);
+      text.appendChild(el('b', '', 'Stripe em modo teste com erro'));
+      text.appendChild(document.createTextNode(' · ' + String(billing.error)));
     } else {
-      text.innerHTML = '<b>Stripe em modo teste pendente</b> · chave secreta de teste não configurada no cofre; nenhum dado de produção foi acessado';
+      text.appendChild(el('b', '', 'Stripe em modo teste pendente'));
+      text.appendChild(document.createTextNode(' · chave secreta de teste não configurada no cofre; nenhum dado de produção foi acessado'));
     }
     banner.appendChild(text);
     if (billing.configured && !billing.error) banner.appendChild(el('span', 'small', 'atualizado ' + fmtDate(billing.generatedAt)));
@@ -2203,7 +2289,7 @@ const ADMIN_PAGE = `<!doctype html>
       grid.appendChild(financeCard('Receita do mês', money(billing.revenueMonthCents, billing.currency), billing.paidThisMonth + ' pagamento(s) no mês'));
       grid.appendChild(financeCard('Em atraso', String(billing.overdueCount), money(billing.overdueAmountCents, billing.currency)));
       grid.appendChild(financeCard('Próxima cobrança', billing.nextChargeAt ? fmtDay(billing.nextChargeAt) : '—', billing.nextChargeAt ? fmtDate(billing.nextChargeAt) : 'sem assinatura ativa'));
-      grid.appendChild(financeCard('Modo', 'Teste', 'livemode=false'));
+      grid.appendChild(financeCard('Modo', 'MODO TESTE', 'Sem cobrança real'));
       root.appendChild(grid);
       if (billing.warnings && billing.warnings.length) {
         billing.warnings.forEach(function (w) { root.appendChild(el('p', 'small muted', 'Aviso: ' + w)); });
@@ -2283,10 +2369,12 @@ const ADMIN_PAGE = `<!doctype html>
   function renderHealth() {
     var root = $('page-health');
     root.innerHTML = '';
-    var red = state.alerts.filter(function (a) { return a.severity === 'red'; }).length;
-    var yellow = state.alerts.filter(function (a) { return a.severity === 'yellow'; }).length;
+    var realAlerts = state.alerts.filter(function (a) { return a.test !== true; });
+    var testAlerts = state.alerts.filter(function (a) { return a.test === true; });
+    var red = realAlerts.filter(function (a) { return a.severity === 'red'; }).length;
+    var yellow = realAlerts.filter(function (a) { return a.severity === 'yellow'; }).length;
     var kpis = el('div', 'grid kpis');
-    addKpi(kpis, 'Alertas críticos', String(red), 'exigem atenção imediata', red > 0 ? 'acid' : '');
+    addKpi(kpis, 'Alertas críticos', String(red), 'exigem atenção imediata' + (testAlerts.length ? ' · ' + testAlerts.length + ' de teste recolhidos' : ''), red > 0 ? 'acid' : '');
     addKpi(kpis, 'Em atenção', String(yellow), 'acompanhar de perto');
     addKpi(kpis, 'Disco da VPS', state.disk && state.disk.available ? (state.disk.usedPercent.toLocaleString('pt-BR') + '%') : '—', state.disk && state.disk.available ? ((state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres') : 'sem leitura');
     addKpi(kpis, 'Snapshot', state.refresh ? fmtAgo(state.refresh.lastSuccessAt) : '—', state.refresh ? ('a cada ' + Math.round((state.refresh.intervalMs || 60000) / 1000) + 's') : 'manual');
@@ -2294,9 +2382,15 @@ const ADMIN_PAGE = `<!doctype html>
 
     var panel = el('section', 'panel');
     var ph = el('div', 'panel-head');
-    var pt = el('div'); pt.appendChild(el('h2', '', 'Alertas ativos')); pt.appendChild(el('p', '', 'Empresa crítica, agente parado, conector quebrado e disco da VPS.'));
+    var pt = el('div'); pt.appendChild(el('h2', '', 'Alertas reais')); pt.appendChild(el('p', '', 'Empresa crítica, agente parado, conector quebrado e disco da VPS. Alertas de teste ficam recolhidos abaixo.'));
     ph.appendChild(pt); panel.appendChild(ph);
-    renderAlertsList(panel, state.alerts, 0);
+    renderAlertsList(panel, realAlerts, 0, 'Nenhum alerta real ativo. Tudo operando dentro do esperado.');
+    if (testAlerts.length) {
+      var testFold = el('details', 'test-fold');
+      testFold.appendChild(el('summary', '', 'Alertas de teste (' + testAlerts.length + ') — fora das contagens reais'));
+      renderAlertsList(testFold, testAlerts, 0);
+      panel.appendChild(testFold);
+    }
     root.appendChild(panel);
 
     var infra = el('section', 'panel');
@@ -2339,8 +2433,9 @@ const ADMIN_PAGE = `<!doctype html>
       state.audit.forEach(function (entry) {
         var tr = el('tr');
         tr.appendChild(el('td', '', fmtDate(entry.at)));
-        var actor = entry.actor || {};
-        tr.appendChild(el('td', '', actor.email || actor.subject || 'operador'));
+        var actorCell = el('td');
+        appendActor(actorCell, entry);
+        tr.appendChild(actorCell);
         tr.appendChild(el('td', 'mono', entry.action || '—'));
         tr.appendChild(el('td', 'mono', entry.target ? (entry.target.type + ':' + String(entry.target.id).slice(0, 12)) : '—'));
         tr.appendChild(el('td', '', entry.summary || '—'));
