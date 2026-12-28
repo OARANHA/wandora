@@ -40,6 +40,7 @@ import {
   PaperclipApprovalError,
   type PaperclipApprovalService,
 } from '../supervision/paperclip-approvals.js';
+import type { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONFIRMATION_VERSION_RE = /^sha256:[0-9a-f]{64}$/;
@@ -50,6 +51,7 @@ const APPROVALS_QUEUE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/approvals$/
 const PAPERCLIP_APPROVAL_DECISION_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/approvals\/([^/]+)\/(approve|reject)$/;
 const DIGITAL_EMPLOYEES_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees$/;
 const STARTER_WORKFORCE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/starter-workforce$/;
+const OWNER_CONSOLE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/owner-console$/;
 const DIGITAL_EMPLOYEE_ACTIVATE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/activate$/;
 const DIGITAL_EMPLOYEE_WORK_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/work$/;
 const DIGITAL_EMPLOYEE_DEVELOPMENT_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/development$/;
@@ -355,6 +357,7 @@ export function createHumanSupervisionHandler(
   starterWorkforceReadinessService?: HumanStarterWorkforceReadinessService,
   employeeDevelopmentService?: HumanDigitalEmployeeDevelopmentService,
   paperclipApprovalService?: PaperclipApprovalService,
+  ownerConsoleService?: HumanOwnerConsoleReadService,
 ) {
   return async (request: HumanSupervisionRequest): Promise<HumanSupervisionResponse> => {
     try {
@@ -751,6 +754,25 @@ export function createHumanSupervisionHandler(
           starterWorkforceOrganizationId,
         );
         return { status: 200, body: { readiness } };
+      }
+
+      const ownerConsoleMatch = OWNER_CONSOLE_PATH_RE.exec(request.pathname);
+      const ownerConsoleOrganizationId = ownerConsoleMatch?.[1];
+      if (ownerConsoleOrganizationId) {
+        if (!UUID_RE.test(ownerConsoleOrganizationId)) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.method !== 'GET') {
+          return { status: 405, body: { error: 'method-not-allowed' } };
+        }
+        if (!ownerConsoleService) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        const snapshot = await ownerConsoleService.getOwnerConsole(
+          request.authorization,
+          ownerConsoleOrganizationId,
+        );
+        return { status: 200, body: snapshot };
       }
 
       const digitalEmployeesMatch = DIGITAL_EMPLOYEES_PATH_RE.exec(request.pathname);

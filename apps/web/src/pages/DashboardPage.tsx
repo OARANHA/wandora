@@ -12,46 +12,19 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../AuthProvider';
+import {
+  loadOwnerConsole,
+  type OwnerConsoleWorkState,
+} from '../ownerConsole';
 import { workResultPlainText } from '../workResultFormat';
 
-type DigitalEmployee = {
-  id: string;
-  name: string;
-  role: 'commercial-assistant';
-  status: 'active' | 'paused';
-  autonomy: 'supervised';
-  work: {
-    available: boolean;
-    state: 'available' | 'unavailable';
-  };
-};
-
-type TeamResponse = {
-  items: DigitalEmployee[];
-};
-
-type WorkItem = {
-  id: string;
-  employeeId: string;
-  title: string;
-  state: 'submitting' | 'submitted' | 'uncertain' | 'executing' | 'review-ready' | 'execution-uncertain';
-  result: { summary: string; model: string } | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-type DashboardData = {
-  employees: DigitalEmployee[];
-  workItems: WorkItem[];
-};
-
-const roleLabel: Record<DigitalEmployee['role'], string> = {
+const roleLabel: Record<'commercial-assistant', string> = {
   'commercial-assistant': 'Assistente comercial',
 };
 
-const workStateLabel: Record<WorkItem['state'], string> = {
+const workStateLabel: Record<OwnerConsoleWorkState, string> = {
   submitting: 'Preparando',
-  submitted: 'Enviado',
+  submitted: 'Enviado para a funcionária',
   uncertain: 'Verificação necessária',
   executing: 'Em andamento',
   'review-ready': 'Pronto para sua revisão',
@@ -78,40 +51,30 @@ function dayLabel(date: Date): string {
   }).format(date).replace(',', ' ·').replace(' às ', ' · ');
 }
 
+const shortDate = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+function statusLabel(status: 'active' | 'paused'): string {
+  return status === 'active' ? 'Ativa' : 'Pausada';
+}
+
+function roleLine(role: 'owner' | 'admin' | 'member'): string {
+  if (role === 'owner') return 'Você entra como dono(a) da empresa.';
+  if (role === 'admin') return 'Você entra como administrador(a) da empresa.';
+  return 'Você entra como membro da empresa.';
+}
+
 export function DashboardPage() {
   const { activeOrganization, context, authFetch } = useAuth();
 
   const query = useQuery({
-    queryKey: ['customer-dashboard-real', activeOrganization?.id],
+    queryKey: ['owner-console', activeOrganization?.id],
     enabled: Boolean(activeOrganization),
-    queryFn: async (): Promise<DashboardData> => {
-      const teamResponse = await authFetch(
-        `/api/v1/organizations/${activeOrganization!.id}/digital-employees`,
-      );
-      if (teamResponse.status === 403) throw new Error('Seu acesso a esta empresa não está ativo.');
-      if (!teamResponse.ok) throw new Error('Não foi possível carregar a equipe da empresa.');
-      const team = await teamResponse.json() as TeamResponse;
-
-      const workResponses = await Promise.all(
-        team.items
-          .filter((employee) => employee.work.available)
-          .map(async (employee) => {
-            const response = await authFetch(
-              `/api/v1/organizations/${activeOrganization!.id}/digital-employees/${employee.id}/work`,
-            );
-            if (!response.ok) return [] as WorkItem[];
-            const body = await response.json() as { items: WorkItem[] };
-            return body.items;
-          }),
-      );
-
-      return {
-        employees: team.items,
-        workItems: workResponses.flat().sort(
-          (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-        ),
-      };
-    },
+    queryFn: () => loadOwnerConsole(authFetch, activeOrganization!.id),
   });
 
   if (!activeOrganization) {
@@ -125,8 +88,8 @@ export function DashboardPage() {
           </h1>
           <p className="m-0 mt-4 max-w-xl text-sm leading-6 text-[#09090b]/60">
             {hasMultiple
-              ? 'Selecione explicitamente a empresa no painel para carregar apenas o estado correto daquele negócio.'
-              : 'Sua conta está autenticada, mas ainda não há uma empresa ativa vinculada para mostrar.'}
+              ? 'Escolha no painel qual empresa você quer acompanhar. Cada empresa mostra apenas os próprios dados.'
+              : 'Sua conta está conectada, mas ainda não há uma empresa ativa para mostrar.'}
           </p>
         </div>
       </section>
@@ -136,7 +99,7 @@ export function DashboardPage() {
   if (query.isLoading) {
     return (
       <div className="flex min-h-[55vh] items-center justify-center text-sm font-bold text-[#09090b]/55">
-        <LoaderCircle className="mr-2 size-5 animate-spin" /> Abrindo o dia da empresa…
+        <LoaderCircle className="mr-2 size-5 animate-spin" /> Abrindo o painel da empresa…
       </div>
     );
   }
@@ -144,8 +107,8 @@ export function DashboardPage() {
   if (query.isError) {
     return (
       <div className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-7 wandora-pop">
-        <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">não foi possível carregar</div>
-        <h1 className="wandora-display m-0 mt-3 text-4xl leading-none">O ESTADO REAL NÃO CHEGOU.</h1>
+        <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">não foi possível abrir</div>
+        <h1 className="wandora-display m-0 mt-3 text-4xl leading-none">O PAINEL NÃO CARREGOU.</h1>
         <p className="m-0 mt-4 text-sm leading-6 text-[#09090b]/60">
           {query.error instanceof Error ? query.error.message : 'Tente novamente.'}
         </p>
@@ -160,14 +123,23 @@ export function DashboardPage() {
     );
   }
 
-  const employees = query.data?.employees ?? [];
-  const workItems = query.data?.workItems ?? [];
+  const data = query.data;
+  if (!data) {
+    return (
+      <div className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-7 wandora-pop">
+        <h1 className="wandora-display m-0 text-3xl leading-none">SEM DADOS PARA MOSTRAR.</h1>
+        <p className="m-0 mt-3 text-sm leading-6 text-[#09090b]/60">
+          O painel não recebeu dados da empresa selecionada.
+        </p>
+      </div>
+    );
+  }
+
+  const employees = data.employees;
+  const recentWork = data.recentWork;
+  const pendingApprovals = data.pendingApprovals;
   const activeEmployees = employees.filter((employee) => employee.status === 'active').length;
-  const reviewReady = workItems.filter((work) => work.state === 'review-ready').length;
-  const latestWork = workItems[0] ?? null;
-  const latestEmployee = latestWork
-    ? employees.find((employee) => employee.id === latestWork.employeeId) ?? null
-    : null;
+  const latestWork = recentWork[0] ?? null;
   const now = new Date();
   const greeting = greetingForHour(now.getHours());
   const loggedUserName = firstName(context?.user.name ?? '');
@@ -177,7 +149,7 @@ export function DashboardPage() {
       <section className="grid gap-5 xl:grid-cols-[1fr_190px] xl:items-start">
         <div>
           <div className="inline-flex rounded-full border-2 border-[#09090b] bg-[#d2e823] px-3 py-1 wandora-pop-sm">
-            <span className="wandora-mono text-[8px] font-black">{dayLabel(now)}</span>
+            <span className="wandora-mono text-[8px] font-black">painel do dono · somente leitura · {dayLabel(now)}</span>
           </div>
 
           <div className="mt-4 text-[clamp(1.45rem,2vw,2rem)] font-black leading-tight text-[#09090b]">
@@ -185,15 +157,16 @@ export function DashboardPage() {
           </div>
 
           <h1 className="wandora-display m-0 mt-1.5 max-w-3xl text-[clamp(1.9rem,3vw,3rem)] leading-[0.98] text-[#09090b]">
-            SUA EQUIPE JÁ ESTÁ <span className="inline-block rounded-lg bg-[#d2e823] px-1.5">EM MOVIMENTO.</span>
+            O QUE IMPORTA EM <span className="inline-block rounded-lg bg-[#d2e823] px-1.5">{data.company.name.toUpperCase()}.</span>
           </h1>
 
           <p className="m-0 mt-4 max-w-2xl text-[15px] leading-7 text-[#09090b]/55">
-            Veja rapidamente o que já está registrado em {activeOrganization.name} e o que precisa da sua atenção.
+            Veja sua funcionária, o que ela fez e o que ainda espera a sua decisão. {roleLine(data.company.role)}{' '}
+            Esta tela só mostra informações: não envia mensagens, não altera dados e não faz cobranças.
           </p>
 
           <div className="mt-5 flex flex-wrap gap-2">
-            <Link to="/approvals" className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-4 py-2.5 text-sm font-bold wandora-pop-sm wandora-press">
+            <Link to="/work" className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-4 py-2.5 text-sm font-bold wandora-pop-sm wandora-press">
               <CheckCircle2 className="size-4" /> Ver aprovações
             </Link>
             <Link to="/conversations" className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-white px-4 py-2.5 text-sm font-bold wandora-pop-sm wandora-press">
@@ -211,17 +184,17 @@ export function DashboardPage() {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <MetricCard icon={UsersRound} value={String(employees.length)} label="funcionários digitais" note={activeEmployees ? `${activeEmployees} ativos agora` : 'nenhum ativo'} tone="lime" />
-        <MetricCard icon={BriefcaseBusiness} value={String(workItems.length)} label="trabalhos registrados" note="pelo contrato atual" tone="white" />
-        <MetricCard icon={CheckCircle2} value={String(reviewReady)} label="prontos para revisão" note="resultado interno" tone="sun" />
+        <MetricCard icon={UsersRound} value={String(employees.length)} label="funcionárias digitais" note={activeEmployees ? `${activeEmployees} ativa(s) agora` : 'nenhuma ativa agora'} tone="lime" />
+        <MetricCard icon={BriefcaseBusiness} value={String(recentWork.length)} label="trabalhos recentes" note="registrados pela equipe" tone="white" />
+        <MetricCard icon={CheckCircle2} value={String(pendingApprovals.length)} label="aprovações pendentes" note="esperando sua decisão" tone="sun" />
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[1.1fr_.9fr]">
         <div className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-5 wandora-pop sm:p-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">sua equipe</div>
-              <h2 className="wandora-display m-0 mt-2 text-[clamp(1.45rem,2.2vw,2rem)] leading-none">GERENCIE COMO GENTE.</h2>
+              <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">sua funcionária</div>
+              <h2 className="wandora-display m-0 mt-2 text-[clamp(1.45rem,2.2vw,2rem)] leading-none">QUEM TRABALHA COM VOCÊ.</h2>
             </div>
             <Link to="/team" className="rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-3 py-2 text-xs font-black wandora-pop-sm wandora-press">
               Ver equipe →
@@ -237,16 +210,18 @@ export function DashboardPage() {
                   </span>
                   <div>
                     <div className="font-black">{employee.name}</div>
-                    <div className="text-xs text-[#09090b]/50">{roleLabel[employee.role]} · {employee.autonomy === 'supervised' ? 'supervisionada' : employee.autonomy}</div>
+                    <div className="text-xs text-[#09090b]/50">
+                      {roleLabel[employee.role]} · trabalha em modo supervisionado
+                    </div>
                   </div>
                 </div>
                 <span className={`rounded-full border-2 border-[#09090b] px-3 py-1 text-[10px] font-black uppercase tracking-[0.08em] ${employee.status === 'active' ? 'bg-[#d2e823]' : 'bg-white'}`}>
-                  {employee.status === 'active' ? 'ativa' : 'pausada'}
+                  {statusLabel(employee.status)}
                 </span>
               </div>
             )) : (
               <p className="m-0 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm text-[#09090b]/50">
-                Nenhum funcionário digital está registrado nesta empresa.
+                Nenhuma funcionária digital está registrada nesta empresa.
               </p>
             )}
           </div>
@@ -255,9 +230,9 @@ export function DashboardPage() {
         <div className="rounded-3xl bg-[#09090b] p-5 text-white wandora-pop sm:p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <div className="wandora-mono text-[9px] font-black text-white/45">trabalho mais recente</div>
+              <div className="wandora-mono text-[9px] font-black text-white/45">o que ela fez</div>
               <h2 className="wandora-display m-0 mt-2 text-[clamp(1.45rem,2.2vw,2rem)] leading-none text-white">
-                {latestWork ? 'PRONTO PARA ACOMPANHAR.' : 'SEM ADIVINHAÇÃO.'}
+                {latestWork ? 'TRABALHO REGISTRADO.' : 'AINDA SEM TRABALHO.'}
               </h2>
             </div>
             <Sparkles className="size-7 text-[#d2e823]" />
@@ -265,7 +240,7 @@ export function DashboardPage() {
 
           {latestWork ? (
             <div className="mt-5 rounded-2xl border-2 border-white/25 bg-white/5 p-4">
-              <div className="text-xs font-black text-[#d2e823]">{latestEmployee?.name ?? 'Funcionário digital'}</div>
+              <div className="text-xs font-black text-[#d2e823]">{latestWork.employeeName}</div>
               <h3 className="m-0 mt-2 text-lg font-black leading-6 text-white">{latestWork.title}</h3>
               <div className="mt-3 inline-flex rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-white/75">
                 {workStateLabel[latestWork.state]}
@@ -278,13 +253,89 @@ export function DashboardPage() {
             </div>
           ) : (
             <p className="m-0 mt-5 text-sm leading-6 text-white/55">
-              Ainda não há trabalho registrado pelo contrato de customer work desta empresa.
+              Ainda não há trabalho registrado para esta empresa.
             </p>
           )}
 
-          <Link to="/team" className="mt-5 inline-flex items-center gap-2 text-sm font-black text-[#d2e823]">
-            Abrir trabalho da equipe <ArrowRight className="size-4" />
+          {recentWork.length > 1 ? (
+            <ul className="m-0 mt-4 list-none space-y-2 p-0">
+              {recentWork.slice(1, 4).map((work) => (
+                <li key={work.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs text-white/70">
+                  <span className="font-bold text-white/85">{work.title}</span>
+                  <span>{workStateLabel[work.state]}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <Link to="/work" className="mt-5 inline-flex items-center gap-2 text-sm font-black text-[#d2e823]">
+            Abrir trabalho <ArrowRight className="size-4" />
           </Link>
+        </div>
+      </section>
+
+      <section className="grid gap-5 xl:grid-cols-[1fr_.85fr]">
+        <div className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-5 wandora-pop sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">aprovações pendentes</div>
+              <h2 className="wandora-display m-0 mt-2 text-[clamp(1.35rem,2vw,1.85rem)] leading-none">O QUE ESPERA VOCÊ.</h2>
+            </div>
+            <span className="rounded-full border-2 border-[#09090b] bg-[#fdd030] px-3 py-1 text-xs font-black">
+              {pendingApprovals.length}
+            </span>
+          </div>
+
+          {pendingApprovals.length ? (
+            <ul className="m-0 mt-4 list-none space-y-3 p-0">
+              {pendingApprovals.slice(0, 5).map((item) => (
+                <li key={item.workItemId} className="rounded-2xl border-2 border-[#09090b]/15 bg-[#f8f4e8] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-black">{item.employeeName} aguarda sua decisão</div>
+                    <span className="wandora-mono text-[9px] text-[#09090b]/45">{shortDate.format(new Date(item.updatedAt))}</span>
+                  </div>
+                  <div className="mt-1 text-xs font-bold text-[#09090b]/55">Conversa com {item.contactLabel}</div>
+                  {item.proposalSummary ? (
+                    <p className="m-0 mt-2 text-sm leading-6 text-[#09090b]/65">{item.proposalSummary}</p>
+                  ) : (
+                    <p className="m-0 mt-2 text-xs leading-5 text-[#09090b]/50">Há um trabalho esperando sua decisão.</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 mt-4 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm text-[#09090b]/55">
+              Nenhuma aprovação pendente agora.
+            </p>
+          )}
+
+          <p className="m-0 mt-4 text-xs leading-5 text-[#09090b]/50">
+            Para aprovar ou recusar, abra a página Trabalho. Esta tela apenas mostra o que está pendente; nenhum envio real é feito aqui.
+          </p>
+          <Link to="/work" className="mt-3 inline-flex items-center gap-2 text-sm font-black text-[#09090b]">
+            Ver aprovações em Trabalho <ArrowRight className="size-4" />
+          </Link>
+        </div>
+
+        <div className="rounded-3xl border-[2.5px] border-[#09090b] bg-[#f8f4e8] p-5 wandora-pop sm:p-6">
+          <div className="flex items-start gap-4">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl border-2 border-[#09090b] bg-white">
+              <ShieldCheck className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">plano e ELUS360</div>
+              <h2 className="wandora-display m-0 mt-2 text-[clamp(1.35rem,2vw,1.85rem)] leading-none">
+                {data.plan.state === 'not-configured' ? 'AINDA NÃO INFORMADO.' : 'NÃO DISPONÍVEL.'}
+              </h2>
+              <p className="m-0 mt-3 text-sm leading-6 text-[#09090b]/60">
+                O sistema ainda não guarda nem envia para este painel qual plano foi contratado nem se o ELUS360 está incluído na sua empresa.
+                Por isso nada é inventado aqui: não há valor de plano, botão de cobrança ou de pagamento nesta tela.
+              </p>
+              <p className="m-0 mt-3 text-xs leading-5 text-[#09090b]/50">
+                Para confirmar plano ou ELUS360, fale com a equipe da Wandora.
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -294,9 +345,10 @@ export function DashboardPage() {
             <ShieldCheck className="size-5" />
           </span>
           <div>
-            <div className="font-black">Sem dados fictícios nesta visão.</div>
+            <div className="font-black">Visão somente leitura.</div>
             <p className="m-0 mt-1 text-sm leading-6 text-[#09090b]/55">
-              Métricas comerciais, aprovações, ferramentas e “regras da casa” só entrarão aqui quando houver contrato e estado canônico para sustentá-las.
+              Esta página não aprova, não envia respostas, não altera informações e não mexe em dinheiro.
+              Quando algo não tem fonte confiável no sistema, a tela mostra que não está informado em vez de preencher com exemplo.
             </p>
           </div>
         </div>
