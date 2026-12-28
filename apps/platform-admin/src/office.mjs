@@ -118,6 +118,7 @@ function normalizeConnector(value) {
   if (typeof value.status !== 'string' || !CONNECTOR_STATUSES.has(value.status)) throw invalid('Connector status is invalid.');
   if (typeof value.enabled !== 'boolean') throw invalid('Connector enabled flag is invalid.');
   if (!optionalString(value.source, 120, SOURCE_KEY)) throw invalid('Connector source is invalid.');
+  if (!optionalString(value.method, 80, SOURCE_KEY)) throw invalid('Connector method is invalid.');
   if (!safeInteger(value.installedAgents, 0, 1000) || !safeInteger(value.askFirstTools, 0, 1000)) {
     throw invalid('Connector counts are invalid.');
   }
@@ -127,6 +128,7 @@ function normalizeConnector(value) {
     status: value.status,
     enabled: value.enabled,
     source: value.source?.trim() || null,
+    method: value.method?.trim() || null,
     installedAgents: value.installedAgents ?? null,
     askFirstTools: value.askFirstTools ?? null,
   };

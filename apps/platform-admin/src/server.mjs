@@ -1,5 +1,7 @@
 import { createServer } from 'node:http';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PlatformAuthError, PlatformOperatorVerifier } from './auth.mjs';
 import { ClientsSourceError, loadClientsSnapshot } from './clients.mjs';
 import { OfficeSourceError, loadOfficeSnapshot } from './office.mjs';
@@ -7,8 +9,16 @@ import { computeAlerts } from './health.mjs';
 import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
 import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
 import { readAudit } from './audit.mjs';
-import { PACKAGES } from './packages.mjs';
+import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
 import { readPackageAssignments } from './package-store.mjs';
+
+const BRANDS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'brands', 'apps');
+const BRAND_ICON_FILES = new Set();
+for (const pkg of PACKAGES) {
+  for (const app of pkg.apps) {
+    if (typeof app.icon === 'string' && /^[a-z0-9-]+\.svg$/.test(app.icon)) BRAND_ICON_FILES.add(app.icon);
+  }
+}
 
 const json = (response, status, body) => {
   const payload = JSON.stringify(body);
@@ -232,6 +242,25 @@ const ADMIN_PAGE = `<!doctype html>
   .employee-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .connector-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #EFEADB; flex-wrap: wrap; }
   .connector-row:last-child { border-bottom: 0; }
+  .plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+  .plugin-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 9px; box-shadow: 0 4px 14px rgba(9, 9, 11, .04); }
+  .plugin-card-head { display: flex; gap: 11px; align-items: flex-start; }
+  .plugin-card-title { min-width: 0; }
+  .plugin-card h3 { margin: 0 0 2px; font-size: .98rem; letter-spacing: -.01em; }
+  .app-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 12px; background: var(--paper-2); border: 1px solid var(--line); display: grid; place-items: center; overflow: hidden; }
+  .app-icon img { width: 30px; height: 30px; object-fit: contain; display: block; }
+  .app-icon .fallback { font-weight: 850; color: var(--ink-60); font-size: .95rem; }
+  .plugin-card .badges { display: flex; flex-wrap: wrap; gap: 0; }
+  .plugin-card .desc { margin: 0; font-size: .83rem; color: var(--ink-60); line-height: 1.45; }
+  .plugin-card .meta { font-size: .72rem; color: var(--ink-60); line-height: 1.45; }
+  .plugin-card .just { font-size: .73rem; color: var(--ink-60); border-left: 3px solid var(--paper-2); padding-left: 8px; line-height: 1.45; }
+  .company-state-list { border-top: 1px solid #EFEADB; padding-top: 9px; margin-top: 2px; display: flex; flex-direction: column; gap: 7px; }
+  .company-state-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .78rem; }
+  .company-state-row .name { font-weight: 700; overflow-wrap: anywhere; }
+  .company-state-row > div:last-child { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .installed-plugin-row { display: flex; align-items: center; gap: 11px; padding: 11px 0; border-bottom: 1px solid #EFEADB; flex-wrap: wrap; }
+  .installed-plugin-row:last-child { border-bottom: 0; }
+  .installed-plugin-row .grow { flex: 1 1 180px; min-width: 0; }
   .approval-card { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; background: #fff; }
   .approval-card.financial { border-color: #E7B4AE; background: #FFF9F8; }
   .approval-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
@@ -379,7 +408,7 @@ const ADMIN_PAGE = `<!doctype html>
   };
   var state = {
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
-    plugins: [], packages: [], packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
+    plugins: [], packages: [], catalogReference: null, packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
     allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null,
     query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
     busy: false, accessToken: null, operatorEmail: null, pollTimer: null
@@ -388,7 +417,7 @@ const ADMIN_PAGE = `<!doctype html>
     overview: ['Visão geral', 'Saúde do escritório, empresas e alertas em tempo quase real.'],
     companies: ['Empresas', 'Busque, filtre e ordene as empresas do escritório.'],
     company: ['Ficha da empresa', 'Organograma, funcionários, conectores, histórico e custos.'],
-    plugins: ['Plugins & pacotes', 'Relação curada do catálogo Paperclip por segmento: leitura, escrita em aprovação e exclusões por risco.'],
+    plugins: ['Plugins & pacotes', 'Relação curada do catálogo vivo Paperclip: ícones reais, risco por item, estado por empresa e exclusões por risco.'],
     finance: ['Financeiro', 'Stripe em modo teste: pagamentos, atrasos, próxima cobrança e receita do mês.'],
     health: ['Saúde & alertas', 'Empresas críticas, agentes parados, conectores quebrados e disco da VPS.'],
     audit: ['Auditoria', 'Quem fez, o quê, quando e em qual recurso.']
@@ -556,6 +585,7 @@ const ADMIN_PAGE = `<!doctype html>
       state.actionsEnabled = results[0].actionsEnabled === true;
       state.plugins = results[0].plugins || [];
       state.packages = results[0].packages || [];
+      state.catalogReference = results[0].catalogReference || null;
       state.packageAssignments = results[0].packageAssignments || {};
       state.stripeCheckoutEnabled = results[0].stripeCheckoutEnabled === true;
       state.audit = results[2].entries || [];
@@ -904,80 +934,201 @@ const ADMIN_PAGE = `<!doctype html>
     return '—';
   }
 
-  function packageBadge(app) {
-    if (app.kind === 'plugin') return el('span', 'badge acid', 'Plugin ELUS360 · leitura + escrita em aprovação');
-    if (app.access === 'read') return el('span', 'badge green', 'Leitura' + (app.optionalWriteMethod ? ' · escrita opcional em aprovação' : ''));
-    return el('span', 'badge outline', app.access || 'conector');
-  }
+  var exclusionCategoryLabels = {
+    financeiro: 'Financeiro', infraestrutura: 'Infraestrutura', agregador: 'Agregador amplo',
+    'dados-clinicos': 'Dados clínicos', comunicacao: 'Envio de mensagens', engenharia: 'Engenharia',
+    ia: 'Provedor de IA', comercio: 'Comércio/checkout', metodo: 'Método excluído', conteudo: 'Documentos/conteúdo'
+  };
 
   function findCompanyConnector(company, app) {
     var slug = String(app.slug || '').toLowerCase();
     var name = String(app.name || '').toLowerCase();
-    return (company.connectors || []).find(function (c) {
+    var list = company.connectors || [];
+    var exact = list.find(function (c) { return String(c.source || '').toLowerCase() === slug; });
+    if (exact) return exact;
+    var partial = list.find(function (c) {
       var src = String(c.source || '').toLowerCase();
+      return src && src.indexOf(slug) >= 0;
+    });
+    if (partial) return partial;
+    return list.find(function (c) {
       var cname = String(c.name || '').toLowerCase();
-      return (src && (src === slug || src.indexOf(slug) >= 0)) || (name && cname.indexOf(name) >= 0);
+      return name && cname.indexOf(name) >= 0;
     }) || null;
   }
 
-  function renderPluginAppLine(company, app, options) {
-    options = options || {};
-    var row = el('div', 'connector-row');
-    var info = el('div', '');
-    var title = el('div', 'cell-main');
-    title.appendChild(document.createTextNode(app.name));
-    info.appendChild(title);
-    var meta = [];
-    if (app.methods && app.methods.length) meta.push('método: ' + app.methods.join(', '));
-    if (app.optionalWriteMethod) meta.push('opcional: ' + app.optionalWriteMethod);
-    if (app.kind === 'plugin') meta.push('8 leituras · 4 escritas em Ask first');
-    info.appendChild(el('div', 'cell-sub', meta.join(' · ') || 'conector do catálogo Paperclip'));
-    if (app.note) info.appendChild(el('div', 'small muted', app.note));
-    info.appendChild(el('div', 'small', app.justification || ''));
-    row.appendChild(info);
-    var right = el('div', '');
-    right.appendChild(packageBadge(app));
+  function appIcon(app) {
+    var tile = el('span', 'app-icon');
+    var letter = String((app && app.name) || '?').trim().charAt(0).toUpperCase() || '?';
+    if (app && app.icon) {
+      var img = document.createElement('img');
+      img.src = apiUrl('assets/brands/' + encodeURIComponent(app.icon));
+      img.alt = '';
+      img.width = 30; img.height = 30;
+      img.onerror = function () {
+        tile.innerHTML = '';
+        tile.appendChild(el('span', 'fallback', letter));
+      };
+      tile.appendChild(img);
+    } else {
+      tile.appendChild(el('span', 'fallback', letter));
+    }
+    return tile;
+  }
+
+  function segmentsForApp(app) {
+    var list = [];
+    (state.packages || []).forEach(function (pkg) {
+      var found = (pkg.apps || []).some(function (item) { return item.slug === app.slug && item.kind === app.kind; });
+      if (found) list.push(pkg.label);
+    });
+    return list;
+  }
+
+  function methodRiskText(app) {
+    var parts = [];
+    if (app.methods && app.methods.length) {
+      parts.push('método: ' + app.methods.map(function (m) {
+        var risk = app.methodRiskTiers && app.methodRiskTiers[m] ? ' (' + app.methodRiskTiers[m] + ')' : '';
+        return m + risk;
+      }).join(', '));
+    }
+    if (app.optionalWriteMethod) {
+      var writeKey = app.optionalWriteMethodKey || '';
+      var writeRisk = writeKey && app.methodRiskTiers && app.methodRiskTiers[writeKey] ? ' (' + app.methodRiskTiers[writeKey] + ')' : '';
+      var writeLabel = String(app.optionalWriteMethod).replace(/ \(Ask first\)/i, '');
+      parts.push('escrita opcional: ' + writeLabel + writeRisk + ' em Ask first');
+    }
+    if (app.excludedMethods && app.excludedMethods.length) parts.push('fora do pacote: ' + app.excludedMethods.join(', '));
+    return parts.join(' · ');
+  }
+
+  function riskBadges(app) {
+    var wrap = el('div', 'badges');
     if (app.kind === 'plugin') {
-      var conn = findCompanyConnector(company, app);
-      if (conn) {
-        var active = conn.enabled === true && conn.status === 'active';
-        var pluginBadge = active ? 'ELUS360 ativo' : (conn.enabled === false ? 'ELUS360 desligado' : 'ELUS360 ' + (labels[conn.status] || conn.status));
-        right.appendChild(el('span', 'badge ' + (active ? 'green' : 'yellow'), pluginBadge));
-        if (state.actionsEnabled && options.actions) {
-          if (options.packageAssigned) {
-            var toggle = el('button', 'btn ghost small', active ? 'Desativar plugin' : 'Ativar plugin');
-            toggle.type = 'button';
-            toggle.onclick = function () { toggleCompanyPlugin(company, app); };
-            right.appendChild(toggle);
-          } else {
-            right.appendChild(el('span', 'badge outline', 'aplique o pacote para controlar'));
-          }
-        }
+      wrap.appendChild(el('span', 'badge acid', 'Plugin ELUS360'));
+      wrap.appendChild(el('span', 'badge green', '8 leituras'));
+      wrap.appendChild(el('span', 'badge yellow', '4 escritas em Ask first'));
+    } else if (app.access === 'read+approval') {
+      wrap.appendChild(el('span', 'badge green', 'Leitura'));
+      wrap.appendChild(el('span', 'badge yellow', 'Escrita em Ask first'));
+    } else {
+      wrap.appendChild(el('span', 'badge green', 'Leitura'));
+      if (app.optionalWriteMethod) wrap.appendChild(el('span', 'badge yellow', 'Escrita opcional em Ask first'));
+      if (app.access && app.access !== 'read') wrap.appendChild(el('span', 'badge outline', app.access));
+    }
+    return wrap;
+  }
+
+  function connectionMethodAllowed(app, conn) {
+    if (app.kind === 'plugin') return true;
+    var allowed = (app.methods || []).slice();
+    if (app.optionalWriteMethodKey) allowed.push(app.optionalWriteMethodKey);
+    if (!conn || !conn.method) return false;
+    return allowed.indexOf(conn.method) >= 0;
+  }
+
+  function companyAppState(company, app) {
+    var conn = findCompanyConnector(company, app);
+    var assignment = state.packageAssignments && state.packageAssignments[company.id];
+    var assignedSegment = assignment ? assignment.segment : null;
+    var assignedPkg = assignedSegment ? (state.packages || []).find(function (p) { return p.id === assignedSegment; }) : null;
+    var inAssignedPkg = assignedPkg ? (assignedPkg.apps || []).some(function (item) { return item.slug === app.slug && item.kind === app.kind; }) : false;
+    return {
+      conn: conn, assignment: assignment, assignedSegment: assignedSegment, assignedPkg: assignedPkg,
+      inAssignedPkg: inAssignedPkg, methodOk: app.kind === 'plugin' ? true : connectionMethodAllowed(app, conn)
+    };
+  }
+
+  function renderCompanyStateRow(company, app, options) {
+    options = options || {};
+    var st = companyAppState(company, app);
+    var row = el('div', 'company-state-row');
+    var left = el('div', '');
+    left.appendChild(el('span', 'name', company.name));
+    if (st.conn) {
+      if (app.kind === 'plugin') {
+        var active = st.conn.enabled === true && st.conn.status === 'active';
+        var pluginLabel = active ? (app.name + ' ativo') : (st.conn.enabled === false ? (app.name + ' desligado') : (app.name + ' ' + (labels[st.conn.status] || st.conn.status)));
+        left.appendChild(el('span', 'badge ' + (active ? 'green' : 'yellow'), pluginLabel));
+      } else if (!st.methodOk) {
+        left.appendChild(el('span', 'badge red', 'método fora do pacote'));
       } else {
-        right.appendChild(el('span', 'badge outline', 'sem conexão ELUS360'));
+        left.appendChild(el('span', 'badge ' + (st.conn.enabled ? 'dark' : 'outline'), st.conn.enabled ? 'ligado' : 'desligado'));
       }
     } else {
-      var existing = findCompanyConnector(company, app);
-      if (existing) {
-        right.appendChild(el('span', 'badge ' + (existing.enabled ? 'dark' : 'outline'), existing.enabled ? 'ligado' : 'desligado'));
-        if (state.actionsEnabled) {
-          var btn = el('button', 'btn ghost small', existing.enabled ? 'Desligar' : 'Ligar');
-          btn.type = 'button';
-          btn.onclick = function () { toggleConnector(company, existing); };
-          right.appendChild(btn);
-        }
+      left.appendChild(el('span', 'badge outline', app.kind === 'plugin' ? 'sem conexão ELUS360' : 'sem conexão'));
+    }
+    row.appendChild(left);
+    var right = el('div', '');
+    if (options.actions && state.actionsEnabled) {
+      if (!st.assignment) {
+        right.appendChild(el('span', 'badge outline', 'aplique o pacote na ficha'));
+      } else if (!st.inAssignedPkg) {
+        right.appendChild(el('span', 'badge outline', 'fora do pacote aplicado'));
+      } else if (!st.conn) {
+        right.appendChild(el('span', 'badge outline', app.kind === 'plugin' ? 'gere o checkout' : 'requer OAuth/API key no Paperclip'));
+      } else if (app.kind === 'plugin') {
+        var activePlugin = st.conn.enabled === true && st.conn.status === 'active';
+        var pbtn = el('button', 'btn ghost small', activePlugin ? 'Desativar plugin' : 'Ativar plugin');
+        pbtn.type = 'button';
+        pbtn.setAttribute('data-app-toggle', app.slug);
+        pbtn.setAttribute('data-company-id', company.id);
+        pbtn.onclick = function () { toggleCompanyPlugin(company, app); };
+        right.appendChild(pbtn);
+      } else if (!st.methodOk) {
+        right.appendChild(el('span', 'badge red', 'bloqueado'));
       } else {
-        right.appendChild(el('span', 'badge outline', 'requer conexão OAuth/API key no Paperclip'));
+        var cbtn = el('button', 'btn ghost small', st.conn.enabled ? 'Desligar' : 'Ligar');
+        cbtn.type = 'button';
+        cbtn.setAttribute('data-app-toggle', app.slug);
+        cbtn.setAttribute('data-company-id', company.id);
+        cbtn.onclick = function () { toggleConnector(company, st.conn); };
+        right.appendChild(cbtn);
       }
     }
     row.appendChild(right);
     return row;
   }
 
+  function renderPluginCard(company, app, options) {
+    options = options || {};
+    var card = el('article', 'plugin-card');
+    card.setAttribute('data-app-card', app.slug);
+    var head = el('div', 'plugin-card-head');
+    head.appendChild(appIcon(app));
+    var heading = el('div', 'plugin-card-title');
+    heading.appendChild(el('h3', '', app.name));
+    var segs = segmentsForApp(app);
+    heading.appendChild(el('div', 'cell-sub', 'Segmentos: ' + (segs.length ? segs.join(' · ') : '—')));
+    head.appendChild(heading);
+    card.appendChild(head);
+    card.appendChild(riskBadges(app));
+    card.appendChild(el('p', 'desc', app.descriptionPt || app.justification || ''));
+    var meta = methodRiskText(app);
+    if (meta) card.appendChild(el('div', 'meta', meta));
+    if (app.note) card.appendChild(el('div', 'meta', app.note));
+    if (app.justification) card.appendChild(el('div', 'just', app.justification));
+    var states = el('div', 'company-state-list');
+    if (options.companyContext) {
+      states.appendChild(el('div', 'meta', 'Estado nesta empresa: ' + options.companyContext.name));
+      states.appendChild(renderCompanyStateRow(options.companyContext, app, { actions: options.actions }));
+    } else {
+      var companies = (state.office && state.office.companies) ? state.office.companies : [];
+      states.appendChild(el('div', 'meta', 'Estado por empresa (' + companies.length + ')'));
+      if (!companies.length) states.appendChild(el('div', 'small muted', 'Nenhuma empresa no escritório.'));
+      companies.forEach(function (item) {
+        states.appendChild(renderCompanyStateRow(item, app, { actions: options.actions }));
+      });
+    }
+    card.appendChild(states);
+    return card;
+  }
+
   function renderExcludedList(excluded) {
     if (!excluded || !excluded.length) return null;
     var details = document.createElement('details');
-    details.style.marginTop = '10px';
+    details.style.marginTop = '12px';
     var summary = document.createElement('summary');
     summary.className = 'small muted';
     summary.textContent = 'Fora do pacote por risco (' + excluded.length + ')';
@@ -986,7 +1137,8 @@ const ADMIN_PAGE = `<!doctype html>
       var row = el('div', 'connector-row');
       var info = el('div', '');
       info.appendChild(el('div', 'cell-main', (item.name || item.slug) + (item.method ? ' · ' + item.method : '')));
-      info.appendChild(el('div', 'cell-sub', item.reason || ''));
+      var category = exclusionCategoryLabels[item.category] || item.category || null;
+      info.appendChild(el('div', 'cell-sub', (category ? category + ' · ' : '') + (item.reason || '')));
       row.appendChild(info);
       row.appendChild(el('span', 'badge red', 'fora'));
       details.appendChild(row);
@@ -998,8 +1150,12 @@ const ADMIN_PAGE = `<!doctype html>
     var root = $('page-plugins');
     root.innerHTML = '';
     var installed = state.plugins || [];
+    var ref = state.catalogReference || null;
     var banner = el('div', 'banner ok');
-    banner.appendChild(el('div', '', 'Relação curada a partir do catálogo vivo do Paperclip: 102 apps analisados, 3 pacotes por segmento. Leitura é o padrão; escrita só em Ask first; risco financeiro, infraestrutura e agregadores amplos ficam fora.'));
+    var bannerText = ref
+      ? ('Relação curada sobre o catálogo vivo do Paperclip ' + ref.paperclipVersion + ': ' + ref.builtInApps + ' conectores + ' + ref.pluginApps + ' plugin ELUS360 (' + ref.totalEntries + ' entradas). Só entra o que está explicitamente listado; leitura é o padrão, escrita em Ask first, e o restante fica bloqueado por padrão.')
+      : 'Relação curada do catálogo vivo do Paperclip: 3 pacotes por segmento. Só entra o que está explicitamente listado; leitura é o padrão, escrita em Ask first, e o restante fica bloqueado por padrão.';
+    banner.appendChild(el('div', '', bannerText));
     root.appendChild(banner);
     var instPanel = el('section', 'panel');
     var ih = el('div', 'panel-head');
@@ -1007,10 +1163,12 @@ const ADMIN_PAGE = `<!doctype html>
     ih.appendChild(it); instPanel.appendChild(ih);
     if (!installed.length) instPanel.appendChild(el('div', 'empty', 'Nenhum plugin instalado no snapshot.'));
     installed.forEach(function (plugin) {
-      var row = el('div', 'connector-row');
-      var info = el('div', '');
-      info.appendChild(el('div', 'cell-main', plugin.pluginKey));
-      info.appendChild(el('div', 'cell-sub', 'versão ' + (plugin.version || '—') + (plugin.pluginKey === 'wandora.organization-adapter-v1' ? ' · interno Wandora (fora do cliente)' : ' · conectável por empresa via custódia Paperclip')));
+      var row = el('div', 'installed-plugin-row');
+      var isElus = String(plugin.pluginKey || '').indexOf('elus360') >= 0;
+      row.appendChild(appIcon({ icon: isElus ? 'api-key-generic.svg' : null, name: isElus ? 'ELUS360' : plugin.pluginKey }));
+      var info = el('div', 'grow');
+      info.appendChild(el('div', 'cell-main', isElus ? 'ELUS360' : plugin.pluginKey));
+      info.appendChild(el('div', 'cell-sub', (isElus ? plugin.pluginKey + ' · ' : '') + 'versão ' + (plugin.version || '—') + (plugin.pluginKey === 'wandora.organization-adapter-v1' ? ' · interno Wandora (fora do cliente)' : ' · conectável por empresa via custódia Paperclip')));
       row.appendChild(info);
       row.appendChild(el('span', 'badge ' + (plugin.status === 'ready' ? 'green' : 'yellow'), plugin.status || '—'));
       instPanel.appendChild(row);
@@ -1025,7 +1183,11 @@ const ADMIN_PAGE = `<!doctype html>
       head.appendChild(title);
       head.appendChild(el('span', 'badge acid', pkg.apps.length + ' itens'));
       panel.appendChild(head);
-      pkg.apps.forEach(function (app) { panel.appendChild(renderPluginAppLine({ connectors: [] }, app)); });
+      var grid = el('div', 'plugin-grid');
+      pkg.apps.forEach(function (app) {
+        grid.appendChild(renderPluginCard(null, app, { actions: true }));
+      });
+      panel.appendChild(grid);
       var excl = renderExcludedList(pkg.excluded);
       if (excl) panel.appendChild(excl);
       root.appendChild(panel);
@@ -1092,8 +1254,10 @@ const ADMIN_PAGE = `<!doctype html>
     if (paid) panel.appendChild(el('p', 'small', 'Pagamento de teste identificado para esta empresa: ELUS360 ' + (paid.status || '') + ' · ' + (paid.currentPeriodEnd ? 'próximo ciclo ' + fmtDay(paid.currentPeriodEnd) : 'assinatura ativa')));
     else if (pkg.id === 'clinica') panel.appendChild(el('p', 'small muted', 'Clínica: somente dados comerciais/agenda; prontuários e dados clínicos ficam isolados do CRM e dos agentes.'));
 
+    var pluginGrid = el('div', 'plugin-grid');
+    panel.appendChild(pluginGrid);
     pkg.apps.forEach(function (app) {
-      panel.appendChild(renderPluginAppLine(company, app, { actions: true, packageAssigned: Boolean(assigned) }));
+      pluginGrid.appendChild(renderPluginCard(company, app, { actions: true, packageAssigned: Boolean(assigned), companyContext: company }));
       if (app.kind === 'plugin') {
         var checkoutRow = el('div', 'connector-row');
         var cLeft = el('div', '');
@@ -1399,10 +1563,19 @@ const ADMIN_PAGE = `<!doctype html>
       var rightBox = el('div', '');
       rightBox.appendChild(el('span', 'badge ' + (connector.status === 'active' ? 'green' : connector.status === 'error' ? 'red' : 'yellow'), labels[connector.status] || connector.status));
       rightBox.appendChild(el('span', 'badge ' + (connector.enabled ? 'dark' : 'outline'), connector.enabled ? 'habilitado' : 'desligado'));
-      if (state.actionsEnabled) {
+      var connAssignment = state.packageAssignments && state.packageAssignments[company.id];
+      var connPkg = connAssignment ? (state.packages || []).find(function (p) { return p.id === connAssignment.segment; }) : null;
+      var connApp = connPkg ? (connPkg.apps || []).find(function (a) {
+        return a.kind === 'connector' && String(a.slug || '').toLowerCase() === String(connector.source || '').toLowerCase();
+      }) : null;
+      if (state.actionsEnabled && connApp) {
         var toggle = el('button', 'btn ghost small', connector.enabled ? 'Desligar' : 'Ligar');
         toggle.type = 'button'; toggle.onclick = function (c) { return function () { toggleConnector(company, c); }; }(connector);
         rightBox.appendChild(toggle);
+      } else if (String(connector.source || '').indexOf('elus360') >= 0) {
+        rightBox.appendChild(el('span', 'badge outline', 'controle em Plugins & pacotes'));
+      } else if (state.actionsEnabled && !connPkg) {
+        rightBox.appendChild(el('span', 'badge outline', 'aplique o pacote para controlar'));
       }
       row.appendChild(rightBox);
       connPanel.appendChild(row);
@@ -1756,9 +1929,10 @@ const ADMIN_PAGE = `<!doctype html>
   function toggleConnector(company, connector) {
     var next = !connector.enabled;
     var body = el('div', '');
-    body.appendChild(el('p', '', (next ? 'Ligar' : 'Desligar') + ' o conector "' + connector.name + '" em ' + company.name + '? A ação fica registrada na auditoria.'));
+    body.appendChild(el('p', '', (next ? 'Ligar' : 'Desligar') + ' o conector "' + connector.name + '" em ' + company.name + '? A ação fica registrada na auditoria com quem, o quê e quando.'));
+    if (next) body.appendChild(el('p', 'small', 'Ao ligar, o Escritório confere no Paperclip se o método está no pacote curado e se toda escrita está em Ask first (e ferramenta destrutiva bloqueada). Sem essa guarda, a ação falha fechada e nada é alterado.'));
     openModal(next ? 'Ligar conector' : 'Desligar conector', body, next ? 'Ligar conector' : 'Desligar conector', !next, function () {
-      return postAction('internal/v1/platform/actions/connector-enabled', { connectionId: connector.id, enabled: next }, next ? 'Conector ligado e auditado.' : 'Conector desligado e auditado.');
+      return postAction('internal/v1/platform/actions/connector-enabled', { companyId: company.id, connectionId: connector.id, enabled: next }, next ? 'Conector ligado e auditado.' : 'Conector desligado e auditado.');
     });
   }
 
@@ -2112,6 +2286,7 @@ export function createPlatformAdminServer(config, options = {}) {
         ...data,
         plugins: data.plugins ?? [],
         packages: PACKAGES,
+        catalogReference: CATALOG_REFERENCE,
         packageAssignments,
         billing,
         disk: disk ?? null,
@@ -2145,7 +2320,7 @@ export function createPlatformAdminServer(config, options = {}) {
       } else if (actionName === 'agent-model') {
         outcome = await actionService.setAgentModel({ actor, agentId: body.agentId, providerId: body.providerId, modelId: body.modelId });
       } else if (actionName === 'connector-enabled') {
-        outcome = await actionService.setConnectorEnabled({ actor, connectionId: body.connectionId, enabled: body.enabled });
+        outcome = await actionService.setConnectorEnabled({ actor, companyId: body.companyId, connectionId: body.connectionId, enabled: body.enabled });
       } else if (actionName === 'approval-approve') {
         outcome = await actionService.approveApproval({
           actor,
@@ -2202,6 +2377,35 @@ export function createPlatformAdminServer(config, options = {}) {
     }
     if (request.method === 'GET' && url.pathname === '/readyz') {
       json(response, config.auth ? 200 : 503, { status: config.auth ? 'ready' : 'standby' });
+      return;
+    }
+
+    if (url.pathname.startsWith('/assets/brands/')) {
+      if (request.method !== 'GET') {
+        json(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      let fileName;
+      try { fileName = decodeURIComponent(url.pathname.slice('/assets/brands/'.length)); } catch { fileName = ''; }
+      if (!BRAND_ICON_FILES.has(fileName)) {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      let body;
+      try {
+        body = await readFile(join(BRANDS_DIR, fileName));
+      } catch {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        'content-length': body.length,
+        'cache-control': 'public, max-age=3600',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+      });
+      response.end(body);
       return;
     }
 
