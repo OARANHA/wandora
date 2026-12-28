@@ -180,9 +180,11 @@ export function ApprovalsPage() {
           <span className="mx-auto grid size-14 place-items-center rounded-2xl border-2 border-[#09090b] bg-[#d2e823]">
             <CheckCircle2 className="size-6" />
           </span>
-          <h2 className="wandora-display m-0 mt-5 text-3xl">NENHUMA APROVAÇÃO PENDENTE.</h2>
+          <div className="wandora-mono mt-5 text-[10px] font-black text-[#09090b]/45">SEM APROVAÇÃO INVENTADA.</div>
+          <h2 className="wandora-display m-0 mt-2 text-3xl">NENHUMA APROVAÇÃO PENDENTE.</h2>
           <p className="m-0 mx-auto mt-3 max-w-xl text-sm leading-6 text-[#09090b]/55">
             Quando a sua funcionária propuser uma resposta que exige sua decisão, ela aparece nesta fila.
+            Esta página não usa exemplos fictícios.
             {unavailable ? ' O envio supervisionado está desabilitado neste ambiente, mas propostas existentes apareceriam aqui.' : ''}
           </p>
         </section>

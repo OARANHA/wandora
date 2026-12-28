@@ -216,10 +216,17 @@ test('owner sends only the canonical proposal and replay never calls Gateway twi
        FROM wandora.audit_records WHERE organization_id = $1 ORDER BY created_at, id`,
     [ORG_A],
   );
-  assert.deepEqual(audits.rows.map((row) => row.action), ['proposal-send-requested', 'outbound-sent']);
-  assert.equal(audits.rows[0]?.actor_type, 'human');
-  assert.equal(audits.rows[0]?.actor_id, USER);
-  assert.equal(audits.rows[0]?.correlation_id, `proposal-send:${PROPOSAL_A}`);
+  assert.deepEqual(
+    audits.rows.map((row) => row.action).sort(),
+    ['approval-decided', 'outbound-sent', 'proposal-send-requested'],
+  );
+  const byAction = new Map(audits.rows.map((row) => [row.action, row]));
+  assert.equal(byAction.get('approval-decided')?.actor_type, 'human');
+  assert.equal(byAction.get('approval-decided')?.actor_id, USER);
+  assert.equal(byAction.get('approval-decided')?.correlation_id, `proposal-approve:${PROPOSAL_A}`);
+  assert.equal(byAction.get('proposal-send-requested')?.actor_type, 'human');
+  assert.equal(byAction.get('proposal-send-requested')?.actor_id, USER);
+  assert.equal(byAction.get('proposal-send-requested')?.correlation_id, `proposal-send:${PROPOSAL_A}`);
 
   const receipt = await fixturePool.query(
     `SELECT result FROM wandora_private.inbound_event_receipts WHERE organization_id = $1 AND event_id = $2`,
@@ -471,7 +478,10 @@ test('fila lista texto exato e destinatário mascarado, aprova uma vez e recusa 
     `SELECT action::text AS action FROM wandora.audit_records WHERE organization_id = $1 ORDER BY created_at, id`,
     [ORG_A],
   );
-  assert.deepEqual(audits.rows.map((row) => row.action), ['approval-decided', 'proposal-send-requested', 'outbound-sent']);
+  assert.deepEqual(
+    audits.rows.map((row) => row.action).sort(),
+    ['approval-decided', 'outbound-sent', 'proposal-send-requested'],
+  );
 
   await assert.rejects(
     service.rejectProposal({ authorization: 'Bearer valid', organizationId: ORG_A, workItemId: WORK_A, proposalId: PROPOSAL_A }),
