@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { HumanAuthError } from '../src/human-auth/es256-jwks.js';
 import { createHumanSupervisionHandler } from '../src/runtime/human-supervision.js';
 import type { HumanSupervisionReadService } from '../src/supervision/human-read.js';
 import { HumanAccessError } from '../src/supervision/human-read.js';
@@ -193,6 +194,30 @@ test('Paperclip approve route is POST-only, UUID-bound, body-closed and forwards
   })).status, 405);
   assert.equal(approveCalls.length, 1);
   assert.equal(rejectCalls.length, 1);
+});
+
+test('Paperclip decision route maps missing or invalid token to 401', async () => {
+  let called = 0;
+  const paperclip = {
+    async approveApproval() {
+      called += 1;
+      throw new HumanAuthError('invalid-token', 'missing token');
+    },
+    async rejectApproval() {
+      called += 1;
+      throw new HumanAuthError('invalid-token', 'missing token');
+    },
+  } as unknown as PaperclipApprovalService;
+  const h = handler({ paperclip });
+  for (const decision of ['approve', 'reject']) {
+    const response = await h({
+      method: 'POST',
+      pathname: `/api/v1/organizations/${ORG}/approvals/${APPROVAL}/${decision}`,
+      authorization: undefined,
+    });
+    assert.deepEqual(response, { status: 401, body: { error: 'unauthorized' } });
+  }
+  assert.equal(called, 2);
 });
 
 test('Paperclip decision conflicts and upstream failures map to normalized statuses', async () => {

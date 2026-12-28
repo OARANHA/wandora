@@ -2,6 +2,13 @@ import { appendAudit, buildAuditEntry, normalizeAuditActor } from './audit.mjs';
 import { ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
 import { createElus360CheckoutSession, StripeSourceError } from './stripe.mjs';
+import {
+  actionFields,
+  parseActionAuditEvents,
+  parseCanonicalArguments,
+  parsePendingActionRequestItem,
+  resolveActionToolFromAudit,
+} from './paperclip-action-requests.mjs';
 
 export const ALLOWED_MODELS = [
   { providerId: 'deepinfra', modelId: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' },
@@ -103,6 +110,145 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     try { await appendAudit(auditFile, record); } catch { /* keep original failure */ }
   };
 
+  const listPendingActionRequests = async (companyId) => {
+    const payload = await request('GET', `/api/companies/${companyId}/tools/action-requests?status=pending`);
+    if (!payload || typeof payload !== 'object' || !Array.isArray(payload.actionRequests)) {
+      throw new ActionError('paperclip-invalid-response', 502, 'Resposta inválida do Paperclip para ações pendentes.');
+    }
+    return payload.actionRequests;
+  };
+
+  const loadActionRequestDecision = async ({ companyId, actionRequestId }) => {
+    if (!IDENTITY.test(companyId ?? '') || !IDENTITY.test(actionRequestId ?? '')) {
+      throw new ActionError('invalid-request', 400, 'Ação pendente inválida.');
+    }
+    const auditPayload = await request(
+      'GET',
+      `/api/tool-gateway/audit?companyId=${companyId}&outcome=asked_first&limit=100&window=all`,
+    );
+    if (!auditPayload || typeof auditPayload !== 'object' || !Array.isArray(auditPayload.events)) {
+      throw new ActionError('paperclip-invalid-response', 502, 'Resposta inválida do Paperclip para auditoria.');
+    }
+    const auditMap = parseActionAuditEvents(auditPayload.events);
+    const resolved = resolveActionToolFromAudit(auditMap, actionRequestId);
+    if (!resolved) throw new ActionError('not-found', 404, 'Ação pendente não encontrada nesta empresa.');
+    const items = await listPendingActionRequests(companyId);
+    let pending = null;
+    for (const item of items) {
+      if (item?.request?.id !== actionRequestId) continue;
+      const parsed = parsePendingActionRequestItem(item, companyId);
+      if (!parsed || parsed.id !== actionRequestId) {
+        throw new ActionError('not-found', 404, 'Ação pendente não encontrada nesta empresa.');
+      }
+      pending = parsed;
+      break;
+    }
+    return { toolName: resolved.toolName, audit: resolved.audit, pending };
+  };
+
+  const approveActionRequestDecision = async ({ operator, companyId, actionRequestId }) => {
+    const auditBase = {
+      actor: operator,
+      action: 'approval.approve',
+      target: { type: 'approval', id: actionRequestId },
+      summary: 'Aprovar escrita pendente · ação Ask first do Paperclip',
+    };
+    try {
+      const decision = await loadActionRequestDecision({ companyId, actionRequestId });
+      auditBase.summary = `Aprovar escrita pendente · ${decision.toolName}`;
+      const detailsSource = decision.pending
+        ? decision.pending.canonicalArgumentsSummary
+        : decision.audit.argumentsSummary;
+      const args = parseCanonicalArguments(detailsSource);
+      const fields = args ? actionFields(decision.toolName, args) : [];
+      if (!args || fields.length === 0) {
+        throw new ActionError('details-unavailable', 409, 'Não foi possível carregar o que será gravado; atualize a fila antes de aprovar.');
+      }
+      const alreadyApproved = decision.pending === null;
+      const actionResult = await request(
+        'POST',
+        `/api/tool-gateway/action-requests/${actionRequestId}/approve`,
+        { companyId },
+      );
+      if (!actionResult || typeof actionResult.status !== 'string') {
+        throw new ActionError('paperclip-invalid-response', 502, 'Resposta inválida do Paperclip para a ação.');
+      }
+      let executionStatus = 'pending';
+      if (actionResult.status === 'executed') executionStatus = 'executed';
+      else if (actionResult.status === 'failed') executionStatus = 'failed';
+      else if (['rejected', 'denied', 'cancelled', 'expired'].includes(actionResult.status)) {
+        throw new ActionError('approval-not-pending', 409, 'A ação nativa já foi decidida.');
+      }
+      const record = await writeAudit({
+        ...auditBase,
+        before: { status: alreadyApproved ? 'already-approved' : 'pending', financial: false },
+        after: { status: 'approved', financial: false, alreadyApproved, toolGateway: true, actionRequest: true, executionStatus },
+      });
+      return {
+        result: {
+          approvalId: actionRequestId,
+          status: 'approved',
+          financial: false,
+          toolGateway: true,
+          actionRequest: true,
+          executionStatus,
+          alreadyApproved,
+        },
+        audit: record,
+      };
+    } catch (error) {
+      await failAudit(auditBase, error);
+      throw error;
+    }
+  };
+
+  const rejectActionRequestDecision = async ({ operator, companyId, actionRequestId, decisionNote }) => {
+    const auditBase = {
+      actor: operator,
+      action: 'approval.reject',
+      target: { type: 'approval', id: actionRequestId },
+      summary: 'Recusar escrita pendente · ação Ask first do Paperclip',
+    };
+    try {
+      const decision = await loadActionRequestDecision({ companyId, actionRequestId });
+      auditBase.summary = `Recusar escrita pendente · ${decision.toolName}`;
+      const alreadyRejected = decision.pending === null;
+      const actionResult = await request(
+        'POST',
+        `/api/tool-gateway/action-requests/${actionRequestId}/decline`,
+        {
+          companyId,
+          ...(typeof decisionNote === 'string' && decisionNote.trim() ? { reason: decisionNote.trim() } : {}),
+        },
+      );
+      if (!actionResult || typeof actionResult.status !== 'string') {
+        throw new ActionError('paperclip-invalid-response', 502, 'Resposta inválida do Paperclip para a ação.');
+      }
+      if (['approved', 'executing', 'executed', 'failed'].includes(actionResult.status)) {
+        throw new ActionError('approval-not-pending', 409, 'A ação nativa já foi aprovada e não pode ser recusada.');
+      }
+      const record = await writeAudit({
+        ...auditBase,
+        before: { status: alreadyRejected ? 'already-rejected' : 'pending', financial: false },
+        after: { status: 'rejected', financial: false, alreadyRejected, toolGateway: true, actionRequest: true },
+      });
+      return {
+        result: {
+          approvalId: actionRequestId,
+          status: 'rejected',
+          financial: false,
+          alreadyRejected,
+          toolGateway: true,
+          actionRequest: true,
+        },
+        audit: record,
+      };
+    } catch (error) {
+      await failAudit(auditBase, error);
+      throw error;
+    }
+  };
+
   return {
     async setCompanyStatus({ actor, companyId, status }) {
       const operator = requireOperatorActor(actor);
@@ -185,9 +331,12 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       }
     },
 
-    async approveApproval({ actor, approvalId, decisionNote = null, aranhaConfirmed = false }) {
+    async approveApproval({ actor, approvalId, decisionNote = null, aranhaConfirmed = false, companyId = null }) {
       const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(approvalId ?? '')) throw new ActionError('invalid-request', 400, 'Aprovação inválida.');
+      if (companyId !== null && (typeof companyId !== 'string' || !IDENTITY.test(companyId))) {
+        throw new ActionError('invalid-request', 400, 'Empresa inválida.');
+      }
       if (decisionNote !== null && (typeof decisionNote !== 'string' || decisionNote.length > 4000)) {
         throw new ActionError('invalid-request', 400, 'Nota de decisão inválida.');
       }
@@ -195,6 +344,9 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       try {
         current = await request('GET', `/api/approvals/${approvalId}`);
       } catch (error) {
+        if (companyId && error instanceof ActionError && error.code === 'not-found') {
+          return await approveActionRequestDecision({ operator, companyId, actionRequestId: approvalId });
+        }
         throw error;
       }
       if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Aprovação não encontrada.');
@@ -263,9 +415,12 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       }
     },
 
-    async rejectApproval({ actor, approvalId, decisionNote = null }) {
+    async rejectApproval({ actor, approvalId, decisionNote = null, companyId = null }) {
       const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(approvalId ?? '')) throw new ActionError('invalid-request', 400, 'Aprovação inválida.');
+      if (companyId !== null && (typeof companyId !== 'string' || !IDENTITY.test(companyId))) {
+        throw new ActionError('invalid-request', 400, 'Empresa inválida.');
+      }
       if (decisionNote !== null && (typeof decisionNote !== 'string' || decisionNote.length > 4000)) {
         throw new ActionError('invalid-request', 400, 'Nota de decisão inválida.');
       }
@@ -273,6 +428,14 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       try {
         current = await request('GET', `/api/approvals/${approvalId}`);
       } catch (error) {
+        if (companyId && error instanceof ActionError && error.code === 'not-found') {
+          return await rejectActionRequestDecision({
+            operator,
+            companyId,
+            actionRequestId: approvalId,
+            decisionNote,
+          });
+        }
         throw error;
       }
       if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Aprovação não encontrada.');

@@ -214,7 +214,7 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
     fetchImpl: mockFetch,
     now: () => new Date('2026-12-27T08:10:00.000Z'),
   });
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 10);
   assert.equal(calls.every((call) => call.authorization === `Bearer ${token}`), true);
   assert.equal(snapshot.generatedAt, '2026-12-27T08:10:00.000Z');
   assert.equal(snapshot.companies[0].name, 'Wandora');
@@ -243,3 +243,97 @@ test('collector maps real Paperclip shape without leaking secrets or credentials
     /token is required/,
   );
 });
+
+test('collector includes allowed ELUS360 write action requests with simple details and excludes unknown tools', async () => {
+  const token = 'synthetic-operator-token-never-in-output';
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  const actionId = '431c2546-a538-4965-ac2e-87ed320aa708';
+  const unknownId = 'd91056bb-00f9-40f6-b824-f8f823987516';
+  const actionItem = (id, summary) => ({
+    request: {
+      id,
+      companyId,
+      status: 'pending',
+      approvalId: null,
+      canonicalArgumentsSummary: summary,
+      requestedByAgentId: '96aa56f8-2b85-4585-92ce-540d5e890daf',
+      createdAt: '2026-12-27T08:03:00.000Z',
+    },
+    toolName: 'app.app-gallery-plugin-77616e646f72612e656c75733336302d7631-elus360--c17e0305:elus360-create-task',
+    riskLevel: 'write',
+  });
+  const mockFetch = async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/api/companies') {
+      return new Response(JSON.stringify([{ id: companyId, name: 'Wandora', issuePrefix: 'WANAA', status: 'active' }]), { status: 200 });
+    }
+    if (path.endsWith('/agents')) return new Response('[]', { status: 200 });
+    if (path.endsWith('/tools/connections')) return new Response('{"connections":[]}', { status: 200 });
+    if (path.endsWith('/issues')) return new Response('[]', { status: 200 });
+    if (path.endsWith('/dashboard')) return new Response('{}', { status: 200 });
+    if (path.endsWith('/approvals')) return new Response('[]', { status: 200 });
+    if (path.endsWith('/tools/action-requests')) {
+      return new Response(JSON.stringify({
+        actionRequests: [
+          actionItem(actionId, {
+            summary: JSON.stringify({
+              title: 'Ligar para o cliente',
+              due_date: '2026-12-30T15:00:00-03:00',
+              priority: 'high',
+              secretId: 'must-not-leak',
+            }),
+          }),
+          actionItem(unknownId, { summary: JSON.stringify({ amount: 1 }) }),
+        ],
+      }), { status: 200 });
+    }
+    if (path === '/api/tool-gateway/audit') {
+      return new Response(JSON.stringify({
+        events: [
+          {
+            action: 'tool_gateway.approval_requested',
+            agentDisplayName: 'Ana',
+            details: {
+              approvalId: null,
+              actionRequestId: actionId,
+              upstreamToolName: 'elus360_create_task',
+              argumentsSummary: null,
+            },
+          },
+          {
+            action: 'tool_gateway.approval_requested',
+            agentDisplayName: 'Ana',
+            details: {
+              approvalId: null,
+              actionRequestId: unknownId,
+              upstreamToolName: 'stripe_create_refund',
+              argumentsSummary: null,
+            },
+          },
+        ],
+      }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const snapshot = await collectPaperclipSnapshot({
+    apiBase: 'http://127.0.0.1:3100',
+    token,
+    fetchImpl: mockFetch,
+    now: () => new Date('2026-12-27T08:10:00.000Z'),
+  });
+  const approvals = snapshot.companies[0].approvals;
+  assert.equal(approvals.length, 1);
+  assert.equal(approvals[0].id, actionId);
+  assert.equal(approvals[0].type, 'tool_gateway_action_request');
+  assert.equal(approvals[0].title, 'Criar tarefa no CRM');
+  assert.equal(approvals[0].status, 'pending');
+  assert.ok(approvals[0].summary.includes('Título da tarefa: Ligar para o cliente'));
+  assert.ok(approvals[0].summary.includes('Prazo: 2026-12-30T15:00:00-03:00'));
+  assert.equal(approvals[0].financial, false);
+  assert.equal(snapshot.companies[0].costSummary.pendingApprovals, 1);
+  const serialized = JSON.stringify(snapshot);
+  assert.equal(serialized.includes('must-not-leak'), false);
+  assert.equal(serialized.includes('secretId'), false);
+  assert.equal(serialized.includes(token), false);
+});
+

@@ -1663,6 +1663,7 @@ const ADMIN_PAGE = `<!doctype html>
     openModal('Recusar escrita pendente', body, 'Recusar escrita', false, function () {
       return postAction('internal/v1/platform/actions/approval-reject', {
         approvalId: approval.id,
+        companyId: company.id,
         decisionNote: note.value.trim() || null
       }, 'Escrita recusada e auditada.');
     });
@@ -1690,6 +1691,7 @@ const ADMIN_PAGE = `<!doctype html>
       }
       return postAction('internal/v1/platform/actions/approval-approve', {
         approvalId: approval.id,
+        companyId: company.id,
         decisionNote: note.value.trim() || null,
         aranhaConfirmed: approval.financial ? true : false
       }, approval.financial ? 'Escrita financeira aprovada como Aranha e auditada.' : 'Escrita aprovada e auditada.');
@@ -1704,6 +1706,7 @@ const ADMIN_PAGE = `<!doctype html>
       try {
         await postAction('internal/v1/platform/actions/approval-approve', {
           approvalId: approval.id,
+          companyId: company.id,
           decisionNote: note.value.trim() || null,
           aranhaConfirmed: approval.financial ? true : false
         }, approval.financial ? 'Escrita financeira aprovada como Aranha e auditada.' : 'Escrita aprovada e auditada.');
@@ -2039,6 +2042,7 @@ export function createPlatformAdminServer(config, options = {}) {
         outcome = await actionService.approveApproval({
           actor,
           approvalId: body.approvalId,
+          companyId: typeof body.companyId === 'string' ? body.companyId : null,
           decisionNote: body.decisionNote ?? null,
           aranhaConfirmed: body.aranhaConfirmed === true,
         });
@@ -2046,6 +2050,7 @@ export function createPlatformAdminServer(config, options = {}) {
         outcome = await actionService.rejectApproval({
           actor,
           approvalId: body.approvalId,
+          companyId: typeof body.companyId === 'string' ? body.companyId : null,
           decisionNote: body.decisionNote ?? null,
         });
       } else if (actionName === 'elus360-checkout') {

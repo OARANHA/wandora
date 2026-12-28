@@ -1,0 +1,41 @@
+{
+  "before": {
+    "approvals": 0,
+    "action_requests": 4,
+    "invocations": 4,
+    "interactions": 4,
+    "issue": 1,
+    "run": 1,
+    "sessions": 3,
+    "events": 4,
+    "deliveries": 4,
+    "activity": 10,
+    "issue_approvals": 0
+  },
+  "deleted": {
+    "interaction_keys": 0,
+    "deliveries": 4,
+    "events": 8,
+    "invocations": 4,
+    "action_requests": 0,
+    "interactions": 4,
+    "issue_approvals": 0,
+    "sessions": 3,
+    "activity_log": 10,
+    "runs": 1,
+    "issues": 1
+  },
+  "after": {
+    "approvals": 0,
+    "action_requests": 0,
+    "invocations": 0,
+    "interactions": 0,
+    "issue": 0,
+    "run": 0,
+    "sessions": 0,
+    "events": 0,
+    "deliveries": 0,
+    "activity": 0,
+    "issue_approvals": 0
+  }
+}

@@ -1,6 +1,16 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import {
+  ACTION_REQUEST_APPROVAL_TYPE,
+  ACTION_REQUEST_TOOLS,
+  actionFields,
+  actionSummary,
+  parseActionAuditEvents,
+  parseCanonicalArguments,
+  parsePendingActionRequestItem,
+  resolveActionToolFromAudit,
+} from '../src/paperclip-action-requests.mjs';
 
 const SAFE_MODEL_PROVIDER = /^[a-z][a-z0-9_-]{1,40}$/;
 const SAFE_MODEL_ID = /^[A-Za-z0-9._/-]{1,160}$/;
@@ -144,6 +154,44 @@ function normalizeApprovals(payload) {
     });
 }
 
+function normalizeActionRequests(payload, auditPayload, approvalsPayload, companyId) {
+  const list = Array.isArray(payload?.actionRequests) ? payload.actionRequests : [];
+  const auditEvents = Array.isArray(auditPayload?.events) ? auditPayload.events : [];
+  const auditMap = parseActionAuditEvents(auditEvents);
+  const approvalsList = Array.isArray(approvalsPayload)
+    ? approvalsPayload
+    : Array.isArray(approvalsPayload?.approvals) ? approvalsPayload.approvals : [];
+  const formalActionIds = new Set();
+  for (const approval of approvalsList) {
+    const actionId = approval?.payload?.actionRequestId;
+    if (typeof actionId === 'string' && SAFE_IDENTITY.test(actionId)) formalActionIds.add(actionId);
+  }
+  const seen = new Set();
+  const items = [];
+  for (const item of list) {
+    const parsed = parsePendingActionRequestItem(item, companyId);
+    if (!parsed || formalActionIds.has(parsed.id) || seen.has(parsed.id)) continue;
+    const resolved = resolveActionToolFromAudit(auditMap, parsed.id);
+    if (!resolved) continue;
+    const args = parseCanonicalArguments(parsed.canonicalArgumentsSummary);
+    const fields = args ? actionFields(resolved.toolName, args) : [];
+    const summary = fields.length > 0 ? actionSummary(resolved.toolName, args) : null;
+    const meta = ACTION_REQUEST_TOOLS[resolved.toolName];
+    seen.add(parsed.id);
+    items.push({
+      id: parsed.id,
+      type: ACTION_REQUEST_APPROVAL_TYPE,
+      status: 'pending',
+      title: meta.label.slice(0, 300),
+      summary,
+      requestedByAgentId: parsed.requestedByAgentId,
+      createdAt: parsed.createdAt,
+      financial: false,
+    });
+  }
+  return items;
+}
+
 function costSummary(dashboard, agents, approvals) {
   const tokensTotal = agents.reduce((total, agent) => total + (agent.tokens?.total ?? 0), 0);
   const costTotalCents = agents.reduce((total, agent) => total + (agent.costCents ?? 0), 0);
@@ -208,12 +256,14 @@ export async function collectPaperclipSnapshot({
   for (const company of companiesList) {
     if (!SAFE_IDENTITY.test(company?.id ?? '') || typeof company?.name !== 'string' || !company.name.trim()) continue;
     const companyId = encodeURIComponent(company.id);
-    const [agentsPayload, connectionsPayload, issuesPayload, dashboardPayload, approvalsPayload] = await Promise.all([
+    const [agentsPayload, connectionsPayload, issuesPayload, dashboardPayload, approvalsPayload, actionRequestsPayload, auditPayload] = await Promise.all([
       get(`/api/companies/${companyId}/agents`),
       get(`/api/companies/${companyId}/tools/connections`),
       get(`/api/companies/${companyId}/issues?limit=25`, { optional: true }),
       get(`/api/companies/${companyId}/dashboard`, { optional: true }),
       get(`/api/companies/${companyId}/approvals?status=pending`, { optional: true }),
+      get(`/api/companies/${companyId}/tools/action-requests?status=pending`, { optional: true }),
+      get(`/api/tool-gateway/audit?companyId=${companyId}&outcome=asked_first&limit=100&window=all`, { optional: true }),
     ]);
     const agents = normalizeAgents(agentsPayload);
     const runtimeStates = await Promise.all(agents.map((agent) => (
@@ -232,6 +282,8 @@ export async function collectPaperclipSnapshot({
     const connectors = normalizeConnections(connectionsPayload);
     const workHistory = normalizeWorkHistory(issuesPayload, agents);
     const approvals = normalizeApprovals(approvalsPayload);
+    const actionApprovals = normalizeActionRequests(actionRequestsPayload, auditPayload, approvalsPayload, company.id);
+    const allApprovals = [...approvals, ...actionApprovals];
     const status = typeof company.status === 'string' ? company.status : 'active';
     companies.push({
       id: company.id,
@@ -242,8 +294,8 @@ export async function collectPaperclipSnapshot({
       agents,
       connectors,
       workHistory,
-      approvals,
-      costSummary: costSummary(dashboardPayload, agents, approvals),
+      approvals: allApprovals,
+      costSummary: costSummary(dashboardPayload, agents, allApprovals),
     });
   }
   companies.sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
