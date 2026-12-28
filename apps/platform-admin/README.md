@@ -6,7 +6,7 @@ Runtime privado Node.js 22 sem dependências externas.
 
 - **Painel de controle**: barra lateral, cabeçalho com a conta do superadmin, identidade visual da Wandora (papel #F8F4E8, tinta #09090B, ácido #D2E823), login em memória e formulário de login oculto após autenticar.
 - **Empresas**: busca, filtro por saúde/pacote/status, ordenação, visão em tabela ou grade e semáforo de saúde com motivos.
-- **Ficha da empresa**: organograma (`reportsTo`), funcionários com alma/instruções, modelo e custódia da chave, conectores liberados, aprovações pendentes, histórico de trabalho e custo/consumo por agente.
+- **Ficha da empresa**: organograma (`reportsTo`), funcionários com alma/instruções, modelo e custódia da chave, conectores liberados, aprovações pendentes, histórico de trabalho e custo/consumo por agente. Sob cada funcionária (agente raiz), a seção **Auxiliares internos** lista somente leitura os agentes da mesma empresa com `reportsTo` direto nela: nome, função/descrição, alma/instruções resumidas, modelo e estado, com contador `x/2` e teto explícito (`AUXILIARY_CAP=2`). Vínculos inválidos (pai ausente/outra empresa, ciclo, profundidade > 1) ou snapshot sem `reportsTo` falham fechado como "não identificável", sem lista inventada (ADR 0433).
 - **Financeiro (Stripe modo teste)**: quem pagou, quem atrasou, próxima cobrança, receita do mês e clientes/assinaturas. A chave precisa ser `sk_test_` ou `rk_test_` lida de arquivo; qualquer objeto `livemode != false` é rejeitado. Sem chave, a tela fica em estado pendente e nenhum Stripe é chamado.
 - **Saúde ao vivo**: coletor automático periódico (padrão 60s) do Paperclip + disco do host, com alertas de empresa crítica, agente parado, conector quebrado, disco da VPS e cobrança atrasada.
 - **Identidade obrigatória nas ações**: toda ação de controle exige ator operador válido `{subject, email}`; ator ausente, em formato string ou sem subject/email é recusado com `403 invalid-actor` antes de qualquer chamada de escrita e antes de gravar auditoria.
@@ -54,7 +54,7 @@ Coletor/ações/estado:
 
 ## Snapshot e custódia
 
-O coletor lê somente `GET` do Paperclip (empresas, agentes, conexões com `sourceTemplateKey` e `connectionMethodKey`, tarefas recentes, dashboard, aprovações pendentes e runtime-state por agente). Não grava token, `secretId`, senha ou valor de chave; o loader rejeita campos secretos (`secretId`, `accessToken`, `password` etc.). Ações leem o token do operador do arquivo montado a cada chamada e nunca o expõem em resposta, log ou auditoria. A ação `connector-enabled` grava em auditoria empresa, conector, app, método, antes/depois e resumo das guardas de catálogo (sem argumentos ou segredos).
+O coletor lê somente `GET` do Paperclip (empresas, agentes, conexões com `sourceTemplateKey` e `connectionMethodKey`, tarefas recentes, dashboard, aprovações pendentes e runtime-state por agente). O snapshot inclui `hierarchyObservable` por empresa, verdadeiro apenas quando todos os agentes válidos expõem `reportsTo` com valor seguro; caso contrário o Escritório mostra auxiliares como não identificáveis. Não grava token, `secretId`, senha ou valor de chave; o loader rejeita campos secretos (`secretId`, `accessToken`, `password` etc.). Ações leem o token do operador do arquivo montado a cada chamada e nunca o expõem em resposta, log ou auditoria. A ação `connector-enabled` grava em auditoria empresa, conector, app, método, antes/depois e resumo das guardas de catálogo (sem argumentos ou segredos).
 
 ## Docker / ingress
 

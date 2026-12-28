@@ -46,23 +46,28 @@ function agentInstructions(agent) {
 
 function normalizeAgents(value) {
   const list = Array.isArray(value) ? value : Array.isArray(value?.agents) ? value.agents : [];
-  return list
-    .filter((agent) => SAFE_IDENTITY.test(agent?.id ?? '') && typeof agent?.name === 'string' && agent.name.trim())
-    .map((agent) => ({
-      id: agent.id,
-      name: agent.name.trim(),
-      title: typeof agent.title === 'string' ? agent.title.trim().slice(0, 120) : null,
-      role: typeof agent.role === 'string' ? agent.role.trim().slice(0, 80) : null,
-      status: typeof agent.status === 'string' ? agent.status : 'unknown',
-      adapterType: typeof agent.adapterType === 'string' ? agent.adapterType.slice(0, 80) : null,
-      reportsTo: typeof agent.reportsTo === 'string' ? agent.reportsTo : null,
-      model: agentModel(agent),
-      keyCustody: agentKeyCustody(agent),
-      instructions: agentInstructions(agent),
-      lastHeartbeatAt: typeof agent.lastHeartbeatAt === 'string' && !Number.isNaN(Date.parse(agent.lastHeartbeatAt))
-        ? agent.lastHeartbeatAt
-        : null,
-    }));
+  const valid = list
+    .filter((agent) => SAFE_IDENTITY.test(agent?.id ?? '') && typeof agent?.name === 'string' && agent.name.trim());
+  const hierarchyObservable = list.length === valid.length
+    && valid.every((agent) => Object.prototype.hasOwnProperty.call(agent, 'reportsTo')
+      && (agent.reportsTo === null || agent.reportsTo === undefined
+        || (typeof agent.reportsTo === 'string' && SAFE_IDENTITY.test(agent.reportsTo))));
+  const agents = valid.map((agent) => ({
+    id: agent.id,
+    name: agent.name.trim(),
+    title: typeof agent.title === 'string' ? agent.title.trim().slice(0, 120) : null,
+    role: typeof agent.role === 'string' ? agent.role.trim().slice(0, 80) : null,
+    status: typeof agent.status === 'string' ? agent.status : 'unknown',
+    adapterType: typeof agent.adapterType === 'string' ? agent.adapterType.slice(0, 80) : null,
+    reportsTo: typeof agent.reportsTo === 'string' && SAFE_IDENTITY.test(agent.reportsTo) ? agent.reportsTo : null,
+    model: agentModel(agent),
+    keyCustody: agentKeyCustody(agent),
+    instructions: agentInstructions(agent),
+    lastHeartbeatAt: typeof agent.lastHeartbeatAt === 'string' && !Number.isNaN(Date.parse(agent.lastHeartbeatAt))
+      ? agent.lastHeartbeatAt
+      : null,
+  }));
+  return { agents, hierarchyObservable };
 }
 
 function connectorSource(connection) {
@@ -273,7 +278,7 @@ export async function collectPaperclipSnapshot({
       get(`/api/companies/${companyId}/tools/action-requests?status=pending`, { optional: true }),
       get(`/api/tool-gateway/audit?companyId=${companyId}&outcome=asked_first&limit=100&window=all`, { optional: true }),
     ]);
-    const agents = normalizeAgents(agentsPayload);
+    const { agents, hierarchyObservable } = normalizeAgents(agentsPayload);
     const runtimeStates = await Promise.all(agents.map((agent) => (
       get(`/api/agents/${encodeURIComponent(agent.id)}/runtime-state`, { optional: true })
     )));
@@ -300,6 +305,7 @@ export async function collectPaperclipSnapshot({
       status,
       packages: companyPackages(status, connectors),
       agents,
+      hierarchyObservable,
       connectors,
       workHistory,
       approvals: allApprovals,

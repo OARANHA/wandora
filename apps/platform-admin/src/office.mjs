@@ -16,6 +16,7 @@ const KEY_CUSTODY = new Set(['paperclip_secret_ref', 'missing', 'not_applicable'
 const APPROVAL_STATUSES = new Set(['pending', 'revision_requested', 'approved', 'rejected', 'cancelled']);
 const FINANCIAL_PATTERN = /stripe|pagamento|payment|invoice|fatura|charge|cobran|refund|reembol|billing|finance|pre[cç]o|price|subscription|assinatura|transfer|pix|cart[aã]o|bank/i;
 const FORBIDDEN_KEYS = new Set(['secretId', 'accessToken', 'refreshToken', 'refresh_token', 'access_token', 'apiKey', 'password', 'authorization', 'secret']);
+export const AUXILIARY_CAP = 2;
 
 export class OfficeSourceError extends Error {
   constructor(code, message) {
@@ -110,6 +111,85 @@ function normalizeAgent(value) {
     tokens: normalizeTokens(value.tokens),
     costCents: value.costCents ?? null,
   };
+}
+
+function buildAuxiliaryHierarchy(agents, observable) {
+  if (!observable) {
+    return {
+      identification: 'unidentified',
+      reason: 'reports-to-unavailable',
+      cap: AUXILIARY_CAP,
+      employees: [],
+      unidentified: agents.map((agent) => ({ agentId: agent.id, reason: 'reports-to-unavailable' })),
+    };
+  }
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const invalidReason = new Map();
+  for (const agent of agents) {
+    if (!agent.reportsTo) continue;
+    const seen = new Set([agent.id]);
+    let current = agent;
+    while (current.reportsTo) {
+      if (seen.has(current.reportsTo)) {
+        invalidReason.set(agent.id, 'cycle');
+        break;
+      }
+      seen.add(current.reportsTo);
+      const parent = byId.get(current.reportsTo);
+      if (!parent) {
+        invalidReason.set(agent.id, 'unknown-parent');
+        break;
+      }
+      current = parent;
+    }
+  }
+  const depthById = new Map();
+  for (const agent of agents) {
+    if (invalidReason.has(agent.id)) continue;
+    let depth = 0;
+    let current = agent;
+    while (current.reportsTo) {
+      const parent = byId.get(current.reportsTo);
+      if (!parent) {
+        invalidReason.set(agent.id, 'unknown-parent');
+        break;
+      }
+      depth += 1;
+      current = parent;
+    }
+    if (!invalidReason.has(agent.id)) depthById.set(agent.id, depth);
+  }
+  const employees = [];
+  const employeeById = new Map();
+  const unidentified = [];
+  for (const agent of agents) {
+    if (invalidReason.has(agent.id)) {
+      unidentified.push({ agentId: agent.id, reason: invalidReason.get(agent.id) });
+      continue;
+    }
+    const depth = depthById.get(agent.id);
+    if (depth === 0) {
+      const entry = { agentId: agent.id, auxiliaryIds: [], count: 0, cap: AUXILIARY_CAP, overCap: false };
+      employeeById.set(agent.id, entry);
+      employees.push(entry);
+    } else if (depth > 1) {
+      unidentified.push({ agentId: agent.id, reason: 'nested-depth' });
+    }
+  }
+  for (const agent of agents) {
+    if (!agent.reportsTo || invalidReason.has(agent.id) || depthById.get(agent.id) !== 1) continue;
+    const employee = employeeById.get(agent.reportsTo);
+    if (!employee) {
+      unidentified.push({ agentId: agent.id, reason: 'unknown-parent' });
+      continue;
+    }
+    employee.auxiliaryIds.push(agent.id);
+  }
+  for (const employee of employees) {
+    employee.count = employee.auxiliaryIds.length;
+    employee.overCap = employee.count > AUXILIARY_CAP;
+  }
+  return { identification: 'reliable', reason: null, cap: AUXILIARY_CAP, employees, unidentified };
 }
 
 function normalizeConnector(value) {
@@ -247,6 +327,7 @@ function normalizeCompany(value) {
   if (!Array.isArray(workHistory) || workHistory.length > 50) throw invalid('Company work history is invalid.');
   const approvals = value.approvals === undefined || value.approvals === null ? [] : value.approvals;
   if (!Array.isArray(approvals) || approvals.length > 50) throw invalid('Company approvals are invalid.');
+  const hierarchyObservable = value.hierarchyObservable === true;
   const company = {
     id: value.id,
     name: value.name.trim(),
@@ -254,6 +335,8 @@ function normalizeCompany(value) {
     status,
     packages: value.packages.map((key) => ({ key, label: PRODUCT_LABELS.get(key) })),
     agents,
+    hierarchyObservable,
+    auxiliaries: buildAuxiliaryHierarchy(agents, hierarchyObservable),
     connectors,
     workHistory: workHistory.map(normalizeWorkItem),
     approvals: approvals.map(normalizeApproval),
