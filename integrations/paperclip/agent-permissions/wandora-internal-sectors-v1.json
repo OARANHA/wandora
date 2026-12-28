@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "companyId": "b98e1128-54df-42ce-ac38-823162af3741",
+  "policy": "internal-sector-permissions-v1",
+  "description": "Setores internos supervisionados da Wandora não criam agentes nem recebem atribuição de tarefas por permissão explícita; criação e delegação passam pela Ana (CEO) e pelo teto de auxiliares x/2 (ADR 0433/0435).",
+  "agents": [
+    {
+      "name": "Vendas",
+      "agentId": "f3436782-2f14-4c7d-8c0b-08927c122c01",
+      "desired": { "canCreateAgents": false, "canAssignTasks": false }
+    },
+    {
+      "name": "General",
+      "agentId": "55053206-823e-4dc2-be61-23e1722af630",
+      "desired": { "canCreateAgents": false, "canAssignTasks": false }
+    }
+  ],
+  "protectedAgents": [
+    {
+      "name": "Ana",
+      "agentId": "96aa56f8-2b85-4585-92ce-540d5e890daf",
+      "expected": {
+        "role": "ceo",
+        "canCreateAgents": true,
+        "canAssignTasks": true,
+        "taskAssignSource": "ceo_role"
+      }
+    }
+  ]
+}

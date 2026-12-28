@@ -350,10 +350,18 @@ function buildIdentitySheet(agent, agents, connectors, companyStatus) {
   const addUnique = (list, text) => { if (text && !list.includes(text)) list.push(text); };
   const canCreate = agent.permissions.canCreateAgents;
   const canAssign = agent.access.canAssignTasks;
+  const permissionsReadable = typeof canCreate === 'boolean' && typeof canAssign === 'boolean';
   if (canCreate === true) addUnique(can, 'Criar outros agentes');
   if (canCreate === false) addUnique(cannot, 'Criar outros agentes');
-  if (canAssign === true) addUnique(can, 'Atribuir tarefas');
+  if (canAssign === true) {
+    addUnique(can, agent.access.taskAssignSource === 'simple_default'
+      ? 'Atribuir tarefas (regra padrão do Paperclip para membro ativo)'
+      : 'Atribuir tarefas');
+  }
   if (canAssign === false) addUnique(cannot, 'Atribuir tarefas');
+  if (!permissionsReadable) {
+    addUnique(cannot, 'Permissões não legíveis no snapshot (tratadas como negadas até nova coleta)');
+  }
   if (agent.role === 'ceo') addUnique(can, 'Representar a empresa e assinar respostas');
   if (kind === 'internal') {
     addUnique(can, 'Executar trabalho interno supervisionado');
@@ -366,6 +374,18 @@ function buildIdentitySheet(agent, agents, connectors, companyStatus) {
     reviewFlags.push({
       code: 'excess-permission-internal',
       message: 'Revisar permissões: setor interno supervisionado não deve criar agentes nem atribuir tarefas; isso passa pela Ana e pelo teto de auxiliares.',
+    });
+  }
+  if (kind === 'internal' && canAssign === true && agent.access.taskAssignSource === 'simple_default') {
+    reviewFlags.push({
+      code: 'assign-simple-default-residual',
+      message: 'Atribuir tarefas continua efetivo pela regra padrão de membro ativo do Paperclip (simple_default); remover exige patch upstream ou mudança de vínculo, não só o toggle de permissão.',
+    });
+  }
+  if (!permissionsReadable) {
+    reviewFlags.push({
+      code: 'permission-unreadable',
+      message: 'Permissão não legível no snapshot; a ficha falha fechada e não presume permissão.',
     });
   }
 

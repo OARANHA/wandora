@@ -19,7 +19,7 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 
 ## Em revisão
 
-Nenhum item no momento.
+- **Permissões de setores internos no Paperclip (parcial)**: Vendas e General ficaram sem criação de agentes e sem grant explícito de atribuição de tarefas; o Escritório mostra "Não pode criar outros agentes" e sinaliza que a atribuição de tarefas ainda é efetiva pela regra padrão do Paperclip (`simple_default`), pendente de patch upstream/decisão de vínculo. Ver ADR 0436.
 
 ## Em desenho
 
