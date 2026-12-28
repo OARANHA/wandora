@@ -55,7 +55,9 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 ## Em revisão
 
-Nenhum PR de produto em revisão nesta reconciliação (o #444 entrou em produção pelo deploy desta janela).
+| O que muda | Evidência | Observação |
+|---|---|---|
+| **Pacotes de nicho v1** no Escritório: catálogo versionado por segmento (elétrica/serviços, loja/comércio, clínica) com o que a equipe interna pode fazer, slots de regra do dono, limites e ferramentas do pacote curado; cards mostram, por empresa, a capacidade efetiva como interseção (pacote ∩ ferramentas ligadas ∩ plano ∩ regras ∩ teto). A ativação do pacote de nicho aparece como **indisponível (fail-closed)** e não tem botão, porque o backend ainda não aplica o pacote na execução, não guarda plano/regras aprovadas e não mede o teto. | ADR 0441; testes locais 54/54; CI do PR | Somente leitura no Escritório. O pacote de ferramentas do segmento e os controles de conector/plugin continuam reais e auditados. Não anunciar como ativação de pacote de nicho. |
 
 ## Em desenho / não iniciado
 

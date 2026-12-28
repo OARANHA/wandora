@@ -170,6 +170,15 @@ test('read-only office route requires operator auth, rejects writes and stays cl
     const body = await response.json();
     assert.equal(body.companies.length, 2);
     assert.equal(body.companies[1].agents[0].model.modelId, 'deepseek-ai/DeepSeek-V4.1-Flash-1214');
+    assert.equal(body.nichePackages.length, 3);
+    assert.equal(body.nicheCatalogReference.schemaVersion, 1);
+    for (const company of body.companies) {
+      assert.equal(Array.isArray(body.nicheCapacities[company.id]), true);
+      assert.equal(body.nicheCapacities[company.id].length, 3);
+      assert.ok(body.nicheCapacities[company.id].every((item) => item.effective === false));
+      assert.ok(body.nicheCapacities[company.id].every((item) => item.layers.toolsPackage.ok === false));
+      assert.ok(body.nicheCapacities[company.id].every((item) => item.layers.activation.supported === false));
+    }
     assert.equal((await fetch(`${base}/internal/v1/platform/office`, { method: 'POST', headers: { authorization: `Bearer ${token('platform-operator')}` } })).status, 405);
     assert.equal((await fetch(`${base}/internal/v1/platform/office`, { method: 'PUT', headers: { authorization: `Bearer ${token('platform-operator')}` } })).status, 405);
   } finally { await close(server); }

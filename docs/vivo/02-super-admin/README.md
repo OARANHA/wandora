@@ -20,12 +20,14 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 
 ## Em revisão
 
+- **Pacotes de nicho v1**: a página `Plugins & pacotes` e a ficha da empresa mostram cards de pacote de nicho por segmento (elétrica/serviços, loja/comércio, clínica) com versão, o que a equipe interna pode fazer, perguntas de qualificação, o que nunca faz, slots de regra do dono (todos pendentes), limites, escalonamento, upsell e as ferramentas do pacote curado. Por empresa, o card mostra o que o pacote liberaria e a **capacidade efetiva** como interseção de pacote de nicho, pacote de ferramentas aplicado, plugins/conectores ligados, plano, regras do dono e teto de uso. Hoje ela aparece **bloqueada (fail-closed)** e **não há botão de ativar/desativar pacote de nicho**: o backend ainda não injeta o pacote na execução, não guarda plano nem regras aprovadas e não mede o teto por auxiliar. O que já é real e auditado continua sendo aplicar o pacote de ferramentas do segmento e controlar conectores/plugin com guardas. Ver ADR 0441.
 - **Ficha de identidade: e-mail da funcionária e canal do dono no WhatsApp**: a ficha em `Funcionários` passa a mostrar os dois estados em linguagem simples. Hoje aparece **Não configurado** porque só existe o esqueleto simulado no Core, sem provedor, caixa, número, vínculo ou envio real. A ficha também lista o que está desligado e o que falta decisão do Aranha para ligar de verdade. Somente leitura, superadmin atrás do Access (ADR 0440).
 - **Permissões de setores internos no Paperclip (parcial)**: Vendas e General ficaram sem criação de agentes e sem grant explícito de atribuição de tarefas; o Escritório mostra "Não pode criar outros agentes" e sinaliza que a atribuição de tarefas ainda é efetiva pela regra padrão do Paperclip (`simple_default`), pendente de patch upstream/decisão de vínculo. Ver ADR 0436.
 
 ## Em desenho
 
 - Criação, invisibilidade no app do cliente, bloqueio de mensageria e teto de uso (ADR 0433 §4), não implementação.
+- Ativação real do pacote de nicho: injeção na execução, marcador de camada no Paperclip, plano, regras do dono aprovadas e teto medido/aplicado (ADR 0441 §6), não implementação.
 
 ## Acesso ao Manager da Evolution
 

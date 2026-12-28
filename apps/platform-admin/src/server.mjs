@@ -10,6 +10,7 @@ import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
 import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
 import { readAudit } from './audit.mjs';
 import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
+import { NICHE_CATALOG_REFERENCE, NICHE_PACKAGES, evaluateCompanyNichePackages } from './niche-packages.mjs';
 import { readPackageAssignments } from './package-store.mjs';
 
 const BRANDS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'brands', 'apps');
@@ -279,6 +280,22 @@ const ADMIN_PAGE = `<!doctype html>
   .plugin-card .desc { margin: 0; font-size: .83rem; color: var(--ink-60); line-height: 1.45; }
   .plugin-card .meta { font-size: .72rem; color: var(--ink-60); line-height: 1.45; }
   .plugin-card .just { font-size: .73rem; color: var(--ink-60); border-left: 3px solid var(--paper-2); padding-left: 8px; line-height: 1.45; }
+  .niche-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; margin-top: 14px; }
+  .niche-card { border-color: #D8D1BB; }
+  .niche-card h4 { margin: 0 0 4px; font-size: .78rem; letter-spacing: .02em; }
+  .niche-card .niche-block { background: var(--paper); border: 1px solid #EBE5D3; border-radius: 10px; padding: 9px 11px; font-size: .78rem; color: var(--ink); line-height: 1.45; }
+  .niche-card .niche-block ul { margin: 4px 0 0; padding-left: 18px; }
+  .niche-card .niche-block li { margin-bottom: 2px; }
+  .niche-card .niche-rule { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid #EFEADB; font-size: .77rem; }
+  .niche-card .niche-rule:last-child { border-bottom: 0; }
+  .niche-card .niche-fail { border: 1px solid #EBC0BA; background: var(--red-bg); border-radius: 10px; padding: 9px 11px; font-size: .77rem; color: #7A1B12; line-height: 1.45; }
+  .niche-card .niche-tool-row { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; border-bottom: 1px solid #EFEADB; }
+  .niche-card .niche-tool-row:last-child { border-bottom: 0; }
+  .niche-card .niche-tool-row .app-icon { width: 34px; height: 34px; flex-basis: 34px; border-radius: 9px; }
+  .niche-card .niche-tool-row .app-icon img { width: 24px; height: 24px; }
+  .niche-card .niche-tool-info { min-width: 0; flex: 1; }
+  .niche-card .niche-layer-list { display: flex; flex-direction: column; gap: 5px; font-size: .77rem; }
+  .niche-card .niche-layer-row { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
   .company-state-list { border-top: 1px solid #EFEADB; padding-top: 9px; margin-top: 2px; display: flex; flex-direction: column; gap: 7px; }
   .company-state-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .78rem; }
   .company-state-row .name { font-weight: 700; overflow-wrap: anywhere; }
@@ -435,6 +452,7 @@ const ADMIN_PAGE = `<!doctype html>
   var state = {
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
     plugins: [], packages: [], catalogReference: null, packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
+    nichePackages: [], nicheCatalogReference: null, nicheCapacities: {},
     allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null,
     query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
     busy: false, accessToken: null, operatorEmail: null, pollTimer: null
@@ -613,6 +631,9 @@ const ADMIN_PAGE = `<!doctype html>
       state.packages = results[0].packages || [];
       state.catalogReference = results[0].catalogReference || null;
       state.packageAssignments = results[0].packageAssignments || {};
+      state.nichePackages = results[0].nichePackages || [];
+      state.nicheCatalogReference = results[0].nicheCatalogReference || null;
+      state.nicheCapacities = results[0].nicheCapacities || {};
       state.stripeCheckoutEnabled = results[0].stripeCheckoutEnabled === true;
       state.audit = results[2].entries || [];
       if (!silent) {
@@ -1386,6 +1407,223 @@ const ADMIN_PAGE = `<!doctype html>
     return details;
   }
 
+  function findNicheToolsPackage(pkg) {
+    return (state.packages || []).find(function (p) {
+      return p.id === pkg.compatibility.toolsPackageId;
+    }) || null;
+  }
+
+  function findNicheCapacity(companyId, nicheId) {
+    var list = (state.nicheCapacities && state.nicheCapacities[companyId]) || [];
+    return list.find(function (item) { return item.nichePackageId === nicheId; }) || null;
+  }
+
+  function renderNicheToolRows(pkg, capacity) {
+    var toolsPkg = findNicheToolsPackage(pkg);
+    if (!toolsPkg) return el('div', 'empty', 'Pacote de ferramentas do segmento ausente no snapshot.');
+    var wrap = el('div', '');
+    toolsPkg.apps.forEach(function (app) {
+      var capTool = capacity ? (capacity.tools || []).find(function (t) {
+        return t.slug === app.slug && t.kind === app.kind;
+      }) : null;
+      var row = el('div', 'niche-tool-row');
+      row.appendChild(appIcon(app));
+      var info = el('div', 'niche-tool-info');
+      info.appendChild(el('div', 'cell-main', app.name));
+      info.appendChild(riskBadges(app));
+      if (app.justification) info.appendChild(el('div', 'meta', app.justification));
+      if (app.note) info.appendChild(el('div', 'meta', app.note));
+      if (capTool) {
+        info.appendChild(el('div', 'small muted', capTool.toolReady
+          ? 'Ferramenta pronta neste pacote; capacidade de nicho ainda bloqueada.'
+          : ('Bloqueado: ' + capTool.blockedBy.join('; '))));
+      }
+      row.appendChild(info);
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }
+
+  function renderNicheCompanyState(company, pkg) {
+    var capacity = findNicheCapacity(company.id, pkg.id);
+    var row = el('div', 'company-state-row');
+    var left = el('div', '');
+    left.appendChild(el('span', 'name', company.name));
+    left.appendChild(el('span', 'badge ' + (capacity && capacity.effective ? 'green' : 'red'), capacity && capacity.effective ? 'capacidade liberada' : 'capacidade bloqueada'));
+    if (capacity) {
+      left.appendChild(el('span', 'badge outline', 'ferramentas ' + capacity.layers.tools.ready + '/' + capacity.layers.tools.total));
+      left.appendChild(el('span', 'badge ' + (capacity.layers.toolsPackage.ok ? 'green' : 'outline'), capacity.layers.toolsPackage.ok ? 'pacote aplicado' : 'pacote não aplicado'));
+    }
+    row.appendChild(left);
+    var right = el('div', '');
+    right.appendChild(el('span', 'badge yellow', 'plano pendente'));
+    right.appendChild(el('span', 'badge yellow', 'regras pendentes'));
+    right.appendChild(el('span', 'badge yellow', 'teto pendente'));
+    row.appendChild(right);
+    return row;
+  }
+
+  function renderNicheCapacity(company, pkg) {
+    var capacity = findNicheCapacity(company.id, pkg.id);
+    var box = el('div', 'niche-block');
+    box.setAttribute('data-niche-capacity', company.id);
+    var head = el('div', 'niche-layer-row');
+    head.appendChild(el('b', '', 'Capacidade efetiva nesta empresa'));
+    head.appendChild(el('span', 'badge ' + (capacity && capacity.effective ? 'green' : 'red'), capacity && capacity.effective ? 'liberada' : 'bloqueada (fail-closed)'));
+    box.appendChild(head);
+    if (!capacity) {
+      box.appendChild(el('div', 'small muted', 'Capacidade indisponível neste snapshot.'));
+      return box;
+    }
+    box.appendChild(el('div', 'small muted', 'O pacote liberaria a interseção: pacote de nicho ∩ pacote de ferramentas ∩ plugins/conectores ligados na empresa ∩ plano ∩ regras do dono ∩ teto.'));
+    var layers = el('div', 'niche-layer-list');
+    var lp1 = el('div', 'niche-layer-row');
+    lp1.appendChild(el('span', '', 'Pacote de ferramentas aplicado'));
+    lp1.appendChild(el('span', 'badge ' + (capacity.layers.toolsPackage.ok ? 'green' : 'outline'), capacity.layers.toolsPackage.ok ? 'sim' : 'não'));
+    layers.appendChild(lp1);
+    var lp2 = el('div', 'niche-layer-row');
+    lp2.appendChild(el('span', '', 'Plugins e conectores prontos'));
+    lp2.appendChild(el('span', 'badge outline', capacity.layers.tools.ready + ' de ' + capacity.layers.tools.total));
+    layers.appendChild(lp2);
+    var lp3 = el('div', 'niche-layer-row');
+    lp3.appendChild(el('span', '', 'Plano do pacote de nicho'));
+    lp3.appendChild(el('span', 'badge ' + (capacity.layers.plan.ok ? 'green' : 'yellow'), capacity.layers.plan.ok ? 'aprovado' : 'pendente no backend'));
+    layers.appendChild(lp3);
+    var lp4 = el('div', 'niche-layer-row');
+    lp4.appendChild(el('span', '', 'Regras do dono aprovadas'));
+    lp4.appendChild(el('span', 'badge ' + (capacity.layers.ownerRules.ok ? 'green' : 'yellow'), capacity.layers.ownerRules.ok ? 'aprovadas' : ('pendentes: ' + capacity.layers.ownerRules.pending + ' de ' + capacity.layers.ownerRules.required)));
+    layers.appendChild(lp4);
+    var lp5 = el('div', 'niche-layer-row');
+    lp5.appendChild(el('span', '', 'Teto de uso por auxiliar'));
+    lp5.appendChild(el('span', 'badge ' + (capacity.layers.usageCap.ok ? 'green' : 'yellow'), capacity.layers.usageCap.ok ? 'aplicado' : 'pendente no backend'));
+    layers.appendChild(lp5);
+    var lp6 = el('div', 'niche-layer-row');
+    lp6.appendChild(el('span', '', 'Ativação do pacote de nicho'));
+    lp6.appendChild(el('span', 'badge red', 'indisponível (fail-closed)'));
+    layers.appendChild(lp6);
+    box.appendChild(layers);
+    if (capacity.blockedReasons && capacity.blockedReasons.length) {
+      var list = el('ul', '');
+      capacity.blockedReasons.forEach(function (reason) { list.appendChild(el('li', '', reason)); });
+      box.appendChild(list);
+    }
+    box.appendChild(el('div', 'small muted', 'O que este pacote liberaria nesta empresa:'));
+    box.appendChild(renderNicheToolRows(pkg, capacity));
+    return box;
+  }
+
+  function renderNichePackageCard(pkg, options) {
+    options = options || {};
+    var toolsPkg = findNicheToolsPackage(pkg);
+    var card = el('article', 'plugin-card niche-card');
+    card.setAttribute('data-niche-card', pkg.id);
+    var head = el('div', 'plugin-card-head');
+    head.appendChild(appIcon({ name: pkg.label }));
+    var heading = el('div', 'plugin-card-title');
+    heading.appendChild(el('h3', '', pkg.label));
+    heading.appendChild(el('div', 'cell-sub', 'Pacote de nicho · versão ' + pkg.version + ' · segmento ' + (toolsPkg ? toolsPkg.label : pkg.segment)));
+    head.appendChild(heading);
+    card.appendChild(head);
+    var badges = el('div', 'badges');
+    badges.appendChild(el('span', 'badge acid', 'Equipe interna oculta'));
+    badges.appendChild(el('span', 'badge outline', 'v' + pkg.version));
+    badges.appendChild(el('span', 'badge red', 'Ativação fail-closed'));
+    badges.appendChild(el('span', 'badge yellow', pkg.ownerRules.length + ' regras do dono'));
+    card.appendChild(badges);
+    card.appendChild(el('p', 'desc', pkg.summary));
+
+    var promptBox = el('div', 'niche-block');
+    promptBox.appendChild(el('h4', '', 'O que a equipe interna pode fazer'));
+    promptBox.appendChild(el('div', '', pkg.prompt.objective));
+    promptBox.appendChild(el('h4', '', 'Perguntas de qualificação'));
+    var qList = el('ul', '');
+    pkg.prompt.qualifyingQuestions.forEach(function (q) { qList.appendChild(el('li', '', q)); });
+    promptBox.appendChild(qList);
+    promptBox.appendChild(el('h4', '', 'O que nunca faz'));
+    var neverList = el('ul', '');
+    pkg.prompt.neverDoes.forEach(function (q) { neverList.appendChild(el('li', '', q)); });
+    promptBox.appendChild(neverList);
+    card.appendChild(promptBox);
+
+    var rulesBox = el('div', 'niche-block');
+    rulesBox.appendChild(el('h4', '', 'Regras do dono (slots, sem valor gravado)'));
+    pkg.ownerRules.forEach(function (rule) {
+      var row = el('div', 'niche-rule');
+      var info = el('div', '');
+      info.appendChild(el('b', '', rule.label));
+      info.appendChild(el('div', 'small muted', rule.detail));
+      row.appendChild(info);
+      row.appendChild(el('span', 'badge yellow', 'pendente'));
+      rulesBox.appendChild(row);
+    });
+    card.appendChild(rulesBox);
+
+    var limitsBox = el('div', 'niche-block');
+    limitsBox.appendChild(el('h4', '', 'Limites e escalonamento'));
+    limitsBox.appendChild(el('div', '', 'Teto de uso: pendente de definição comercial e de medição no backend (nunca inventado aqui).'));
+    limitsBox.appendChild(el('div', '', 'Tarefa única e rasa, sem plano multi-etapas; até ' + pkg.limits.maxAuxiliaries + ' auxiliares por funcionária.'));
+    var escList = el('ul', '');
+    pkg.limits.escalation.forEach(function (item) { escList.appendChild(el('li', '', item)); });
+    limitsBox.appendChild(escList);
+    limitsBox.appendChild(el('div', 'small muted', 'Upsell quando estourar o escopo ou o teto: ' + pkg.limits.upsell));
+    card.appendChild(limitsBox);
+
+    var compatBox = el('div', 'niche-block');
+    compatBox.appendChild(el('h4', '', 'Ferramentas do pacote e compatibilidade'));
+    compatBox.appendChild(el('div', '', 'Pacote de ferramentas: ' + (toolsPkg ? toolsPkg.label : pkg.compatibility.toolsPackageId) + ' (allow-list curada, default-deny).'));
+    compatBox.appendChild(el('div', '', 'Plugins incluídos: ELUS360 (plugin do pacote; 4 escritas de CRM em Ask first).'));
+    compatBox.appendChild(el('div', '', 'Planos compatíveis: nenhum definido no backend ainda (fail-closed).'));
+    compatBox.appendChild(renderNicheToolRows(pkg, null));
+    card.appendChild(compatBox);
+
+    if (toolsPkg) {
+      var excl = renderExcludedList(toolsPkg.excluded);
+      if (excl) card.appendChild(excl);
+    }
+
+    var failBox = el('div', 'niche-fail');
+    failBox.setAttribute('data-niche-fail-closed', pkg.id);
+    failBox.appendChild(el('b', '', 'Ativar/desativar pacote de nicho: indisponível nesta versão (fail-closed). '));
+    failBox.appendChild(document.createTextNode('O backend ainda não injeta o pacote na execução, não guarda plano nem regras aprovadas e não mede teto por auxiliar. Nenhum botão é exibido para não simular controle; um toggle aqui só mudaria a tela. O que já é real e auditado é o pacote de ferramentas do segmento e o controle de conectores/plugin na ficha da empresa.'));
+    card.appendChild(failBox);
+
+    var states = el('div', 'company-state-list');
+    if (options.companyContext) {
+      states.appendChild(el('div', 'meta', 'Nesta empresa: ' + options.companyContext.name));
+      states.appendChild(renderNicheCapacity(options.companyContext, pkg));
+    } else {
+      var companies = (state.office && state.office.companies) ? state.office.companies : [];
+      states.appendChild(el('div', 'meta', 'Estado por empresa (' + companies.length + ')'));
+      if (!companies.length) states.appendChild(el('div', 'small muted', 'Nenhuma empresa no escritório.'));
+      companies.forEach(function (item) { states.appendChild(renderNicheCompanyState(item, pkg)); });
+      if (companies.length) states.appendChild(el('div', 'small muted', 'Abra a empresa para ver o que o pacote liberaria item a item.'));
+    }
+    card.appendChild(states);
+    return card;
+  }
+
+  function renderCompanyNiche(company) {
+    var panel = el('section', 'panel');
+    var head = el('div', 'panel-head');
+    var title = el('div');
+    title.appendChild(el('h2', '', 'Pacotes de nicho desta empresa'));
+    title.appendChild(el('p', '', 'Prévia honesta do que cada pacote de nicho liberaria nesta empresa. A capacidade efetiva é a interseção de pacote, ferramentas ligadas, plano, regras do dono e teto; enquanto o backend não sustenta a ativação, tudo fica fail-closed e sem botão.'));
+    head.appendChild(title);
+    head.appendChild(el('span', 'badge red', 'Somente leitura'));
+    panel.appendChild(head);
+    var packages = state.nichePackages || [];
+    if (!packages.length) {
+      panel.appendChild(el('div', 'empty', 'Catálogo de pacotes de nicho indisponível neste snapshot.'));
+      return panel;
+    }
+    var grid = el('div', 'niche-grid');
+    packages.forEach(function (pkg) {
+      grid.appendChild(renderNichePackageCard(pkg, { companyContext: company }));
+    });
+    panel.appendChild(grid);
+    return panel;
+  }
+
   function renderPlugins() {
     var root = $('page-plugins');
     root.innerHTML = '';
@@ -1397,6 +1635,22 @@ const ADMIN_PAGE = `<!doctype html>
       : 'Relação curada do catálogo vivo do Paperclip: 3 pacotes por segmento. Só entra o que está explicitamente listado; leitura é o padrão, escrita em Ask first, e o restante fica bloqueado por padrão.';
     banner.appendChild(el('div', '', bannerText));
     root.appendChild(banner);
+    var nichePackages = state.nichePackages || [];
+    var nichePanel = el('section', 'panel');
+    var nh = el('div', 'panel-head');
+    var nt = el('div');
+    nt.appendChild(el('h2', '', 'Pacotes de nicho (equipe interna)'));
+    nt.appendChild(el('p', '', 'Camada 2 do desenho de três camadas: receita versionada que só usa o pacote curado de ferramentas do segmento. Ativar/desativar pacote de nicho é fail-closed enquanto o backend não injetar o pacote na execução, não guardar plano e regras do dono e não medir o teto.'));
+    nh.appendChild(nt);
+    nh.appendChild(el('span', 'badge red', nichePackages.length + ' pacotes · fail-closed'));
+    nichePanel.appendChild(nh);
+    if (!nichePackages.length) nichePanel.appendChild(el('div', 'empty', 'Catálogo de pacotes de nicho indisponível neste snapshot.'));
+    else {
+      var nicheGrid = el('div', 'niche-grid');
+      nichePackages.forEach(function (pkg) { nicheGrid.appendChild(renderNichePackageCard(pkg, {})); });
+      nichePanel.appendChild(nicheGrid);
+    }
+    root.appendChild(nichePanel);
     var instPanel = el('section', 'panel');
     var ih = el('div', 'panel-head');
     var it = el('div'); it.appendChild(el('h2', '', 'Plugins instalados no Paperclip')); it.appendChild(el('p', '', 'Registro do host. Plugins internos da Wandora não entram no pacote do cliente.'));
@@ -1895,6 +2149,7 @@ const ADMIN_PAGE = `<!doctype html>
     root.appendChild(approvalsPanel);
 
     root.appendChild(renderCompanyPlugins(company));
+    root.appendChild(renderCompanyNiche(company));
 
     var historyPanel = el('section', 'panel');
     var hh = el('div', 'panel-head');
@@ -2544,11 +2799,18 @@ export function createPlatformAdminServer(config, options = {}) {
       } catch {
         packageAssignments = {};
       }
+      const nicheCapacities = Object.fromEntries(data.companies.map((company) => [
+        company.id,
+        evaluateCompanyNichePackages({ company, packageAssignments }),
+      ]));
       json(response, 200, {
         ...data,
         plugins: data.plugins ?? [],
         packages: PACKAGES,
         catalogReference: CATALOG_REFERENCE,
+        nichePackages: NICHE_PACKAGES,
+        nicheCatalogReference: NICHE_CATALOG_REFERENCE,
+        nicheCapacities,
         packageAssignments,
         billing,
         disk: disk ?? null,
