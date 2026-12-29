@@ -37,7 +37,7 @@ export function OwnerFirstStepsCard() {
   const organizationId = activeOrganization?.id;
 
   const profileQuery = useQuery({
-    queryKey: ['organization-profile', organizationId],
+    queryKey: ['organization-profile', organizationId, 'first-steps'],
     enabled: Boolean(organizationId),
     queryFn: () => loadFirstStepsProfile(authFetch, organizationId!),
   });
@@ -47,7 +47,7 @@ export function OwnerFirstStepsCard() {
     queryFn: () => loadOfficeConnections(authFetch, organizationId!),
   });
   const employeesQuery = useQuery({
-    queryKey: ['digital-employees', organizationId],
+    queryKey: ['digital-employees', organizationId, 'first-steps'],
     enabled: Boolean(organizationId),
     queryFn: () => loadFirstStepsEmployees(authFetch, organizationId!),
   });

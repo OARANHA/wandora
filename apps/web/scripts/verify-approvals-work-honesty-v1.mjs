@@ -281,6 +281,7 @@ const plainCopyFiles = {
   'groundingSourceStorage.ts': 'src/groundingSourceStorage.ts',
   'LoginPage.tsx': 'src/pages/LoginPage.tsx',
   'OwnerFirstStepsCard.tsx': 'src/components/OwnerFirstStepsCard.tsx',
+  'ownerScreenReads.ts': 'src/ownerScreenReads.ts',
 };
 const plainCopySource = {};
 for (const [label, path] of Object.entries(plainCopyFiles)) {
