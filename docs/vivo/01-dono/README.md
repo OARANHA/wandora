@@ -11,6 +11,7 @@ Para quem vai usar a Wandora no dia a dia do negócio, sem termos técnicos. O o
 - Acompanhar o desenvolvimento da Ana nos 4 marcos: Papel, Comportamento, Prática e Experiência.
 - **Meu Escritório**: seção **MEU ESCRITÓRIO** na sidebar com a página `/office` e quatro cartões de conexão em estado honesto (WhatsApp do dono, e-mail/Gmail, assistente pessoal ex.: Muse e outros aplicativos do pacote). O WhatsApp aparece só como **Simulado** quando configurado ou **Não configurado**; os demais ficam **Não configurado**. A tela só informa: não conecta, não envia e não altera dados.
 - **Minha funcionária** no painel inicial: cartão somente leitura com nome, função e status (Trabalhando/Pausada), o que ela pode fazer, o que não faz sem sua aprovação, ELUS360 e e-mail/canal do dono sempre como **Em preparação**; auxiliares internos não aparecem.
+- **Onboarding guiado** em `/onboarding` (primeira fatia): tela cheia com os cinco passos visíveis e progresso, entregando por enquanto só o passo 1, **Conheça a Ana**, em leitura. Os passos 2 a 5 (sua empresa, WhatsApp obrigatório, catálogo e regras, primeira aprovação) ainda não estão prontos.
 
 ## Disponível em produção: painel inicial somente leitura
 
@@ -79,9 +80,9 @@ O ADR 0463 está **em produção** desde o deploy web de 29/12 12:34 UTC (`candi
 
 O ADR 0464 está **em produção** desde o deploy web de 29/12 12:34 UTC (`candidate-023e985ac6ff`), com o PR #480 mergeado: no painel inicial, o contador "trabalhos recentes" vira **"histórico de trabalhos"** (mostra "20 ou mais" quando a leitura vem cheia e "Não confirmado agora" quando a leitura não confirma) e o card duplicado de "aprovações pendentes" sai; a seção **"O que espera você"** e o passo "Aprovações pendentes" passam a ler a **fila real de aprovações** (`/approvals`), que inclui propostas de resposta e aprovações de escrita no CRM, em linguagem simples (proposta sem o campo de origem do motor, que o Core não envia, passa a ser reconhecida). Se a parte de escrita no CRM não responder, a contagem fica **Não confirmado agora**, nunca zero; fila no limite vira "100 ou mais". Só GET existentes, sem rota nova, sem escrita e sem tocar o Escritório. O clique autenticado do Aranha segue **PENDENTE**.
 
-### Aviso de corte na lista de Trabalho (29/12, aguardando deploy)
+### Aviso de corte na lista de Trabalho (29/12, Disponível em produção)
 
-O ADR 0465 (PR #481, mergeado em `main 70b16a5a`, CI 4/4 verde) ainda **não está em produção**: a lista da página **Trabalho** deixava o dono ver no máximo 50 itens sem aviso. Agora, quando houver corte, aparece em linguagem simples que estão sendo mostrados os 50 trabalhos mais recentes do filtro e que pode haver mais, e o contador passa a dizer "trabalhos encontrados" em vez de "trabalhos visíveis". Nenhuma rota, payload, permissão ou escrita muda.
+O ADR 0465 (PR #481, mergeado em `main 70b16a5a`) está **em produção** desde o deploy web de 29/12 19:30 UTC (`candidate-3077b69d7e1e`): a lista da página **Trabalho** deixava o dono ver no máximo 50 itens sem aviso. Agora, quando houver corte, aparece em linguagem simples que estão sendo mostrados os 50 trabalhos mais recentes do filtro e que pode haver mais, e o contador passa a dizer "trabalhos encontrados" em vez de "trabalhos visíveis". Nenhuma rota, payload, permissão ou escrita muda.
 
 ### Varredura final de jargão (29/12, Em revisão)
 
@@ -89,6 +90,7 @@ O PR do ADR 0460 está **em revisão**, sem merge e sem deploy: fecha a série d
 
 ## O que ainda não está disponível (não prometer)
 
+- Onboarding guiado completo: só o passo 1 (**Conheça a Ana**) está em produção; os passos 2 a 5 (sua empresa, WhatsApp obrigatório, catálogo e regras, primeira aprovação simulada) ainda não estão prontos e não há persistência de progresso.
 - Envio real de respostas pela fila de **Aprovações** no app. A fila já lê propostas pendentes com o envio automático desligado desde 28/12 23:10 UTC (#459), mas aprovar é fail-closed (não envia) e recusar não envia nada; o clique autenticado do dono na fila ainda não foi verificado nesta janela.
 - Enviar respostas a clientes pelo app. O envio está desligado em produção.
 - Provisionamento automático depois do checkout: hoje o convite leva ao cadastro e a Ana não nasce pronta automaticamente.
@@ -118,6 +120,6 @@ Cada página deve ter prints com dados sintéticos ou mascarados. Ver [prints/RE
 
 ADRs 0017–0027, 0063–0139, 0162–0200, 0264–0274, 0415–0416, 0438. Em caso de dúvida, vale o [CHANGELOG](../CHANGELOG.md) e a fonte oficial em `docs/decisions/`.
 
-### Onboarding guiado do dono — primeira fatia (29/12, Em revisão)
+### Onboarding guiado do dono — primeira fatia (29/12, Disponível em produção)
 
-O PR do ADR 0466 está **em revisão**, sem merge e sem deploy: abre a rota `/onboarding` em tela cheia, com os cinco passos visíveis e progresso, e entrega o passo 1 (**Conheça a Ana**) somente leitura. A tela mostra nome e estado da Ana, o que ela faz, o que não faz sem o dono, o bloco de **Plano escolhido** em estado honesto (o valor ainda não aparece no painel; fale com a equipe da Wandora) e os combinados de confiança: dados não vendidos (LGPD sem juridiquês), cancelar fácil, o número do WhatsApp continua do dono, conversas antigas não vêm junto e não há teste grátis. Tem **Fazer depois**, **Falar com gente** (site público da Wandora) e uma entrada **Começar pelo início** no cartão de primeiros passos. Nenhuma escrita, rota nova de API, migração, conexão real ou envio; o nome ELUS360 não aparece para o dono. Os passos 2 a 5 (empresa, WhatsApp obrigatório, catálogo/regras e primeira aprovação simulada) estão desenhados no ADR 0466 e entram em fatias seguintes; a próxima etapa ainda não está pronta e o botão **Continuar** fica desabilitado nesta fatia. O clique autenticado do Aranha segue **PENDENTE**.
+O ADR 0466 (PR #483, mergeado em `main 3077b69d`) está **em produção** desde o deploy web de 29/12 19:30 UTC (`candidate-3077b69d7e1e`): abre a rota `/onboarding` em tela cheia, com os cinco passos visíveis e progresso, e entrega o passo 1 (**Conheça a Ana**) somente leitura. A tela mostra nome e estado da Ana, o que ela faz, o que não faz sem o dono, o bloco de **Plano escolhido** em estado honesto (o valor ainda não aparece no painel; fale com a equipe da Wandora) e os combinados de confiança: dados não vendidos (LGPD sem juridiquês), cancelar fácil, o número do WhatsApp continua do dono, conversas antigas não vêm junto e não há teste grátis. Tem **Fazer depois**, **Falar com gente** (site público da Wandora) e uma entrada **Começar pelo início** no cartão de primeiros passos. Nenhuma escrita, rota nova de API, migração, conexão real ou envio; o nome ELUS360 não aparece para o dono. Os passos 2 a 5 (empresa, WhatsApp obrigatório, catálogo/regras e primeira aprovação simulada) estão desenhados no ADR 0466 e entram em fatias seguintes; a próxima etapa ainda não está pronta e o botão **Continuar** fica desabilitado nesta fatia. O clique autenticado do Aranha segue **PENDENTE**.
