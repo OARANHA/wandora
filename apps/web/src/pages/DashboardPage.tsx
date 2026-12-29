@@ -216,7 +216,7 @@ export function DashboardPage() {
           </p>
 
           <div className="mt-5 flex flex-wrap gap-2">
-            <Link to="/work" className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-4 py-2.5 text-sm font-bold wandora-pop-sm wandora-press">
+            <Link to="/approvals" className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-4 py-2.5 text-sm font-bold wandora-pop-sm wandora-press">
               <CheckCircle2 className="size-4" /> Ver aprovações
             </Link>
             <Link to="/conversations" className="inline-flex items-center gap-2 rounded-xl border-2 border-[#09090b] bg-white px-4 py-2.5 text-sm font-bold wandora-pop-sm wandora-press">
