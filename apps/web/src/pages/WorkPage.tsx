@@ -673,9 +673,9 @@ function WorkDetailDrawer({
 function actionMessage(action: ProposalSendAction): string | null {
   if (action.state === 'ready') return null;
   if (action.state === 'delivery-uncertain') {
-    return 'Entrega incerta. A Wandora bloqueou o reenvio automático até existir reconciliação segura.';
+    return 'Entrega incerta. A Wandora bloqueou o reenvio automático até o envio anterior ser conferido com segurança.';
   }
-  if (action.reason === 'role-required') return 'Somente owner ou admin pode enviar respostas nesta versão.';
+  if (action.reason === 'role-required') return 'Somente o dono ou administrador pode enviar respostas nesta versão.';
   if (action.reason === 'channel-unavailable') return 'O envio automático está desligado neste ambiente. Você pode revisar a proposta, mas nada será enviado.';
   if (action.reason === 'already-sent') return 'Esta resposta já foi enviada.';
   return 'A proposta ficou desatualizada e precisa ser recalculada antes de qualquer envio.';
@@ -704,7 +704,7 @@ function WorkCard({
           body: JSON.stringify({ confirmationVersion: reviewedSend.version }),
         },
       );
-      if (response.status === 400) throw new Error('A confirmação canônica não é mais válida. Atualize Trabalho e revise novamente.');
+      if (response.status === 400) throw new Error('A confirmação anterior não vale mais. Atualize Trabalho e revise novamente.');
       if (response.status === 403) throw new Error('Seu perfil não pode autorizar este envio.');
       if (response.status === 404) throw new Error('O envio supervisionado ainda não está habilitado para este trabalho.');
       if (response.status === 409) {
@@ -737,7 +737,7 @@ function WorkCard({
   const actionStatus = action ? actionMessage(action) : null;
   const readyConfirmation = action?.state === 'ready' ? action.confirmation : null;
   const missingConfirmation = action?.state === 'ready' && !readyConfirmation
-    ? 'Atualize Trabalho para carregar a confirmação canônica antes de enviar.'
+    ? 'Atualize Trabalho para carregar a confirmação antes de enviar.'
     : null;
 
   return (
@@ -785,7 +785,7 @@ function WorkCard({
                       <Send className="size-4" />
                       Revisar e enviar
                     </button>
-                    <p className="m-0 mt-2 text-xs leading-5 text-[#09090b]/50">O envio só acontece depois de uma confirmação final emitida pelo Core com destinatário e texto canônicos.</p>
+                    <p className="m-0 mt-2 text-xs leading-5 text-[#09090b]/50">O envio só acontece depois de uma confirmação final com o destinatário e o texto exatos.</p>
                   </div>
                 ) : actionStatus || missingConfirmation ? (
                   <div className="mt-4 flex items-start gap-2 border-t-2 border-[#09090b]/10 pt-4 text-xs leading-5 text-[#09090b]/55">
@@ -817,7 +817,7 @@ function WorkCard({
               <span className="grid size-11 shrink-0 place-items-center rounded-2xl border-2 border-[#09090b] bg-[#d2e823]"><Send className="size-5" /></span>
               <div>
                 <h3 id={`confirm-send-${reviewedSend.proposalId}`} className="m-0 text-lg font-black">Confirmar envio</h3>
-                <p className="m-0 mt-1 text-sm leading-6 text-[#09090b]/55">Confira o destinatário e a mensagem canônicos. O segundo botão abaixo é o único que efetivamente envia.</p>
+                <p className="m-0 mt-1 text-sm leading-6 text-[#09090b]/55">Confira o destinatário e a mensagem exatos. O segundo botão abaixo é o único que efetivamente envia.</p>
               </div>
             </div>
 

@@ -67,7 +67,7 @@ export function StartPage() {
       if (activeOrganization.role !== 'owner' && activeOrganization.role !== 'admin') {
         throw new HireError(
           'forbidden',
-          'Somente owner ou admin pode contratar um funcionário digital.',
+          'Somente o dono ou administrador pode contratar um funcionário digital.',
           false,
           activeOrganization.id,
         );
@@ -318,7 +318,7 @@ export function StartPage() {
 
           {!canHireRole ? (
             <Notice>
-              Somente owner ou admin pode contratar um funcionário digital para <strong>{activeOrganization.name}</strong>.
+              Somente o dono ou administrador pode contratar um funcionário digital para <strong>{activeOrganization.name}</strong>.
             </Notice>
           ) : null}
 

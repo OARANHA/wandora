@@ -183,7 +183,7 @@ export function CompanyPage() {
       if (response.ok) {
         if (!body?.entry?.id || body.entry.type !== payload.entryType || body.entry.content !== payload.content) {
           throw new GroundingCreateRequestError(
-            'A confirmação do registro ficou incompleta. Repita exatamente o mesmo registro para reconciliar com segurança.',
+            'A confirmação do registro ficou incompleta. Repita exatamente o mesmo registro para conferir o resultado com segurança.',
             true,
           );
         }
@@ -533,7 +533,7 @@ function HowItWorks() {
         ))}
       </ol>
       <div className="mt-5 rounded-xl border-2 border-dashed border-[#09090b]/25 bg-[#f8f4e8]/80 p-4">
-        <div className="flex gap-2"><Lightbulb className="mt-0.5 size-4 shrink-0" /><p className="m-0 text-xs leading-5 text-[#09090b]/65">Você continua no controle: nada criado pelo modelo vira regra oficial sozinho.</p></div>
+        <div className="flex gap-2"><Lightbulb className="mt-0.5 size-4 shrink-0" /><p className="m-0 text-xs leading-5 text-[#09090b]/65">Você continua no controle: nada que a assistente propuser vira regra oficial sozinho.</p></div>
       </div>
     </aside>
   );

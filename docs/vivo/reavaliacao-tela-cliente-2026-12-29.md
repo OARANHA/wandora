@@ -10,6 +10,10 @@ Critério do Aranha aplicado nesta auditoria: dono sem conhecimento técnico (pe
 - O que **falta** em todas as telas é o **clique autenticado do Aranha** (checklist em [checklist-clique-autenticado-2026-12-29.md](checklist-clique-autenticado-2026-12-29.md)). Nenhum agente abriu sessão humana nem viu a tela renderizada com a conta real.
 - O estado de produção do Core/Web citado nos relatórios anteriores (`candidate-58178b59497e`, 28/12 23:10 UTC) **não foi reprovado nesta rodada**; este documento fala de código/testes na `main d7c8738c` e não de runtime novo.
 
+### Atualização pós-#472 (main 914b059a, ADR 0457 em revisão)
+
+O #472 foi mergeado pelo Atlas (main `914b059a`) e este documento segue como o retrato da auditoria na `d7c8738c`. Sobre a `914b059a`, um PR pequeno em **Em revisão** (ADR 0457) fecha os achados de jargão registrados abaixo nas telas do dono, só em copy visível: `modelo` em Empresa, `no servidor`/`provedor real` no fluxo do WhatsApp de Meu Escritório, `owner ou admin`/`confirmação canônica`/`texto canônicos`/`Core`/`reconciliação` em Trabalho, Início, Aprovações, Equipe e nos cards/erros ligados a elas, além de `conversas canônicas`/`provedor`/`takeover` em Conversas. Nenhuma rota, payload, permissão, envio ou escrita muda; o prefixo `ELUS360 · {item.toolLabel}` do card de escrita continua intacto por decisão de produto do Aranha. Sem merge e sem deploy; clique autenticado do Aranha segue **PENDENTE**.
+
 ## Tela a tela
 
 | Tela do dono | Provado em código/teste na `main d7c8738c` | Pendente do clique humano | Achados de legibilidade restantes (fora do corte mínimo) |

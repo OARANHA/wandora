@@ -204,7 +204,7 @@ export function OfficePage() {
               <li>Você pode revogar o vínculo quando quiser.</li>
             </ol>
             <p className="m-0 mt-3 text-[11px] leading-5 text-[#09090b]/45">
-              O desenho e a simulação deste fluxo já existem no servidor, sem envio real. O botão para gerar o código e o provedor real entram nas próximas etapas; nesta tela nada é enviado.
+              O fluxo deste vínculo já está desenhado e testado em modo simulado, sem envio real. O botão para gerar o código e a conexão real com o WhatsApp entram nas próximas etapas; nesta tela nada é enviado.
             </p>
           </div>
           <Link

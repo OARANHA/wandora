@@ -81,7 +81,7 @@ function readPersistedOperation(
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new WorkOperationError(
       'idempotency-storage-invalid',
-      'A identidade segura da solicitação anterior está inválida e precisa de reconciliação.',
+      'A identidade segura da solicitação anterior está inválida e precisa ser conferida com segurança.',
     );
   }
   const record = parsed as Record<string, unknown>;
@@ -91,7 +91,7 @@ function readPersistedOperation(
   ) {
     throw new WorkOperationError(
       'idempotency-storage-invalid',
-      'A identidade segura da solicitação anterior está inválida e precisa de reconciliação.',
+      'A identidade segura da solicitação anterior está inválida e precisa ser conferida com segurança.',
     );
   }
   return {

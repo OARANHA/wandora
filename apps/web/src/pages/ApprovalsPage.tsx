@@ -61,9 +61,9 @@ const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
 function unavailableMessage(action: ProposalSendAction): string | null {
   if (action.state === 'ready') return null;
   if (action.state === 'delivery-uncertain') {
-    return 'Entrega incerta. A Wandora bloqueou o reenvio automático até existir reconciliação segura.';
+    return 'Entrega incerta. A Wandora bloqueou o reenvio automático até o envio anterior ser conferido com segurança.';
   }
-  if (action.reason === 'role-required') return 'Somente owner ou admin pode decidir aprovações nesta empresa.';
+  if (action.reason === 'role-required') return 'Somente o dono ou administrador pode decidir aprovações nesta empresa.';
   if (action.reason === 'channel-unavailable') return 'O envio automático está desligado neste ambiente. A proposta continua aqui para conferência: aprovar e enviar fica bloqueado e recusar não envia nada.';
   if (action.reason === 'already-sent') return 'Esta resposta já foi enviada.';
   return 'A proposta ficou desatualizada e precisa ser recalculada antes de qualquer envio.';
@@ -153,7 +153,7 @@ export function ApprovalsPage() {
       );
       if (response.status === 403) throw new Error('Somente o dono ou administrador da empresa pode aprovar este envio.');
       if (response.status === 404) throw new Error('Proposta não encontrada nesta empresa.');
-      if (response.status === 400) throw new Error('A confirmação canônica não é mais válida. Atualize a fila e revise novamente.');
+      if (response.status === 400) throw new Error('A confirmação anterior não vale mais. Atualize a fila e revise novamente.');
       if (response.status === 409) {
         const payload = await response.json().catch(() => ({})) as { error?: string };
         if (payload.error === 'delivery-uncertain') throw new Error('Entrega incerta. A Wandora bloqueou o reenvio automático.');

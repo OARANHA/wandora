@@ -135,7 +135,7 @@ export function DigitalEmployeeWorkPanel({
       if (response.ok) {
         if (!body?.work?.id || body.work.employeeId !== employeeId) {
           throw new WorkRequestError(
-            'A Wandora recebeu uma confirmação incompleta. Repita exatamente a mesma solicitação para reconciliar com segurança.',
+            'A Wandora recebeu uma confirmação incompleta. Repita exatamente a mesma solicitação para conferir o resultado com segurança.',
             true,
           );
         }
@@ -165,7 +165,7 @@ export function DigitalEmployeeWorkPanel({
           );
         }
         throw new WorkRequestError(
-          'Este trabalho precisa de reconciliação. Não crie outra solicitação; repita a original ou revise os trabalhos recentes.',
+          'Este trabalho precisa ser conferido. Não crie outra solicitação; repita a original ou revise os trabalhos recentes.',
           true,
         );
       }
