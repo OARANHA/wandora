@@ -51,6 +51,46 @@ const safeUrl = (value, name) => {
   return url.toString().replace(/\/+$/, '');
 };
 
+function parseCloudflareAccess(env) {
+  const teamDomainRaw = optionalString(env, 'WANDORA_CLOUDFLARE_ACCESS_TEAM_DOMAIN', undefined, 255);
+  const audience = optionalString(env, 'WANDORA_CLOUDFLARE_ACCESS_AUDIENCE', undefined, 128);
+  const clientIdsRaw = optionalString(env, 'WANDORA_CLOUDFLARE_ACCESS_SERVICE_TOKEN_CLIENT_IDS', undefined, 1024);
+  if (!teamDomainRaw && !audience && !clientIdsRaw) return undefined;
+  if (!teamDomainRaw || !audience || !clientIdsRaw) {
+    throw new Error('WANDORA_CLOUDFLARE_ACCESS_TEAM_DOMAIN, WANDORA_CLOUDFLARE_ACCESS_AUDIENCE and WANDORA_CLOUDFLARE_ACCESS_SERVICE_TOKEN_CLIENT_IDS must be set together.');
+  }
+  let teamUrl;
+  try { teamUrl = new URL(teamDomainRaw); } catch { throw new Error('WANDORA_CLOUDFLARE_ACCESS_TEAM_DOMAIN is invalid.'); }
+  if (
+    teamUrl.protocol !== 'https:'
+    || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/.test(teamUrl.hostname)
+    || teamUrl.port
+    || teamUrl.username
+    || teamUrl.password
+    || teamUrl.search
+    || teamUrl.hash
+    || (teamUrl.pathname !== '/' && teamUrl.pathname !== '')
+  ) {
+    throw new Error('WANDORA_CLOUDFLARE_ACCESS_TEAM_DOMAIN must be the HTTPS team domain ending in .cloudflareaccess.com.');
+  }
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(audience)) {
+    throw new Error('WANDORA_CLOUDFLARE_ACCESS_AUDIENCE is invalid.');
+  }
+  const clientIds = clientIdsRaw.split(',').map((value) => value.trim()).filter(Boolean);
+  if (clientIds.length < 1 || clientIds.length > 8 || new Set(clientIds).size !== clientIds.length
+    || clientIds.some((value) => !/^[A-Za-z0-9._-]{8,255}$/.test(value))) {
+    throw new Error('WANDORA_CLOUDFLARE_ACCESS_SERVICE_TOKEN_CLIENT_IDS is invalid.');
+  }
+  const issuer = `https://${teamUrl.hostname}`;
+  return {
+    issuer,
+    certsUrl: `${issuer}/cdn-cgi/access/certs`,
+    audience,
+    clientIds: new Set(clientIds),
+    service: 'atlas-service-token',
+  };
+}
+
 export async function loadConfig(env = process.env) {
   for (const forbidden of [
     'WANDORA_PLATFORM_ADMIN_DB_PASSWORD',
@@ -165,10 +205,12 @@ export async function loadConfig(env = process.env) {
     throw new Error('Platform Auth publishable key is invalid.');
   }
 
+  const cloudflareAccess = parseCloudflareAccess(env);
   return {
     port: port(env.PORT),
     ...(clientsFile ? { clientsFile } : {}),
     ...extras,
+    ...(cloudflareAccess ? { cloudflareAccess } : {}),
     auth: {
       jwksUrl,
       issuer,

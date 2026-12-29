@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PlatformAuthError, PlatformOperatorVerifier } from './auth.mjs';
+import { CloudflareAccessVerifier } from './cloudflare-access.mjs';
 import { ClientsSourceError, loadClientsSnapshot } from './clients.mjs';
 import { OfficeSourceError, loadOfficeSnapshot } from './office.mjs';
 import { computeAlerts } from './health.mjs';
 import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
 import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
-import { readAudit } from './audit.mjs';
+import { appendAudit, buildServiceAuditEntry, readAudit } from './audit.mjs';
 import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
 import { NICHE_CATALOG_REFERENCE, NICHE_PACKAGES, evaluateCompanyNichePackages } from './niche-packages.mjs';
 import { readPackageAssignments } from './package-store.mjs';
@@ -2687,6 +2688,13 @@ export function createPlatformAdminServer(config, options = {}) {
   const verifier = config.auth
     ? new PlatformOperatorVerifier({ ...config.auth, ...(options.now ? { now: options.now } : {}) })
     : undefined;
+  const cfAccessVerifier = config.auth && config.cloudflareAccess
+    ? new CloudflareAccessVerifier({
+      ...config.cloudflareAccess,
+      fetchImpl: config.cloudflareAccess.fetchImpl ?? options.fetchImpl ?? fetch,
+      ...(options.now ? { now: options.now } : {}),
+    })
+    : undefined;
   const refresher = createOfficeRefresher(config, {
     fetchImpl: options.fetchImpl ?? fetch,
     now: options.now ?? (() => new Date()),
@@ -2699,6 +2707,33 @@ export function createPlatformAdminServer(config, options = {}) {
     if (options.stateOverrides.refresh) Object.assign(refresher.state.refresh, options.stateOverrides.refresh);
   }
   const auditFile = config.dataDir ? join(config.dataDir, 'audit.jsonl') : null;
+  const auditNow = () => {
+    const value = options.now ? options.now() : new Date();
+    return value instanceof Date ? value : new Date(value);
+  };
+
+  async function appendServiceAudit(service, { action, target, summary, result = 'ok', error = null }) {
+    if (!auditFile) throw Object.assign(new Error('audit-unavailable'), { code: 'audit-unavailable' });
+    const entry = buildServiceAuditEntry({
+      service: service?.service ?? 'atlas-service-token',
+      action, target, summary, result, error, now: auditNow,
+    });
+    await appendAudit(auditFile, entry);
+    return entry;
+  }
+
+  async function denyServiceWrite(request, response, url, servicePrincipal) {
+    try {
+      await appendServiceAudit(servicePrincipal, {
+        action: 'service-token.write.denied',
+        target: { type: 'platform-admin-route', method: request.method, path: url.pathname },
+        summary: 'Escrita recusada: service token do Atlas é somente leitura',
+        result: 'denied',
+        error: 'service-token-read-only',
+      });
+    } catch { /* fail-closed: a escrita continua negada mesmo sem auditoria */ }
+    json(response, 403, { error: 'service-token-read-only' });
+  }
   const actionService = config.paperclip && config.dataDir
     ? createActionService({
       apiBase: config.paperclip.apiBase,
@@ -2839,7 +2874,25 @@ export function createPlatformAdminServer(config, options = {}) {
     json(response, 200, { accessToken, expiresAt, email: upstreamEmail || email });
   }
 
-  async function authorize(request, response) {
+  async function authorize(request, response, servicePrincipal, audit) {
+    if (servicePrincipal) {
+      if (request.method !== 'GET') {
+        await denyServiceWrite(request, response, new URL(request.url ?? '/', 'http://platform-admin.internal'), servicePrincipal);
+        return null;
+      }
+      try {
+        await appendServiceAudit(servicePrincipal, {
+          action: audit.action,
+          target: { type: 'platform-admin-route', method: request.method, path: audit.path },
+          summary: 'Leitura do Escritório autenticada por service token',
+          result: 'ok',
+        });
+      } catch {
+        json(response, 503, { error: 'audit-unavailable' });
+        return null;
+      }
+      return servicePrincipal;
+    }
     try {
       return await verifier.verify(request.headers.authorization);
     } catch (error) {
@@ -2990,6 +3043,44 @@ export function createPlatformAdminServer(config, options = {}) {
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://platform-admin.internal');
+    let servicePrincipal = null;
+    if (cfAccessVerifier) {
+      const assertion = request.headers['cf-access-jwt-assertion'];
+      if (typeof assertion === 'string' && assertion) {
+        let verifyAssertion = true;
+        const parts = assertion.split('.');
+        if (parts.length === 3) {
+          try {
+            const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+            // Token humano do Access tem sub não vazio; só o service token tem sub vazio.
+            // O payload sem verificação só decide se valida; nunca vira identidade.
+            if (payload && typeof payload === 'object' && typeof payload.sub === 'string' && payload.sub.length > 0) {
+              verifyAssertion = false;
+            }
+          } catch { verifyAssertion = true; }
+        }
+        if (verifyAssertion) {
+          try {
+            const identity = await cfAccessVerifier.verify(assertion);
+            if (identity.kind === 'service') servicePrincipal = identity;
+          } catch (error) {
+            if (error instanceof PlatformAuthError) {
+              if (error.code === 'jwks-unavailable') json(response, 503, { error: 'authentication-unavailable' });
+              else if (error.code === 'forbidden') json(response, 403, { error: 'forbidden' });
+              else json(response, 401, { error: 'unauthorized' });
+              return;
+            }
+            json(response, 500, { error: 'internal-error' });
+            return;
+          }
+        }
+      }
+    }
+
+    if (servicePrincipal && request.method !== 'GET') {
+      await denyServiceWrite(request, response, url, servicePrincipal);
+      return;
+    }
 
     if (request.method === 'GET' && url.pathname === '/healthz') {
       json(response, 200, { status: 'healthy' });
@@ -3064,8 +3155,9 @@ export function createPlatformAdminServer(config, options = {}) {
         json(response, 405, { error: 'method-not-allowed' });
         return;
       }
-      if (!(await authorize(request, response))) return;
-      json(response, 200, { platformOperator: true });
+      const principal = await authorize(request, response, servicePrincipal, { action: 'service-token.session.read', path: url.pathname });
+      if (!principal) return;
+      json(response, 200, { platformOperator: true, ...(principal.serviceToken ? { readOnly: true } : {}) });
       return;
     }
 
@@ -3078,7 +3170,7 @@ export function createPlatformAdminServer(config, options = {}) {
         json(response, 405, { error: 'method-not-allowed' });
         return;
       }
-      if (!(await authorize(request, response))) return;
+      if (!(await authorize(request, response, servicePrincipal, { action: 'service-token.clients.read', path: url.pathname }))) return;
       await serveSnapshot(response, loadClientsSnapshot, ClientsSourceError);
       return;
     }
@@ -3092,7 +3184,7 @@ export function createPlatformAdminServer(config, options = {}) {
         json(response, 405, { error: 'method-not-allowed' });
         return;
       }
-      if (!(await authorize(request, response))) return;
+      if (!(await authorize(request, response, servicePrincipal, { action: 'service-token.office.read', path: url.pathname }))) return;
       await serveOffice(response);
       return;
     }
@@ -3106,7 +3198,7 @@ export function createPlatformAdminServer(config, options = {}) {
         json(response, 405, { error: 'method-not-allowed' });
         return;
       }
-      if (!(await authorize(request, response))) return;
+      if (!(await authorize(request, response, servicePrincipal, { action: 'service-token.audit.read', path: url.pathname }))) return;
       const limit = Number(url.searchParams.get('limit') ?? 200);
       json(response, 200, { entries: await readAudit(auditFile, limit) });
       return;
@@ -3121,7 +3213,7 @@ export function createPlatformAdminServer(config, options = {}) {
         json(response, 405, { error: 'method-not-allowed' });
         return;
       }
-      if (!(await authorize(request, response))) return;
+      if (!(await authorize(request, response, servicePrincipal, { action: 'service-token.write.denied', path: url.pathname }))) return;
       if (!config.paperclip || !config.dataDir) {
         json(response, 503, { error: 'refresh-unavailable' });
         return;
@@ -3140,7 +3232,7 @@ export function createPlatformAdminServer(config, options = {}) {
         json(response, 405, { error: 'method-not-allowed' });
         return;
       }
-      const actor = await authorize(request, response);
+      const actor = await authorize(request, response, servicePrincipal, { action: 'service-token.write.denied', path: url.pathname });
       if (!actor) return;
       const actionName = url.pathname.slice('/internal/v1/platform/actions/'.length);
       if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'approval-reject', 'elus360-checkout', 'company-package', 'company-plugin'].includes(actionName)) {
