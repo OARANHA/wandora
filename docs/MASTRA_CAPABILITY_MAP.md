@@ -15,9 +15,10 @@ The live Core imports only:
 - `Mastra`;
 - `createTool`;
 - `createStep`;
-- `createWorkflow`.
+- `createWorkflow` (deterministic supervised proposal in `apps/core/src/agent-runtime/mastra-deterministic.ts`);
+- `Agent` (supervised internal work with the approved model-provider boundary in `apps/core/src/agent-runtime/mastra-supervised-model.ts`).
 
-The current Ana runtime is deterministic and supervised. It creates a proposal without an external model call and forces `MASTRA_TELEMETRY_DISABLED=true` before loading Mastra.
+Reavaliação somente leitura em 2026-12-29: o Core em produção roda `WANDORA_AGENT_RUNTIME_MODE=mastra-supervised-model`, provider `deepinfra`, modelo `deepseek-ai/DeepSeek-V4.1-Flash-1214`, envio humano desligado e `MASTRA_TELEMETRY_DISABLED=true`; o caminho determinístico permanece no código e nos testes. Nenhum pacote de memória, observabilidade ou Studio está instalado no `apps/core`.
 
 No persistent Mastra memory, external observability exporter, Mastra eval loop, workspace sandbox or runtime skill system is currently active in the live Core.
 
