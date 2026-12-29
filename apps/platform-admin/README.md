@@ -4,6 +4,7 @@ Runtime privado Node.js 22 sem dependências externas.
 
 ## O que entrega
 
+- **Checklist de implantação por empresa (somente leitura)**: bloco `Checklist de implantação` dentro da aba `Console da empresa` derivado por `src/company-checklist.mjs` e anexado como `companyChecklist` na resposta existente de `GET /internal/v1/platform/office`. Mostra, em linguagem leiga, funcionária contratada/ativa, ELUS360 ativo, canais de e-mail e WhatsApp (conectado/desligado/simulado), e-mail da funcionária configurado, pacote e plugins liberados e aprovações pendentes como Pronto/Pendente/Não configurado; fonte ilegível falha fechado e nunca vira Pronto. Sem coleta nova, sem rota nova, sem escrita, sem aprovar/recusar, sem envio e sem billing. ADR 0451.
 - **Console da empresa (primeiro corte somente leitura)**: nova aba inicial `Console da empresa` na ficha da empresa, agregando em linguagem leiga funcionárias (com auxiliares internos e teto), estado dos canais (e-mail e WhatsApp, sem envio real), aprovações pendentes (financeiro marcado para o Aranha), pacotes/plugins ativos e uso. A visão é derivada em `src/company-console.mjs` e anexada como `companyConsole` na resposta existente de `GET /internal/v1/platform/office`; sem rota nova, sem escrita, sem botão de ação e sem alterar `Ask first`, aprovações ou envio. ADR 0450.
 - **Leitura leiga (PR 3)**: conteúdo em largura total, textos secundários com contraste maior, logo com `W` e avatar de empresa com iniciais, códigos internos (prefixo e ID da empresa) recolhidos em `Código interno`, termos técnicos traduzidos na tela (`última leitura`, `servidor`, `conexões`, `status`, `administrador`) e nome consistente `Pacotes e plugins`.
 - **Painel de controle**: barra lateral, cabeçalho com a conta do administrador, identidade visual da Wandora (papel #F8F4E8, tinta #09090B, ácido #D2E823), login em memória e formulário de login oculto após autenticar.
@@ -28,7 +29,7 @@ Runtime privado Node.js 22 sem dependências externas.
 - `POST /internal/v1/platform/auth/login`
 - `GET /internal/v1/platform/session`
 - `GET /internal/v1/platform/clients`
-- `GET /internal/v1/platform/office` (snapshot + billing + alerts + disk + refresh + allowedModels + `companyConsole` derivado somente leitura por empresa)
+- `GET /internal/v1/platform/office` (snapshot + billing + alerts + disk + refresh + allowedModels + `companyConsole` e `companyChecklist` derivados somente leitura por empresa)
 - `GET /internal/v1/platform/audit?limit=200`
 - `POST /internal/v1/platform/refresh`
 - `POST /internal/v1/platform/actions/company-status`
