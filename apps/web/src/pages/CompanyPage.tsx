@@ -14,6 +14,7 @@ import {
   uploadGroundingSourceFile,
   validateGroundingSourceFile,
 } from '../groundingSourceStorage';
+import { readCompanyProfile, type CompanyProfileRead } from '../ownerScreenReads';
 
 type GroundingEntryType = 'fact' | 'rule';
 type GroundingProvenanceType = 'owner_statement' | 'approved_source' | 'approved_correction';
@@ -32,27 +33,6 @@ type GroundingEntry = {
 };
 
 type GroundingResponse = { items: GroundingEntry[] };
-type CompanyProfile = {
-  organizationId: string;
-  organizationDisplayName: string;
-  entityType: 'pj' | 'pf';
-  legalName: string;
-  taxId: string;
-  responsibleName: string;
-  contactEmail: string;
-  phone: string;
-  postalCode: string;
-  addressLine1: string;
-  addressNumber: string;
-  addressComplement: string | null;
-  district: string;
-  city: string;
-  stateCode: string;
-  website: string | null;
-  businessSegment: string | null;
-  timezone: string;
-};
-
 type CreateDraft = { type: GroundingEntryType; content: string; approvedSource: boolean; sourceRef: string; sourceLabel: string; sourceFile: File | null };
 type CorrectionDraft = { content: string; sourceRef: string; sourceLabel: string; sourceFile: File | null };
 
@@ -123,14 +103,7 @@ export function CompanyPage() {
   const profileQuery = useQuery({
     queryKey: ['organization-profile', activeOrganization?.id],
     enabled: Boolean(activeOrganization && canManage),
-    queryFn: async () => {
-      const response = await authFetch('/api/v1/organizations/' + activeOrganization!.id + '/profile');
-      if (response.status === 404) return null;
-      if (response.status === 403) return null;
-      if (!response.ok) throw new Error('Não foi possível carregar os dados cadastrais.');
-      const body = await response.json() as { profile: CompanyProfile | null };
-      return body.profile;
-    },
+    queryFn: () => readCompanyProfile(authFetch, activeOrganization!.id),
   });
 
   const createMutation = useMutation({
@@ -275,7 +248,14 @@ export function CompanyPage() {
         </section>
       ) : (
         <>
-          {canManage ? <CompanyProfileSummary profile={profileQuery.data ?? null} loading={profileQuery.isLoading} /> : null}
+          {canManage ? (
+            <CompanyProfileSummary
+              read={profileQuery.data}
+              loading={profileQuery.isLoading}
+              error={profileQuery.isError ? (profileQuery.error instanceof Error ? profileQuery.error.message : 'Não foi possível carregar os dados cadastrais.') : null}
+              onRetry={() => void profileQuery.refetch()}
+            />
+          ) : null}
           <GroundingSection title="Regras da Casa" eyebrow={rules.length + (rules.length === 1 ? ' regra ativa' : ' regras ativas')}
             description="O jeito de trabalhar que vale para toda a equipe — humana e digital."
             empty="Nenhuma Regra da Casa foi registrada ainda." entries={rules} canManage={canManage}
@@ -351,11 +331,55 @@ export function CompanyPage() {
   );
 }
 
-function CompanyProfileSummary({ profile, loading }: { profile: CompanyProfile | null; loading: boolean }) {
+function CompanyProfileSummary({ read, loading, error, onRetry }: {
+  read: CompanyProfileRead | undefined;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
   if (loading) {
     return <section className="rounded-2xl border-[2.5px] border-[#09090b] bg-white p-5 text-sm font-bold text-[#09090b]/50">Carregando dados cadastrais…</section>;
   }
-  if (!profile) return null;
+  if (error) {
+    return (
+      <section className="rounded-2xl border-[2.5px] border-[#09090b] bg-[#fdd030] p-5 wandora-pop">
+        <div className="wandora-mono text-[9px] font-black text-[#09090b]/45">dados cadastrais · não confirmados</div>
+        <h2 className="m-0 mt-2 text-lg font-black">NÃO CONSEGUIMOS CONFERIR OS DADOS CADASTRAIS.</h2>
+        <p className="m-0 mt-2 text-sm leading-6 text-[#09090b]/70">{error}</p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-4 rounded-xl border-2 border-[#09090b] bg-white px-4 py-2.5 text-sm font-black wandora-pop-sm wandora-press"
+        >
+          Tentar novamente
+        </button>
+      </section>
+    );
+  }
+  if (!read) return null;
+  if (read.kind === 'missing') {
+    return (
+      <section className="rounded-2xl border-[2.5px] border-[#09090b] bg-white p-5 wandora-pop">
+        <div className="wandora-mono text-[9px] font-black text-[#09090b]/45">dados cadastrais · pendentes</div>
+        <h2 className="m-0 mt-2 text-lg font-black">DADOS CADASTRAIS AINDA NÃO CONCLUÍDOS.</h2>
+        <p className="m-0 mt-2 text-sm leading-6 text-[#09090b]/65">
+          Os dados cadastrais desta empresa ainda não foram concluídos. Eles aparecerão aqui quando o cadastro for finalizado.
+        </p>
+      </section>
+    );
+  }
+  if (read.kind === 'forbidden') {
+    return (
+      <section className="rounded-2xl border-[2.5px] border-[#09090b] bg-[#fdd030] p-5 wandora-pop">
+        <div className="wandora-mono text-[9px] font-black text-[#09090b]/45">dados cadastrais · não confirmados</div>
+        <h2 className="m-0 mt-2 text-lg font-black">DADOS CADASTRAIS NÃO CONFIRMADOS.</h2>
+        <p className="m-0 mt-2 text-sm leading-6 text-[#09090b]/70">
+          Só o dono ou administrador pode conferir os dados cadastrais.
+        </p>
+      </section>
+    );
+  }
+  const profile = read.profile;
   const taxId = profile.taxId;
   const maskedTaxId = taxId.length <= 4 ? taxId : '••••••••' + taxId.slice(-4);
   const address = [profile.addressLine1, profile.addressNumber, profile.addressComplement, profile.district, profile.city + ' / ' + profile.stateCode]

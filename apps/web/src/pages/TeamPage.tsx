@@ -16,33 +16,12 @@ import { useAuth } from '../AuthProvider';
 import { DigitalEmployeeDevelopmentPanel } from '../components/DigitalEmployeeDevelopmentPanel';
 import { DigitalEmployeeDevelopmentProgress } from '../components/DigitalEmployeeDevelopmentProgress';
 import { DigitalEmployeeWorkDrawer } from '../components/DigitalEmployeeWorkDrawer';
-
-type DigitalEmployee = {
-  id: string;
-  name: string;
-  role: 'commercial-assistant';
-  status: 'active' | 'paused';
-  autonomy: 'supervised';
-  activation: {
-    available: boolean;
-    state: 'available' | 'active' | 'unavailable';
-  };
-  work: {
-    available: boolean;
-    state: 'available' | 'unavailable';
-  };
-};
-
-type HireAvailability = {
-  catalogKey: 'ana-commercial-v1';
-  available: boolean;
-  state: 'available' | 'already-hired' | 'reconciliation-required' | 'unavailable';
-};
-
-type DigitalEmployeesResponse = {
-  items: DigitalEmployee[];
-  hire: HireAvailability;
-};
+import {
+  normalizeDigitalEmployeesResponse,
+  type DigitalEmployee,
+  type DigitalEmployeesView,
+  type HireAvailability,
+} from '../ownerScreenReads';
 
 const roleLabel: Record<DigitalEmployee['role'], string> = {
   'commercial-assistant': 'Assistente comercial',
@@ -55,13 +34,20 @@ export function TeamPage() {
   const query = useQuery({
     queryKey: ['digital-employees', activeOrganization?.id],
     enabled: Boolean(activeOrganization),
-    queryFn: async () => {
+    queryFn: async (): Promise<DigitalEmployeesView> => {
       const response = await authFetch(
         `/api/v1/organizations/${activeOrganization!.id}/digital-employees`,
+        { method: 'GET' },
       );
       if (response.status === 403) throw new Error('Seu acesso a esta empresa não está ativo.');
       if (!response.ok) throw new Error('Não foi possível carregar os funcionários digitais da empresa.');
-      return await response.json() as DigitalEmployeesResponse;
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error('A leitura da equipe veio incompleta.');
+      }
+      return normalizeDigitalEmployeesResponse(payload);
     },
   });
 
@@ -281,7 +267,7 @@ function EmployeeProfile({
 
           <div className="mt-5 space-y-2.5">
             <FactLine text="Autonomia atual: supervisionada" />
-            <FactLine text={employee.work.available ? 'Pode receber trabalho supervisionado' : 'Admissão de trabalho indisponível neste momento'} />
+            <FactLine text={employee.work.available ? 'Pode receber trabalho supervisionado' : 'Ainda não pode receber trabalho neste momento'} />
             <FactLine text={active ? 'Estado operacional ativo na Wandora' : 'Permanece pausada até uma ativação autorizada'} />
           </div>
 
