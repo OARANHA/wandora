@@ -54,6 +54,26 @@ export const OWNER_CONSOLE_RECENT_WORK_LIMIT = 20;
 /** Limite de propostas que a fila de aprovações devolve por leitura (Core: LIMIT 100). */
 export const APPROVALS_QUEUE_LIMIT = 100;
 
+/**
+ * Contagem honesta de "trabalhos recentes" (lista do console do dono, Core LIMIT 20):
+ * lista no limite vira "20 ou mais"; leitura ausente ou malformada vira "não confirmado".
+ */
+export function countRecentWork(recentWork: readonly DaySummaryWorkItem[] | null): DaySummaryCount {
+  if (recentWork === null) return { kind: 'nao-confirmado' };
+  const valid = recentWork.every(
+    (item) => asText(item.id, 64) !== null && asText(item.state, 60) !== null && !Number.isNaN(Date.parse(item.updatedAt)),
+  );
+  if (!valid) return { kind: 'nao-confirmado' };
+  if (recentWork.length >= OWNER_CONSOLE_RECENT_WORK_LIMIT) {
+    return { kind: 'parcial', min: recentWork.length };
+  }
+  return { kind: 'confirmado', count: recentWork.length };
+}
+
+export function formatRecentWorkTotal(count: DaySummaryCount): string {
+  return formatDaySummaryCount(count, 'trabalho recente', 'trabalhos recentes', 'Nenhum trabalho ainda');
+}
+
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -67,35 +87,100 @@ function asText(value: unknown, maxLength = 200): string | null {
   return trimmed;
 }
 
+/** Item já normalizado da fila real de aprovações, em linguagem de leigo. */
+export type DaySummaryApprovalItem = {
+  key: string;
+  kind: 'proposal' | 'tool';
+  employeeName: string;
+  title: string;
+  detail: string;
+  createdAt: string | null;
+};
+
+export type DaySummaryApprovalsView = {
+  count: DaySummaryCount;
+  items: DaySummaryApprovalItem[];
+  paperclipUnavailable: boolean;
+};
+
+function optionalIsoDate(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 40 || Number.isNaN(Date.parse(value))) return null;
+  return value;
+}
+
 /**
- * Normaliza a fila de aprovações fail-closed: só conta itens reconhecidos
- * (proposta de resposta ou aprovação de ferramenta). Se a fonte de aprovações
- * de ferramentas não respondeu, a contagem não é confirmada.
+ * Normaliza a fila real de aprovações fail-closed (GET /approvals):
+ * - propostas de resposta do Core chegam sem o campo source (o app já trata
+ *   esse campo como opcional); quando ele existe, só send-proposal é aceito;
+ * - aprovações de ferramenta precisam de source igual a paperclip e de approvalId;
+ * - item desconhecido, sem funcionária ou sem identificador = leitura incompleta;
+ * - `paperclipUnavailable: true` = contagem não confirmada (nunca zero);
+ * - fila no limite de 100 itens = "100 ou mais" (nunca número exato disfarçado).
  */
-export function countPendingApprovals(payload: unknown): DaySummaryCount {
+export function normalizeApprovalsQueue(payload: unknown): DaySummaryApprovalsView {
   if (!isPlainObject(payload) || !Array.isArray(payload.items)) {
     throw new Error('A leitura das aprovações veio incompleta.');
   }
-  if (payload.paperclipUnavailable === true) return { kind: 'nao-confirmado' };
   if (payload.items.length > 500) {
     throw new Error('A leitura das aprovações veio maior do que o esperado.');
   }
+  const paperclipUnavailable = payload.paperclipUnavailable === true;
+  const items: DaySummaryApprovalItem[] = [];
   for (const raw of payload.items) {
     if (!isPlainObject(raw)) throw new Error('A leitura das aprovações veio incompleta.');
     const employeeName = asText(raw.employeeName);
-    const recognized = raw.source === 'send-proposal' || raw.source === 'paperclip';
-    if (!employeeName || !recognized) throw new Error('A leitura das aprovações veio incompleta.');
+    if (!employeeName) throw new Error('A leitura das aprovações veio incompleta.');
+    if (raw.source === 'paperclip') {
+      const approvalId = asText(raw.approvalId, 120);
+      if (!approvalId) throw new Error('A leitura das aprovações veio incompleta.');
+      const summary = asText(raw.summary, 4_000)
+        ?? 'A funcionária digital pediu autorização para uma escrita no CRM.';
+      items.push({
+        key: `tool:${approvalId}`,
+        kind: 'tool',
+        employeeName,
+        title: `${employeeName} pediu autorização para uma escrita no CRM`,
+        detail: summary,
+        createdAt: optionalIsoDate(raw.createdAt),
+      });
+      continue;
+    }
+    if (raw.source !== undefined && raw.source !== 'send-proposal') {
+      throw new Error('A leitura das aprovações veio incompleta.');
+    }
+    const proposalId = asText(raw.proposalId, 120);
+    const workItemId = asText(raw.workItemId, 120);
+    const text = asText(raw.text, 4_000);
+    if (!proposalId || !workItemId || !text) throw new Error('A leitura das aprovações veio incompleta.');
+    const contactLabel = asText(raw.contactLabel, 200);
+    items.push({
+      key: `proposal:${workItemId}:${proposalId}`,
+      kind: 'proposal',
+      employeeName,
+      title: `${employeeName} aguarda sua decisão`,
+      detail: contactLabel
+        ? `Resposta proposta para ${contactLabel}: ${text}`
+        : `Resposta proposta: ${text}`,
+      createdAt: optionalIsoDate(raw.createdAt),
+    });
   }
-  if (payload.items.length >= APPROVALS_QUEUE_LIMIT) {
-    return { kind: 'parcial', min: payload.items.length };
-  }
-  return { kind: 'confirmado', count: payload.items.length };
+  const count: DaySummaryCount = paperclipUnavailable
+    ? { kind: 'nao-confirmado' }
+    : items.length >= APPROVALS_QUEUE_LIMIT
+      ? { kind: 'parcial', min: items.length }
+      : { kind: 'confirmado', count: items.length };
+  return { count, items, paperclipUnavailable };
+}
+
+/** Contagem fail-closed da fila real de aprovações. */
+export function countPendingApprovals(payload: unknown): DaySummaryCount {
+  return normalizeApprovalsQueue(payload).count;
 }
 
 export async function loadDaySummaryApprovals(
   authFetch: AuthFetch,
   organizationId: string,
-): Promise<DaySummaryCount> {
+): Promise<DaySummaryApprovalsView> {
   const response = await authFetch(
     `/api/v1/organizations/${encodeURIComponent(organizationId)}/approvals`,
     { method: 'GET' },
@@ -110,7 +195,7 @@ export async function loadDaySummaryApprovals(
   } catch {
     throw new Error('A leitura das aprovações veio incompleta.');
   }
-  return countPendingApprovals(payload);
+  return normalizeApprovalsQueue(payload);
 }
 
 function sameLocalDay(iso: string, now: Date): boolean {
@@ -127,7 +212,7 @@ function confirmedOrNull(count: DaySummaryCount | null): DaySummaryCount {
   return count ?? { kind: 'nao-confirmado' };
 }
 
-function countLabel(count: DaySummaryCount, singular: string, plural: string, zeroLabel: string): string {
+export function formatDaySummaryCount(count: DaySummaryCount, singular: string, plural: string, zeroLabel: string): string {
   if (count.kind === 'nao-confirmado') return 'Não confirmado agora';
   if (count.kind === 'parcial') return `${count.min} ou mais`;
   if (count.count === 0) return zeroLabel;
@@ -157,7 +242,7 @@ export function buildOwnerDaySummary(input: DaySummaryInput): DaySummaryResult {
   rows.push({
     key: 'work-today',
     title: 'O que a funcionária fez hoje',
-    value: countLabel(workToday, 'trabalho registrado hoje', 'trabalhos registrados hoje', 'Nenhum trabalho hoje'),
+    value: formatDaySummaryCount(workToday, 'trabalho registrado hoje', 'trabalhos registrados hoje', 'Nenhum trabalho hoje'),
     detail: workToday.kind === 'nao-confirmado'
       ? 'Não foi possível confirmar os trabalhos de hoje agora. Nada foi contado sem confirmação.'
       : workToday.kind === 'parcial'
@@ -173,7 +258,7 @@ export function buildOwnerDaySummary(input: DaySummaryInput): DaySummaryResult {
   rows.push({
     key: 'waiting-you',
     title: 'O que espera você hoje',
-    value: countLabel(waiting, 'aprovação esperando você', 'aprovações esperando você', 'Nenhuma aprovação esperando'),
+    value: formatDaySummaryCount(waiting, 'aprovação esperando você', 'aprovações esperando você', 'Nenhuma aprovação esperando'),
     detail: waiting.kind === 'nao-confirmado'
       ? 'Não foi possível confirmar as aprovações pendentes agora. Nada foi contado sem confirmação.'
       : waiting.kind === 'parcial'

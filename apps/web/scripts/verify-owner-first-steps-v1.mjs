@@ -203,6 +203,16 @@ assert(/Tudo pronto/.test(buildOwnerFirstSteps(input({
   employees: [{ ...EMPLOYEE_ACTIVE, mailbox: { state: 'connected', address: null } }],
 })).summary), 'all_ready_summary_expected_when_every_step_ready');
 
+// Aprovações do passo 7 pela fila real: limite vira "N ou mais"; fonte indisponível vira "Não confirmado", nunca zero.
+const atLimitApprovals = buildOwnerFirstSteps(input({ pendingApprovals: { kind: 'parcial', min: 100 } }));
+assert(byKey(atLimitApprovals, 'pending-approvals').status === 'pendente' && byKey(atLimitApprovals, 'pending-approvals').detail === '100 ou mais aprovações aguardam a sua decisão.', 'first_steps_partial_approvals_must_show_minimum');
+const unavailableApprovals = buildOwnerFirstSteps(input({ pendingApprovals: { kind: 'nao-confirmado' } }));
+assert(byKey(unavailableApprovals, 'pending-approvals').status === 'indisponivel', 'first_steps_unconfirmed_approvals_must_be_indisponivel');
+const realQueueOne = buildOwnerFirstSteps(input({ pendingApprovals: { kind: 'confirmado', count: 1 } }));
+assert(byKey(realQueueOne, 'pending-approvals').status === 'pendente' && /1 aprovação aguarda/.test(byKey(realQueueOne, 'pending-approvals').detail), 'first_steps_real_queue_count_used');
+const realQueueZero = buildOwnerFirstSteps(input({ pendingApprovals: { kind: 'confirmado', count: 0 }, pendingApprovalsCount: 9 }));
+assert(byKey(realQueueZero, 'pending-approvals').status === 'pronto' && byKey(realQueueZero, 'pending-approvals').detail === 'Nenhuma aprovação pendente agora.', 'first_steps_real_queue_overrides_console_count');
+
 // ---- Tela: cartão somente leitura, reusa as leituras existentes, sem rota nova ----
 assert(dashboard.includes('OwnerFirstStepsCard'), 'dashboard_must_render_first_steps_card');
 assert(card.includes("queryKey: ['office-connections'"), 'card_must_reuse_office_connections_query');
@@ -211,6 +221,8 @@ assert(card.includes("queryKey: ['digital-employees'"), 'card_must_reuse_digital
 assert(card.includes('loadOfficeConnections'), 'card_must_reuse_office_connections_loader');
 assert(card.includes('loadFirstStepsProfile'), 'card_must_reuse_profile_loader');
 assert(card.includes('loadFirstStepsEmployees'), 'card_must_reuse_employees_loader');
+assert(card.includes('loadDaySummaryApprovals'), 'card_must_reuse_real_approvals_queue');
+assert(card.includes("queryKey: ['approvals-summary'"), 'card_must_reuse_real_approvals_query');
 assert(card.includes('buildOwnerFirstSteps'), 'card_must_use_steps_builder');
 
 for (const forbidden of ['useMutation', '<form', 'type="submit"', "method: 'POST'", "method: 'PUT'", "method: 'PATCH'", "method: 'DELETE'", 'fetch(']) {

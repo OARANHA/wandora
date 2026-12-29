@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, Clock3, HelpCircle, ListChecks } from 'lucide
 import { useAuth } from '../AuthProvider';
 import { loadOfficeConnections } from '../officeConnections';
 import { loadOwnerConsole } from '../ownerConsole';
+import { loadDaySummaryApprovals } from '../ownerDaySummary';
 import {
   buildOwnerFirstSteps,
   loadFirstStepsEmployees,
@@ -56,10 +57,15 @@ export function OwnerFirstStepsCard() {
     enabled: Boolean(organizationId),
     queryFn: () => loadOwnerConsole(authFetch, organizationId!),
   });
+  const approvalsQuery = useQuery({
+    queryKey: ['approvals-summary', organizationId],
+    enabled: Boolean(organizationId),
+    queryFn: () => loadDaySummaryApprovals(authFetch, organizationId!),
+  });
 
   if (!activeOrganization) return null;
 
-  const loading = profileQuery.isLoading || officeQuery.isLoading || employeesQuery.isLoading || consoleQuery.isLoading;
+  const loading = profileQuery.isLoading || officeQuery.isLoading || employeesQuery.isLoading || consoleQuery.isLoading || approvalsQuery.isLoading;
 
   const profile: FirstStepsProfileState = profileQuery.isError
     ? 'unavailable'
@@ -80,6 +86,7 @@ export function OwnerFirstStepsCard() {
         }))
       : null,
     pendingApprovalsCount: consoleReady ? consoleQuery.data!.pendingApprovals.length : null,
+    pendingApprovals: !approvalsQuery.isError && approvalsQuery.data ? approvalsQuery.data.count : null,
     profile,
     officeConnections: officeReady
       ? { state: 'ready', whatsapp: officeQuery.data!.whatsapp.state }
