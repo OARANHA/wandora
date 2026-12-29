@@ -1,0 +1,64 @@
+{
+  "adr": "0461",
+  "base_sha": "bcc19fc0d5b233da4ae30bf53122aac61eba6243",
+  "host": "OpenBot (fora da VPS Wandora)",
+  "node": "v22.23.2",
+  "files": [
+    "apps/web/src/ownerFirstSteps.ts",
+    "apps/web/src/components/OwnerFirstStepsCard.tsx",
+    "apps/web/src/pages/DashboardPage.tsx",
+    "apps/web/scripts/verify-owner-first-steps-v1.mjs",
+    "apps/web/scripts/verify-approvals-work-honesty-v1.mjs",
+    "apps/web/package.json"
+  ],
+  "audit_findings": {
+    "unique_view": "ausente na base bcc19fc0; checklist do ADR 0451 só existe em apps/platform-admin/src/company-checklist.mjs (Escritório do super admin)",
+    "company_profile": "CompanyOnboardingPage.tsx + SessionGate.tsx:52-54 pedem no primeiro acesso; CompanyPage.tsx:123-134 lê /profile e :278,354-382 só mostra o resumo dentro de Empresa; 404/403 viram null em CompanyPage.tsx:128-129",
+    "employee_hire_activate_talk": "TeamPage.tsx:36-43,49-60,145-183,236-306,317-327 e DigitalEmployeeWorkPanel; WorkPage.tsx:136 lê attention-required",
+    "office_connections": "OfficePage.tsx:94-101,182-253 com escala real de estado (4 cartões) e texto de que a tela só informa",
+    "approvals": "ApprovalsPage.tsx:81-90,167-262 lê /approvals; DashboardPage.tsx:164,213,356-397 só conta pendentes",
+    "employee_email": "DashboardPage.tsx:282-291 (Em preparação + serviceStateDetail) e ownerConsole.ts:10-13,128-143 (normalização fail-closed)"
+  },
+  "red_before_fix": {
+    "command": "node apps/web/scripts/verify-owner-first-steps-v1.mjs",
+    "exit_code": 1,
+    "error": "ENOENT: no such file or directory, open '.../apps/web/src/ownerFirstSteps.ts'"
+  },
+  "green_after_fix": {
+    "targeted_test": {
+      "command": "node apps/web/scripts/verify-owner-first-steps-v1.mjs",
+      "exit_code": 0,
+      "output": "WANDORA_WEB_OWNER_FIRST_STEPS_V1_OK"
+    },
+    "jargon_guard": {
+      "command": "node apps/web/scripts/verify-approvals-work-honesty-v1.mjs",
+      "exit_code": 0,
+      "output": "WANDORA_WEB_APPROVALS_WORK_HONESTY_V1_OK"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    "build": {
+      "command": "npm run build",
+      "exit_code": 0,
+      "notes": "Inclui tsc -b, 25 verificadores web (o novo verify-owner-first-steps-v1 entre eles) e vite build; bundle local dist/assets/index-D91bSvYB.js com 'O QUE JÁ ESTÁ PRONTO E O QUE FALTA.'=1, 'primeiros passos'=1, aviso de leitura incompleta=1, 'provedor'=0, 'Paperclip'=0, 'neste build'=0, 'provisionadas'=0, 'ELUS360 · '=1 (intacto)."
+    }
+  },
+  "scope": {
+    "new_routes": false,
+    "new_dependencies": false,
+    "reads_reused": [
+      "GET /api/v1/organizations/:id/profile",
+      "GET /api/v1/organizations/:id/digital-employees",
+      "GET /api/v1/organizations/:id/office-connections",
+      "GET /api/v1/organizations/:id/owner-console"
+    ],
+    "write_or_send_changed": false,
+    "permission_changed": false,
+    "elus360_prefix_untouched": true,
+    "super_admin_office_touched": false,
+    "vps_or_deploy_touched": false,
+    "merge_done": false
+  }
+}

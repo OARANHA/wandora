@@ -63,6 +63,10 @@ O PR do ADR 0458 está **em revisão**, sem merge e sem deploy: troca só a copy
 
 O PR do ADR 0459 está **em revisão**, sem merge e sem deploy: a mensagem de erro visível no login, no convite, na recuperação e na restauração de sessão deixa de dizer `provedor de identidade` e passa a falar em `serviço de acesso da conta`. Nenhum código de erro, fluxo, permissão, envio ou escrita mudou; o teste-guarda de jargão agora cobre `auth.ts` e exige o texto novo. O clique autenticado do Aranha segue **PENDENTE**.
 
+### Primeiros passos do dono (29/12, Em revisão)
+
+O PR do ADR 0461 está **em revisão**, sem merge e sem deploy: acrescenta ao painel inicial o cartão **O que já está pronto e o que falta**, com 7 passos em linguagem simples (dados da empresa, funcionária contratada, funcionária ativa, falar com a Ana, WhatsApp do dono, e-mail da funcionária, aprovações pendentes) e estado **Pronto / Pendente / Não confirmado**. Tudo é derivado das leituras que o app já faz (`profile`, `digital-employees`, `office-connections`, `owner-console`), sem rota nova, sem escrita, sem envio e sem botão de aprovar; leitura que falhou fica **Não confirmado** e nunca vira Pronto, e modo simulado/teste nunca conta como conectado. Nenhum layout existente foi redesenhado; o clique autenticado do Aranha segue **PENDENTE**.
+
 ### Varredura final de jargão (29/12, Em revisão)
 
 O PR do ADR 0460 está **em revisão**, sem merge e sem deploy: fecha a série de jargão nas telas do dono trocando só copy visível, `A autenticação da Wandora ainda não foi configurada neste build.` por `O acesso à Wandora ainda não foi configurado.` (`auth.ts`), `O envio de arquivos ainda não está configurado neste build.` por `O envio de arquivos ainda não foi configurado.` (`groundingSourceStorage.ts`, erro de anexo em Empresa) e `Acesso somente para contas provisionadas` por `Acesso somente para contas liberadas pela Wandora` (`LoginPage.tsx`). Nenhuma rota, fluxo, código de erro, permissão, envio ou escrita mudou; o teste-guarda cobre os dois arquivos novos e mais termos. O clique autenticado do Aranha segue **PENDENTE**.
