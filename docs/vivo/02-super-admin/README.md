@@ -27,7 +27,7 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 - **Escritório #465 — Checklist de implantação por empresa implantado em 29/12 02:35 UTC sobre `main e57c8b5f`**: imagem `wandora/platform-admin:office-v8-e57c8b5f384d` (revisão `e57c8b5f…`, healthy, restarts 0) com `companyChecklist` nas 6 empresas (3 reais e 3 de teste) na rota existente `/office`, nove itens por empresa, status Pronto/Pendente/Não configurado e falha fechada (canais/e-mail `not-configured`, resumo nunca `ready` sem evidência); `POST /office` 405, 24/24 probes fail-closed 401, 7/7 containers healthy com restarts 0, `healthz`/`readyz` 200 e 302 Access. Backup em `/opt/wandora/backups/deploy-2330-20261229T023534Z`; rollback `office-v7-0c77008ae8e9`; contagens, migração 021 com RLS, 8 policies ELUS360 (`79418bbd…`), journal (`f55ee292…`), auditoria da janela (`d9365e5a…`) intactos, envs Cloudflare Access preservadas, envio real desligado, Stripe somente teste e disco 88% (23,8G livres). Core/Web/Paperclip/ativador não recriados. Clique autenticado do Aranha ainda **PENDENTE**.
 - **Histórico de auditoria por empresa (ADR 0452, implantado em `office-v9-3f9aeafbfe1c`, 29/12 03:04 UTC)**: bloco somente leitura dentro do Console da empresa com as últimas 10 ações auditadas por empresa a partir do `audit.jsonl` existente, leitura estrita, allowlist de campos, atores mascarados e `Histórico indisponível` quando a fonte está ilegível; sem rota nova, sem escrita e sem coleta nova.
 - **Uso e limites por empresa e funcionária (ADR 0453, implantado em `office-v10-c463bae44985`, 29/12 03:36 UTC)**: dentro do Console da empresa, o painel `Uso e limites (somente leitura)` mostra, por empresa e por funcionária, o consumo de tokens, custo, trabalhos, limite de gasto mensal, gasto no mês e teto de uso apenas do que a última leitura registrou; onde não há registro confiável aparece `não registrado` ou `não configurado`; sem rota nova, sem escrita, sem botão, sem expor chave e sem alterar preço, plano, teto ou governança de IA.
-- **Resumo da empresa e próximas ações (ADR 0454, em revisão, sem merge/deploy)**: no topo do Console da empresa, um painel somente leitura reúne implantação, última ação auditada, custo registrado, limite de gasto mensal, teto de uso e até 6 próximas ações derivadas apenas do checklist, da auditoria e do uso e limites já existentes; fonte ausente vira `não registrado`; sem rota nova, sem coleta nova, sem escrita e sem botão.
+- **Resumo da empresa e próximas ações (ADR 0454, implantado em `office-v11-4a5e6fd7cd8b`, 29/12 04:06 UTC)**: no topo do Console da empresa, um painel somente leitura reúne implantação, última ação auditada, custo registrado, limite de gasto mensal, teto de uso e até 6 próximas ações derivadas apenas do checklist, da auditoria e do uso e limites já existentes; fonte ausente vira `não registrado`/`não configurado`; sem rota nova, sem coleta nova, sem escrita, sem e-mail/chave/token/instrução e sem botão. Provas sem clique humano: 6 empresas com `companySummary`, 62/62 checks, `POST /office` 405, 24/24 probes fail-closed 401, 7/7 containers healthy com restarts 0, integridade pré/pós idêntica; backup `deploy-0400-20261229T040614Z`, rollback `office-v10-c463bae44985`; disco 88% (24G livres). A inspeção pós-#464–#468 está em [reavaliação das três áreas](../reavaliacao-tres-areas-pos-464-468-2026-12-29.md).
 
 ## O que está pronto em `main`, aguardando deploy
 
@@ -38,19 +38,19 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 
 ## Em revisão
 
-- **Checklist de implantação por empresa (ADR 0451, PR em revisão)**: derivado do snapshot na rota `/office`, sem rota nova/escrita/coleta; ver bullet acima.
-
+- Nenhum PR de feature aberto nesta sequência: o #468 foi implantado em `office-v11-4a5e6fd7cd8b`; a reavaliação das três áreas pós-#464–#468 é somente de `docs/vivo`.
 - Itens 4, 5, 6 e 11 da inspeção do Aranha seguem pendentes de print/build do Aranha; sem causa raiz afirmada.
 - A reconciliação histórica do journal ELUS360 (ADR 0446, PR #451) foi mergeada e aplicada em 28/12 21:06 UTC (ver seção acima).
 - **Permissões de setores internos no Paperclip (parcial)**: Vendas e General ficaram sem criação de agentes e sem grant explícito de atribuição de tarefas; o Escritório mostra "Não pode criar outros agentes" e sinaliza que a atribuição de tarefas ainda é efetiva pela regra padrão do Paperclip (`simple_default`), pendente de patch upstream/decisão de vínculo. Ver ADR 0436.
 
 ### Pendências honestas desta área (29/12)
 
-- **Clique autenticado do Aranha**: PENDENTE para teste x real, ficha Ana + auxiliares, canais, **Pacotes e plugins** e leitura leiga/visual; ver [checklist](../checklist-clique-autenticado-2026-12-29.md).
-- **Service token Cloudflare Access do Atlas**: o caminho está instalado e fail-closed com as três variáveis vazias; o app Access dedicado ao caminho `/escritorio` e o token continuam dependendo do passo do Aranha no Cloudflare. Nada foi configurado no Cloudflare nem na VPS por esta sequência.
-- **Portainer**: aguarda decisão do Aranha; nenhuma mudança de exposição ou política foi feita.
+- **Clique autenticado do Aranha**: PENDENTE para teste x real, ficha Ana + auxiliares, canais, **Pacotes e plugins**, leitura leiga/visual e **Console da empresa** (resumo/próximas ações, uso e limites, checklist e histórico); ver [checklist](../checklist-clique-autenticado-2026-12-29.md).
+- **Service token Cloudflare Access**: as três variáveis `WANDORA_CLOUDFLARE_ACCESS_*` estão configuradas e verificadas na imagem implantada (issuer/audience/clientId exatos, JWKS 200, 24/24 probes fail-closed 401; o secret fica na custódia do cofre do Atlas). Nada foi alterado no Cloudflare nesta sequência.
 - **Itens 4, 5, 6 e 11 da inspeção do Aranha**: seguem **PENDENTES/RED** até print/build autenticado; sem causa raiz afirmada.
 - **Observabilidade**: fora de produção; sem ativação nesta sequência. **Stripe**: somente teste; sem preço, gasto ou cobrança real. **Governança de IA**: sem alteração.
+
+Decisões do Aranha que permanecem como estão, fora das pendências desta sequência: Portainer e o app Cloudflare Access raiz host-wide.
 
 ## Em desenho
 

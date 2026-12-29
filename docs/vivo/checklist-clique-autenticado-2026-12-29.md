@@ -1,4 +1,4 @@
-# Checklist de clique autenticado do Aranha — pós-#462 (2026-12-29)
+# Checklist de clique autenticado do Aranha — pós-#468 (2026-12-29)
 
 Status: **PENDENTE**. Nenhum agente executou este clique: a sessão autenticada humana (Cloudflare Access + Supabase) no navegador não foi simulada. As provas de deploy são de runtime, HTML/módulos implantados e snapshot real, sem sessão humana.
 
@@ -17,6 +17,7 @@ Como usar: abra o app e o Escritório com a sua conta, percorra os itens, marque
 - [ ] **Ficha Ana + auxiliares**: em uma empresa real, abrir **Pessoas > Ana** e conferir a ficha própria (quem é, pode/não pode, modelo, custo), a seção **Auxiliares internos** com contador `x/2` e os botões **Abrir ficha** para General e Vendas; abrir um auxiliar e confirmar o rótulo **Agente interno**, sem seção de auxiliares; nenhum canal aparece na ficha de funcionário.
 - [ ] **Pacotes e plugins**: o menu e a página usam o nome **Pacotes e plugins**; os cards mostram risco e estado por empresa; a capacidade de nicho segue **bloqueada (fail-closed)** e não existe botão de ativar/desativar pacote de nicho.
 - [ ] **Leitura leiga e visual**: conteúdo em largura total, textos secundários legíveis, avatar de empresa com iniciais, códigos internos recolhidos em **Código interno**, jargão traduzido na tela (**última leitura**, **servidor**, **situação/status**, **administrador**) e sem quebra de layout em tela menor.
+- [ ] **Console da empresa**: na aba inicial de uma empresa real, conferir o **Resumo da empresa e próximas ações** (5 linhas fixas: Implantação, Última ação registrada, Custo registrado, Limite de gasto mensal e Teto de uso; até 6 ações somente leitura derivadas do checklist), o **Checklist de implantação** (9 itens), o **Histórico de auditoria** (últimas 10 ações, atores mascarados) e **Uso e limites** por empresa e por funcionária; onde falta registro deve aparecer `não registrado` ou `não configurado`, sem botão de ação, sem e-mail/chave/token e sem valor inventado.
 
 ## Critério de saída
 

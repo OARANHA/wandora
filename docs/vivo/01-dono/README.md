@@ -43,6 +43,10 @@ Os PRs #458–#462 mexeram apenas no Escritório do administrador; a área do do
 - A leitura da ficha da Ana e dos auxiliares internos está no **Escritório do administrador**, não no app do dono; auxiliares internos continuam sem aparecer para o dono.
 - Nenhum preço, cobrança, governança de IA ou envio real foi ligado por essa sequência.
 
+### Estado após #464–#468 (29/12 04:06 UTC)
+
+Os PRs #464–#468 mexeram apenas no **Escritório do administrador** (`office-v11-4a5e6fd7cd8b`, somente leitura); o contrato do dono em Core/Web (`candidate-58178b59497e`) não mudou. O Console da empresa no Escritório está completo para leitura das fontes atuais (funcionárias, canais, aprovações, pacotes/plugins, uso e limites, checklist, histórico e resumo com próximas ações), mas isso não é tela do cliente. O clique autenticado do Aranha no app e no Escritório segue **PENDENTE**, e nada de conexão real, envio, caixa de e-mail, WhatsApp ou cobrança foi ligado. Ver [reavaliação das três áreas pós-#464–#468](../reavaliacao-tres-areas-pos-464-468-2026-12-29.md).
+
 ## O que ainda não está disponível (não prometer)
 
 - Envio real de respostas pela fila de **Aprovações** no app. A fila já lê propostas pendentes com o envio automático desligado desde 28/12 23:10 UTC (#459), mas aprovar é fail-closed (não envia) e recusar não envia nada; o clique autenticado do dono na fila ainda não foi verificado nesta janela.
