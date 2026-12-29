@@ -117,3 +117,50 @@ export async function readAudit(filePath, limit = 200) {
   }
   return entries.slice(-max).reverse();
 }
+
+/**
+ * Leitura estrita para histórico por empresa: devolve somente campos
+ * allowlistados (at, ator mínimo, action, target.type/id e result) e falha
+ * fechado (readable:false) quando o arquivo não pode ser lido ou contém
+ * linha inválida. Nunca devolve summary, before, after, error ou token.
+ */
+export async function readAuditStrict(filePath, limit = 500) {
+  if (!filePath) return { readable: false, entries: [] };
+  let raw;
+  try {
+    raw = await readFile(filePath, 'utf8');
+  } catch {
+    return { readable: false, entries: [] };
+  }
+  const max = Math.max(1, Math.min(Number(limit) || 500, 2000));
+  const entries = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return { readable: false, entries: [] };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { readable: false, entries: [] };
+    }
+    const actor = parsed.actor && typeof parsed.actor === 'object' && !Array.isArray(parsed.actor) ? parsed.actor : null;
+    const target = parsed.target && typeof parsed.target === 'object' && !Array.isArray(parsed.target) ? parsed.target : null;
+    entries.push({
+      at: typeof parsed.at === 'string' ? parsed.at : null,
+      actor: actor ? {
+        email: typeof actor.email === 'string' ? actor.email : null,
+        serviceToken: actor.serviceToken === true,
+        subject: typeof actor.subject === 'string' ? actor.subject : null,
+      } : null,
+      action: typeof parsed.action === 'string' ? parsed.action : null,
+      target: target ? {
+        type: typeof target.type === 'string' ? target.type : null,
+        id: typeof target.id === 'string' ? target.id : null,
+      } : null,
+      result: typeof parsed.result === 'string' ? parsed.result : null,
+    });
+  }
+  return { readable: true, entries: entries.slice(-max) };
+}

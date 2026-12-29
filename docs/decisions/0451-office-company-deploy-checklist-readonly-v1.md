@@ -1,6 +1,6 @@
 # ADR 0451 — Checklist de implantação por empresa no Escritório (somente leitura, fail-closed)
 
-- Status: **EM REVISÃO (PR aberto; sem merge e sem deploy)**
+- Status: **ACEITO E EM PRODUÇÃO (PR #465 mergeado em `e57c8b5f`; deploy em `office-v8-e57c8b5f384d`, 29/12 02:35 UTC)**
 - Data: 2026-12-29
 - Base: `main` `0c77008ae8e9844cdbc7cfcd9b29130e06a19b40` (pós-#464)
 - Estende: ADR 0450 (console único da empresa), ADR 0449 (service token somente leitura), ADR 0441 (pacotes de nicho fail-closed)

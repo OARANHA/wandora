@@ -9,10 +9,11 @@ import { OfficeSourceError, loadOfficeSnapshot } from './office.mjs';
 import { computeAlerts } from './health.mjs';
 import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
 import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
-import { appendAudit, buildServiceAuditEntry, readAudit } from './audit.mjs';
+import { appendAudit, buildServiceAuditEntry, readAudit, readAuditStrict } from './audit.mjs';
 import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
 import { buildCompanyConsole } from './company-console.mjs';
 import { buildCompanyChecklist } from './company-checklist.mjs';
+import { buildCompanyAuditHistory } from './company-audit-history.mjs';
 import { NICHE_CATALOG_REFERENCE, NICHE_PACKAGES, evaluateCompanyNichePackages } from './niche-packages.mjs';
 import { readPackageAssignments } from './package-store.mjs';
 
@@ -1474,8 +1475,44 @@ const ADMIN_PAGE = `<!doctype html>
     wrap.appendChild(usageBlock);
 
     wrap.appendChild(renderCompanyChecklist(company));
+    wrap.appendChild(renderCompanyAuditHistory(company));
 
     return wrap;
+  }
+
+  function renderCompanyAuditHistory(company) {
+    var panel = el('section', 'panel');
+    panel.setAttribute('data-audit-history-block', 'company');
+    var history = company && company.companyAuditHistory ? company.companyAuditHistory : null;
+    var head = el('div', 'panel-head');
+    var title = el('div');
+    title.appendChild(el('h2', '', history && history.title ? history.title : 'Histórico de auditoria (somente leitura)'));
+    title.appendChild(el('p', '', history && history.note ? history.note : 'Últimas ações auditadas desta empresa, em linguagem simples. Nada é alterado por esta visão.'));
+    head.appendChild(title);
+    head.appendChild(el('span', 'badge outline', 'somente leitura'));
+    panel.appendChild(head);
+    if (!history || history.available !== true) {
+      panel.appendChild(el('div', 'empty', 'Histórico indisponível'));
+      return panel;
+    }
+    if (!history.items || !history.items.length) {
+      panel.appendChild(el('div', 'empty', history.message || 'Nenhuma ação registrada para esta empresa ainda.'));
+      return panel;
+    }
+    history.items.forEach(function (item) {
+      var row = el('div', 'connector-row');
+      row.setAttribute('data-audit-item', 'company');
+      row.setAttribute('data-audit-result', item.resultLabel || 'Resultado não informado');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', (item.actorLabel || 'Ator não identificado') + ' · ' + (item.actionLabel || 'Ação de controle registrada')));
+      info.appendChild(el('div', 'cell-sub', (item.at ? fmtDate(item.at) : 'horário não informado') + ' · ' + (item.resultLabel || 'Resultado não informado')));
+      row.appendChild(info);
+      var resultClass = item.resultLabel === 'Concluído' ? 'green' : item.resultLabel === 'Falhou' ? 'red' : 'outline';
+      row.appendChild(el('span', 'badge ' + resultClass, item.resultLabel || 'Resultado não informado'));
+      panel.appendChild(row);
+    });
+    panel.appendChild(el('div', 'small muted', history.message || ''));
+    return panel;
   }
 
   function renderCompanyChecklist(company) {
@@ -3342,10 +3379,12 @@ export function createPlatformAdminServer(config, options = {}) {
         company.id,
         evaluateCompanyNichePackages({ company, packageAssignments }),
       ]));
+      const auditSource = await readAuditStrict(auditFile, 500);
       const companies = data.companies.map((company) => ({
         ...company,
         companyConsole: buildCompanyConsole(company),
         companyChecklist: buildCompanyChecklist(company),
+        companyAuditHistory: buildCompanyAuditHistory({ company, auditSource }),
       }));
       json(response, 200, {
         ...data,
