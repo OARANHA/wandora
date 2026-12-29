@@ -1,0 +1,50 @@
+{
+  "adr": "0467",
+  "date": "2026-12-29",
+  "baseMain": "3077b69d7e1efd6e46975ff221dd7f522ecb5338",
+  "branch": "feat/onboarding-empresa-whatsapp-v2",
+  "node": "v22.23.2",
+  "checks": {
+    "red_base_verify_owner_onboarding_v2": "exit 1 (ENOENT no componente novo; helper da base sem buildOwnerOnboardingCompany/buildOwnerOnboardingWhatsappView/normalizeOwnerOnboardingGrounding)",
+    "red_base_helper_exports": {
+      "buildOwnerOnboardingCompany": "undefined",
+      "buildOwnerOnboardingWhatsappView": "undefined",
+      "normalizeOwnerOnboardingGrounding": "undefined"
+    },
+    "green_verify-owner-onboarding-v1.mjs": "verify-owner-onboarding-v1: OK",
+    "green_verify-owner-onboarding-v2.mjs": "verify-owner-onboarding-v2: OK",
+    "green_typecheck": "npm run typecheck exit 0",
+    "green_build": "npm run build exit 0 (tsc + 23 verificadores + vite build)",
+    "git_diff_check": "exit 0"
+  },
+  "bundle": {
+    "asset": "dist/assets/index-D4iMJpzU.js",
+    "sha256": "c540c9f10aa45e4af14fffda60599bdbb104b8c7ad89d34fa1cceb970e1cfa6e",
+    "bytes": 654070,
+    "copyCounts": {
+      "SUA EMPRESA.": 4,
+      "CONECTAR O WHATSAPP.": 1,
+      "O que a empresa vende": 1,
+      "Horário de atendimento (expediente)": 1,
+      "Risco de bloqueio": 1,
+      "NENHUM QR REAL FOI GERADO.": 1,
+      "WHATSAPP OFICIAL": 1,
+      "Formulários pré-preenchidos": 1,
+      "PRÉVIA DO CADASTRO OFICIAL (NÃO ENVIADO).": 1,
+      "ELUS360 · ": 1,
+      "provedor": 0,
+      "Paperclip": 0,
+      "Mastra": 0,
+      "LLM": 0,
+      "plugin": 0,
+      "modelo": 0
+    }
+  },
+  "limits": [
+    "sem merge e sem deploy",
+    "sem escrita em banco, Core, Paperclip ou Stripe",
+    "sem rota nova de API, sem migracao e sem nginx",
+    "sem QR real, sem cadastro Meta real, sem conexao WhatsApp real, sem provedor e sem envio real",
+    "rascunho do passo 2 e simulacoes do passo 3 existem so na tela (sem storage local/sessao)"
+  ]
+}

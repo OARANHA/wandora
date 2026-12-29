@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -12,11 +13,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../AuthProvider';
 import { OwnerOnboardingStepper } from '../components/OwnerOnboardingStepper';
+import { OwnerOnboardingCompanyStep } from '../components/OwnerOnboardingCompanyStep';
+import { OwnerOnboardingWhatsappStep } from '../components/OwnerOnboardingWhatsappStep';
 import { loadOwnerConsole } from '../ownerConsole';
 import {
   OWNER_ONBOARDING_TRUST_ITEMS,
   OWNER_ONBOARDING_WHAT_SHE_DOES,
   buildOwnerOnboardingWelcome,
+  type OwnerOnboardingStepKey,
 } from '../ownerOnboarding';
 
 const TALK_TO_HUMAN_URL = 'https://wandora.com.br';
@@ -34,6 +38,12 @@ function Brand() {
 
 export function OwnerOnboardingPage() {
   const { activeOrganization, context, selectOrganization, authFetch } = useAuth();
+  const [step, setStep] = useState<OwnerOnboardingStepKey>('boas-vindas');
+  const [completedKeys, setCompletedKeys] = useState<OwnerOnboardingStepKey[]>([]);
+  const advanceTo = (next: OwnerOnboardingStepKey) => {
+    setCompletedKeys((current) => (current.includes(step) ? current : [...current, step]));
+    setStep(next);
+  };
   const query = useQuery({
     queryKey: ['owner-console', activeOrganization?.id],
     enabled: Boolean(activeOrganization),
@@ -116,10 +126,21 @@ export function OwnerOnboardingPage() {
 
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-10 lg:py-12">
         <aside className="lg:sticky lg:top-8 lg:self-start">
-          <OwnerOnboardingStepper currentKey="boas-vindas" />
+          <OwnerOnboardingStepper currentKey={step} completedKeys={completedKeys} />
+          <p className="m-0 mt-4 text-xs leading-5 text-[#09090b]/50">
+            Nesta versão de teste o progresso não é salvo: se recarregar a página, o primeiro acesso volta ao passo 1.
+          </p>
         </aside>
 
         <main className="min-w-0 max-w-3xl">
+          {step === 'empresa' ? (
+            <OwnerOnboardingCompanyStep
+              onBack={() => setStep('boas-vindas')}
+              onContinue={() => advanceTo('whatsapp')}
+            />
+          ) : step === 'whatsapp' ? (
+            <OwnerOnboardingWhatsappStep onBack={() => setStep('empresa')} />
+          ) : (
           <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-6 wandora-pop sm:p-8 lg:p-10">
             <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">primeiro acesso · passo 1 de 5</div>
             <h1 className="wandora-display m-0 mt-4 text-[clamp(2.1rem,6vw,4.2rem)] leading-[.95]">
@@ -255,20 +276,18 @@ export function OwnerOnboardingPage() {
                   >
                     Fazer depois
                   </Link>
-                  <div className="flex flex-col gap-1 sm:items-end">
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex h-14 cursor-not-allowed items-center justify-center gap-2 rounded-2xl border-[2.5px] border-[#09090b] bg-[#d2e823] px-8 text-base font-black opacity-45"
-                    >
-                      Continuar <ArrowRight className="size-5" />
-                    </button>
-                    <span className="text-xs leading-5 text-[#09090b]/50">A próxima etapa ainda não está pronta.</span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => advanceTo('empresa')}
+                    className="inline-flex h-14 items-center justify-center gap-2 rounded-2xl border-[2.5px] border-[#09090b] bg-[#d2e823] px-8 text-base font-black wandora-pop-sm wandora-press"
+                  >
+                    Continuar <ArrowRight className="size-5" />
+                  </button>
                 </div>
               </>
             )}
           </section>
+          )}
         </main>
       </div>
     </div>
