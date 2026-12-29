@@ -21,6 +21,7 @@ import { WorkResultContent } from '../components/WorkResultContent';
 import {
   loadSupervisedWorkOverview,
   supervisedWorkCounts,
+  visibleWorkList,
   type SupervisedWorkItem,
 } from '../workOverview';
 
@@ -178,6 +179,8 @@ export function WorkPage() {
     });
   }, [filter, groups.recent, search]);
 
+  const workList = useMemo(() => visibleWorkList(filteredWork), [filteredWork]);
+
   const selectedWork = useMemo(
     () => groups.recent.find((item) => item.id === selectedWorkId) ?? null,
     [groups.recent, selectedWorkId],
@@ -325,13 +328,14 @@ export function WorkPage() {
               Todos · {groups.recent.length}
             </button>
             <span className="text-xs font-bold text-[#09090b]/45">
-              {filteredWork.length} {filteredWork.length === 1 ? 'trabalho visível' : 'trabalhos visíveis'}
+              {workList.total} {workList.total === 1 ? 'trabalho encontrado' : 'trabalhos encontrados'}
             </span>
           </div>
 
-          {filteredWork.length ? (
+          {workList.visible.length ? (
+            <>
             <div className="mt-4 max-h-[34rem] divide-y-2 divide-[#09090b]/10 overflow-y-auto rounded-2xl border-2 border-[#09090b]/15 bg-[#f8f4e8]">
-              {filteredWork.slice(0, 50).map((item) => (
+              {workList.visible.map((item) => (
                 <SupervisedWorkRow
                   key={item.id}
                   item={item}
@@ -339,6 +343,13 @@ export function WorkPage() {
                 />
               ))}
             </div>
+            {workList.capped ? (
+              <p className="m-0 mt-3 text-sm leading-6 text-[#09090b]/60">
+                Mostrando os 50 trabalhos mais recentes deste filtro. Pode haver mais trabalhos além destes;
+                use a busca ou troque o filtro para ver outros.
+              </p>
+            ) : null}
+            </>
           ) : (
             <div className="mt-4 rounded-2xl border-2 border-dashed border-[#09090b]/20 p-7 text-center">
               <Search className="mx-auto size-5 text-[#09090b]/35" />
