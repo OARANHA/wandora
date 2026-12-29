@@ -46,7 +46,8 @@ O termo `provedor` é jargão de bastidor para um dono leigo.
 - Sem merge e sem deploy; a imagem web desta rodada é a de `ce80f270` (#472+#473) e não contém este PR.
 - Sem escrita em produção, banco, migração, Supabase, Paperclip, Stripe, VPS, Portainer, Cloudflare ou DNS.
 - **Clique autenticado do Aranha continua PENDENTE**; a prova é de código e teste local.
-- `auth.ts` mantém a mensagem interna `A sessão recebida do provedor de identidade é inválida.` (código `provider-error`); não foi tocada por estar fora do escopo das duas páginas pedidas nesta rodada.
+- `auth.ts` mantém a mensagem `A sessão recebida do provedor de identidade é inválida.` (código `provider-error`); não foi tocada por estar fora do escopo das duas páginas pedidas nesta rodada.
+- Correção posterior (ADR 0459): essa mensagem de `auth.ts` **não é apenas interna**; ela aparece nas telas de login, convite e recuperação (e na restauração de sessão) quando o serviço de acesso devolve uma sessão inválida. A copy foi corrigida no ADR 0459.
 
 ## 6. Rollback
 

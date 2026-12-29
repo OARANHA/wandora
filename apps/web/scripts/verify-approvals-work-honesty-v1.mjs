@@ -277,6 +277,7 @@ const plainCopyFiles = {
   'DigitalEmployeeWorkPanel.tsx': 'src/components/DigitalEmployeeWorkPanel.tsx',
   'customerGroundingOperation.ts': 'src/customerGroundingOperation.ts',
   'customerWorkOperation.ts': 'src/customerWorkOperation.ts',
+  'auth.ts': 'src/auth.ts',
 };
 const plainCopySource = {};
 for (const [label, path] of Object.entries(plainCopyFiles)) {
@@ -353,6 +354,9 @@ const requiredPlainCopy = {
   ],
   'RecoveryAccessPage.tsx': [
     'Sua conta só será liberada na Wandora depois que o serviço de acesso confirmar a nova senha.',
+  ],
+  'auth.ts': [
+    'A sessão recebida do serviço de acesso da conta é inválida.',
   ],
 };
 for (const [label, fragments] of Object.entries(requiredPlainCopy)) {

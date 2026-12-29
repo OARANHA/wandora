@@ -1,0 +1,50 @@
+{
+  "adr": "0459",
+  "base_sha": "d17869479b6d83d6d0077201910d95bc10919552",
+  "host": "OpenBot (fora da VPS Wandora)",
+  "node": "v22.23.2",
+  "files": [
+    "apps/web/src/auth.ts",
+    "apps/web/scripts/verify-approvals-work-honesty-v1.mjs"
+  ],
+  "visibility_evidence": {
+    "source": "apps/web/src/auth.ts:37 normalizeTokenResponse -> AuthClientError('provider-error', message)",
+    "login": "apps/web/src/pages/LoginPage.tsx:31 setFormError(error.message); :84 visibleError rendered in form error box",
+    "invite": "apps/web/src/pages/InviteAcceptancePage.tsx:63 setFormError(error.message); :170-174 error box rendered",
+    "recovery": "apps/web/src/pages/RecoveryAccessPage.tsx:80 setFormError(error.message); :107 ErrorBox rendered",
+    "bootstrap": "apps/web/src/AuthProvider.tsx:115 refreshBrowserSession; :168 setStatus('error')/setError(message); LoginPage.tsx:38,84 renders authError as visibleError",
+    "owner_visible": true
+  },
+  "red_before_fix": {
+    "command": "node scripts/verify-approvals-work-honesty-v1.mjs",
+    "exit_code": 1,
+    "error": "owner_screen_jargon_leaked:auth.ts:provedor:A sessão recebida do provedor de identidade é inválida."
+  },
+  "green_after_fix": {
+    "targeted_test": {
+      "command": "node scripts/verify-approvals-work-honesty-v1.mjs",
+      "exit_code": 0,
+      "output": "WANDORA_WEB_APPROVALS_WORK_HONESTY_V1_OK"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    "build": {
+      "command": "npm run build",
+      "exit_code": 0,
+      "notes": "Inclui tsc -b, todos os verificadores web e vite build."
+    }
+  },
+  "scope": {
+    "code_behavior_changed": false,
+    "error_code_changed": false,
+    "routes_changed": false,
+    "permission_changed": false,
+    "send_or_write_changed": false,
+    "internal_identifiers_preserved": true,
+    "elus360_prefix_untouched": true,
+    "vps_or_deploy_touched": false,
+    "merge_done": false
+  }
+}

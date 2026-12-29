@@ -34,7 +34,7 @@ function requirePublishableKey(): string {
 
 function normalizeTokenResponse(payload: TokenResponse): BrowserAuthSession {
   if (!payload.access_token || !payload.refresh_token) {
-    throw new AuthClientError('provider-error', 'A sessão recebida do provedor de identidade é inválida.');
+    throw new AuthClientError('provider-error', 'A sessão recebida do serviço de acesso da conta é inválida.');
   }
   const expiresAt = payload.expires_at ?? Math.floor(Date.now() / 1000) + (payload.expires_in ?? 3600);
   return { accessToken: payload.access_token, refreshToken: payload.refresh_token, expiresAt };
