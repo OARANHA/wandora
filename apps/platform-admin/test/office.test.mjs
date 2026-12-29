@@ -812,6 +812,65 @@ test('página do Escritório inclui a ficha de identidade legível sem bloco de 
   } finally { await close(server); }
 });
 
+test('Escritório separa a ficha do funcionário em página própria, usa abas na ficha da empresa e mostra canais de e-mail/WhatsApp uma vez por empresa', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wandora-layout-ui-'));
+  const file = join(dir, 'snapshot.json');
+  await writeFile(file, JSON.stringify(officeSnapshot));
+  const server = createPlatformAdminServer({ port: 8790, auth, clientsFile: file });
+  const base = await listen(server);
+  try {
+    const page = await (await fetch(`${base}/`)).text();
+    for (const marker of [
+      'id="page-employee"', 'function renderEmployeeDetail', 'function openEmployee',
+      'function renderCompanyTabs', "setAttribute('data-company-tab'", "key: 'overview'", "key: 'people'",
+      "key: 'channels'", "key: 'connections'", "key: 'history'", 'function renderCompanyChannels',
+      "setAttribute('data-company-channels'", 'Canais da empresa: e-mail e WhatsApp',
+      'definidos uma vez por empresa', 'Nenhuma funcionária tem canal próprio nesta fase',
+      'Abrir ficha', 'data-open-employee',
+    ]) {
+      assert.ok(page.includes(marker), `page missing ${marker}`);
+    }
+    const script = /<script>([\s\S]*?)<\/script>/.exec(page);
+    assert.ok(script);
+    assert.doesNotThrow(() => new Script(script[1]));
+    const code = script[1];
+    const sheetStart = code.indexOf('function renderIdentitySheet');
+    const channelsStart = code.indexOf('function renderCompanyChannels', sheetStart);
+    assert.ok(sheetStart > 0 && channelsStart > sheetStart);
+    const sheetCode = code.slice(sheetStart, channelsStart);
+    assert.equal(sheetCode.includes('servicesBlock'), false);
+    assert.equal(sheetCode.includes('ownerWhatsapp'), false);
+    assert.equal(sheetCode.includes('E-mail da funcionária'), false);
+    assert.ok(sheetCode.includes('data-identity-sheet'));
+    assert.ok(sheetCode.includes('Alma / instruções em texto legível'));
+    const detailStart = code.indexOf('function renderCompanyDetail', channelsStart);
+    assert.ok(detailStart > channelsStart);
+    const channelsCode = code.slice(channelsStart, detailStart);
+    for (const marker of ['employee-mailbox', 'owner-whatsapp-channel', 'data-identity-service', 'data-service-state', 'Não configurado', 'Envio real: desligado', 'O que falta decisão do Aranha para ligar de verdade']) {
+      assert.ok(channelsCode.includes(marker), `company channels missing ${marker}`);
+    }
+    const peopleStart = code.indexOf("if (activeTab === 'people')", detailStart);
+    const channelsTab = code.indexOf("if (activeTab === 'channels')", peopleStart);
+    assert.ok(peopleStart > detailStart && channelsTab > peopleStart);
+    const peopleCode = code.slice(peopleStart, channelsTab);
+    assert.ok(peopleCode.includes('openEmployee(c.id, a.id)'));
+    assert.equal(peopleCode.includes('renderIdentitySheet('), false);
+    assert.equal(peopleCode.includes('appendAuxiliaries('), false);
+    const employeeStart = code.indexOf('function renderEmployeeDetail');
+    const financeStart = code.indexOf('function renderFinance', employeeStart);
+    assert.ok(employeeStart > 0 && financeStart > employeeStart);
+    const employeeCode = code.slice(employeeStart, financeStart);
+    assert.ok(employeeCode.includes('renderIdentitySheet(company, agent)'));
+    assert.ok(employeeCode.includes('appendAuxiliaries(auxPanel, company, agent)'));
+    assert.ok(employeeCode.includes("'Trocar modelo'"));
+    const auxStart = code.indexOf('function renderAuxiliaryItem');
+    const auxEnd = code.indexOf('function appendAuxiliaries', auxStart);
+    const auxCode = code.slice(auxStart, auxEnd);
+    assert.ok(auxCode.includes("openEmployee(company.id, auxiliary.id)"));
+    assert.equal(auxCode.includes('renderIdentitySheet('), false);
+  } finally { await close(server); }
+});
+
 test('ficha após a remediação: Vendas/General não criam agentes, Ana preservada e resíduo simple_default fica explícito', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'wandora-identity-remediated-'));
   const file = join(dir, 'snapshot.json');

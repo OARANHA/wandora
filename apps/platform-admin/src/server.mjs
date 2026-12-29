@@ -262,6 +262,16 @@ const ADMIN_PAGE = `<!doctype html>
   .kv { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .77rem; color: var(--ink-60); }
   .kv b { color: var(--ink); font-weight: 700; }
   .employee-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 14px 0 16px; padding-bottom: 10px; }
+  .tab { border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; background: #fff; font-weight: 700; font-size: .8rem; color: var(--ink); cursor: pointer; }
+  .tab:hover { background: var(--paper-2); }
+  .tab.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tab .tab-count { opacity: .72; margin-left: 6px; }
+  .channel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .channel-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fff; }
+  .channel-card h3 { margin: 0 0 6px; font-size: .95rem; }
+  .channel-card .id-kv { margin-top: 8px; }
+  .channel-card .id-list { margin: 8px 0 0; padding-left: 18px; }
   .auxiliaries { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
   .auxiliaries-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: .78rem; }
   .auxiliary { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; background: var(--paper); margin-bottom: 8px; }
@@ -425,6 +435,7 @@ const ADMIN_PAGE = `<!doctype html>
       <section id="page-overview" class="page"></section>
       <section id="page-companies" class="page" hidden></section>
       <section id="page-company" class="page" hidden></section>
+      <section id="page-employee" class="page" hidden></section>
       <section id="page-plugins" class="page" hidden></section>
       <section id="page-finance" class="page" hidden></section>
       <section id="page-health" class="page" hidden></section>
@@ -462,14 +473,15 @@ const ADMIN_PAGE = `<!doctype html>
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
     plugins: [], packages: [], catalogReference: null, packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
     nichePackages: [], nicheCatalogReference: null, nicheCapacities: {},
-    allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null,
+    allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null, companyTab: 'overview', employeeId: null,
     query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
     busy: false, accessToken: null, operatorEmail: null, pollTimer: null
   };
   var pageMeta = {
     overview: ['Visão geral', 'Saúde do escritório, empresas e alertas em tempo quase real.'],
     companies: ['Empresas', 'Busque, filtre e ordene as empresas do escritório.'],
-    company: ['Ficha da empresa', 'Organograma, funcionários, conectores, histórico e custos.'],
+    company: ['Ficha da empresa', 'Visão geral, pessoas, canais, conectores e histórico desta empresa.'],
+    employee: ['Ficha do funcionário', 'Quem é, o que pode fazer, modelo, custo, atividade e auxiliares internos.'],
     plugins: ['Plugins & pacotes', 'Relação curada do catálogo vivo Paperclip: ícones reais, risco por item, estado por empresa e exclusões por risco.'],
     finance: ['Financeiro', 'Stripe em modo teste: pagamentos, atrasos, próxima cobrança e receita do mês.'],
     health: ['Saúde & alertas', 'Empresas críticas, agentes parados, conectores quebrados e disco da VPS.'],
@@ -568,12 +580,12 @@ const ADMIN_PAGE = `<!doctype html>
 
   function showPage(page) {
     state.page = page;
-    var pages = ['overview', 'companies', 'company', 'plugins', 'finance', 'health', 'audit'];
+    var pages = ['overview', 'companies', 'company', 'employee', 'plugins', 'finance', 'health', 'audit'];
     for (var i = 0; i < pages.length; i++) {
       var section = $('page-' + pages[i]);
       if (section) section.hidden = pages[i] !== page;
     }
-    var navTarget = page === 'company' ? 'companies' : page;
+    var navTarget = (page === 'company' || page === 'employee') ? 'companies' : page;
     var items = document.querySelectorAll('.nav-item');
     for (var j = 0; j < items.length; j++) items[j].classList.toggle('active', items[j].getAttribute('data-page') === navTarget);
     var meta = pageMeta[page] || pageMeta.overview;
@@ -588,6 +600,7 @@ const ADMIN_PAGE = `<!doctype html>
     if (state.page === 'overview') renderOverview();
     else if (state.page === 'companies') renderCompanies();
     else if (state.page === 'company') renderCompanyDetail();
+    else if (state.page === 'employee') renderEmployeeDetail();
     else if (state.page === 'plugins') renderPlugins();
     else if (state.page === 'finance') renderFinance();
     else if (state.page === 'health') renderHealth();
@@ -1013,9 +1026,45 @@ const ADMIN_PAGE = `<!doctype html>
     root.appendChild(panel);
   }
 
-  function openCompany(companyId) {
+  function openCompany(companyId, tab) {
     state.companyId = companyId;
+    state.employeeId = null;
+    state.companyTab = tab || 'overview';
     showPage('company');
+  }
+
+  function openEmployee(companyId, agentId) {
+    state.companyId = companyId;
+    state.employeeId = agentId;
+    showPage('employee');
+  }
+
+  function renderCompanyTabs(company, activeTab) {
+    var tabs = [
+      { key: 'overview', label: 'Visão geral' },
+      { key: 'people', label: 'Pessoas', count: company.agents.length },
+      { key: 'channels', label: 'Canais' },
+      { key: 'connections', label: 'Conectores e pacotes', count: company.connectors.length },
+      { key: 'history', label: 'Aprovações e histórico' }
+    ];
+    var bar = el('div', 'tabs company-index');
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', 'Abas da ficha da empresa');
+    tabs.forEach(function (tab) {
+      var btn = el('button', 'tab' + (tab.key === activeTab ? ' active' : ''));
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-company-tab', tab.key);
+      btn.setAttribute('aria-selected', tab.key === activeTab ? 'true' : 'false');
+      btn.appendChild(document.createTextNode(tab.label));
+      if (tab.count !== undefined && tab.count !== null) btn.appendChild(el('span', 'tab-count', String(tab.count)));
+      btn.onclick = function () {
+        state.companyTab = tab.key;
+        renderCompanyDetail();
+      };
+      bar.appendChild(btn);
+    });
+    return bar;
   }
 
   function findCompany(companyId) {
@@ -1094,8 +1143,13 @@ const ADMIN_PAGE = `<!doctype html>
     who.appendChild(el('div', 'cell-sub', [auxiliary.title, auxiliary.role].filter(Boolean).join(' · ') || 'sem função/descrição registrada'));
     top.appendChild(who);
     top.appendChild(statusPill(auxiliary.status));
+    var openBtn = el('button', 'btn ghost small', 'Abrir ficha');
+    openBtn.type = 'button';
+    openBtn.setAttribute('data-open-employee', auxiliary.id);
+    openBtn.onclick = function () { openEmployee(company.id, auxiliary.id); };
+    top.appendChild(openBtn);
     row.appendChild(top);
-    row.appendChild(renderIdentitySheet(company, auxiliary));
+    row.appendChild(el('div', 'small muted', 'Ficha própria do auxiliar: alma/instruções, permissões, modelo, custo e atividade.'));
     return row;
   }
 
@@ -1229,44 +1283,81 @@ const ADMIN_PAGE = `<!doctype html>
     if (identity.activity.updatedAt) activity.appendChild(el('div', 'small muted', 'Ficha atualizada em ' + fmtDate(identity.activity.updatedAt)));
     sheet.appendChild(activity);
 
-    var services = identity.services || null;
-    var servicesBlock = el('div', 'id-block');
-    servicesBlock.setAttribute('data-identity-services', agent.id);
-    servicesBlock.appendChild(el('b', '', 'E-mail e WhatsApp do dono'));
-    if (!services) {
-      servicesBlock.appendChild(el('div', 'small muted', 'Estado de e-mail e WhatsApp não informado no snapshot.'));
-    } else {
-      [services.mailbox, services.ownerWhatsapp].forEach(function (service) {
-        if (!service) return;
-        var card = el('div', 'id-kv');
-        card.setAttribute('data-identity-service', service.key || 'service');
-        card.setAttribute('data-service-state', service.state || 'not-configured');
-        var title = el('div', '');
-        var strong = document.createElement('strong');
-        strong.textContent = service.title || 'Serviço';
-        title.appendChild(strong);
-        title.appendChild(document.createTextNode(' · ' + (service.stateLabel || 'Não configurado')));
-        card.appendChild(title);
-        if (service.addressLabel) card.appendChild(el('div', '', service.addressLabel));
-        if (service.summary) card.appendChild(el('div', 'small muted', service.summary));
-        if (service.warning) card.appendChild(el('div', 'small error', service.warning));
-        if (service.facts && service.facts.length) {
-          var facts = el('ul', 'id-list');
-          service.facts.forEach(function (fact) { facts.appendChild(el('li', '', fact)); });
-          card.appendChild(facts);
-        }
-        if (service.decisions && service.decisions.length) {
-          card.appendChild(el('div', 'small muted', 'O que falta decisão do Aranha para ligar de verdade:'));
-          var decisions = el('ul', 'id-list');
-          service.decisions.forEach(function (item) { decisions.appendChild(el('li', '', item)); });
-          card.appendChild(decisions);
-        }
-        if (service.decisionNote) card.appendChild(el('div', 'small muted', service.decisionNote));
-        servicesBlock.appendChild(card);
-      });
-    }
-    sheet.appendChild(servicesBlock);
     return sheet;
+  }
+
+  function renderCompanyChannels(company) {
+    var panel = el('section', 'panel');
+    var head = el('div', 'panel-head');
+    var title = el('div');
+    title.appendChild(el('h2', '', 'Canais da empresa: e-mail e WhatsApp'));
+    title.appendChild(el('p', '', 'E-mail e WhatsApp do dono definidos uma vez por empresa e iguais para todas as funcionárias. Nenhuma funcionária tem canal próprio nesta fase.'));
+    head.appendChild(title);
+    head.appendChild(el('span', 'badge outline', 'somente leitura'));
+    panel.appendChild(head);
+    var wrap = el('div', 'channel-grid');
+    wrap.setAttribute('data-company-channels', company.id);
+    wrap.setAttribute('data-identity-services', company.id);
+    var services = company.identityServices || null;
+    var mailbox = services && services.employeeMailbox ? services.employeeMailbox : { state: 'not-configured', readable: true, addresses: {} };
+    var owner = services && services.ownerWhatsappChannel ? services.ownerWhatsappChannel : { state: 'not-configured', readable: true };
+
+    var mailCard = el('div', 'channel-card');
+    mailCard.setAttribute('data-identity-service', 'employee-mailbox');
+    mailCard.setAttribute('data-service-state', mailbox.state || 'not-configured');
+    mailCard.appendChild(el('h3', '', 'E-mail das funcionárias'));
+    var mailReadable = mailbox.readable !== false;
+    var mailSim = mailReadable && mailbox.state === 'simulated';
+    mailCard.appendChild(el('span', 'badge ' + (mailSim ? 'yellow' : 'outline'), mailSim ? 'Simulado · sem caixa real' : 'Não configurado'));
+    mailCard.appendChild(el('div', 'small muted', 'Endereço previsto: ' + (mailSim ? 'endereços simulados abaixo, um por funcionária quando informado' : 'não definido')));
+    mailCard.appendChild(el('div', 'small muted', mailSim
+      ? 'Modo simulado ligado para a empresa; nenhuma caixa real existe e nenhum envio real acontece.'
+      : (mailReadable ? 'Nenhuma caixa de e-mail real ou simulada foi informada para esta empresa.' : 'O dado de e-mail recebido pelo Escritório não pôde ser lido com segurança; a ficha mostra "não configurado" e não presume endereço.')));
+    if (mailSim) {
+      var mailAgents = Object.keys(mailbox.addresses || {});
+      if (mailAgents.length) {
+        var addrList = el('ul', 'id-list');
+        mailAgents.forEach(function (agentId) {
+          var found = findAgentInCompany(company, agentId);
+          addrList.appendChild(el('li', '', (found ? found.name : agentId) + ': ' + mailbox.addresses[agentId] + ' (simulado, sem caixa real e sem envio real)'));
+        });
+        mailCard.appendChild(addrList);
+      } else {
+        mailCard.appendChild(el('div', 'small muted', 'Modo simulado ligado, mas sem endereço simulado informado para as funcionárias.'));
+      }
+    }
+    var mailFacts = el('ul', 'id-list');
+    ['Modo simulado: ' + (mailSim ? 'ligado' : 'desligado'), 'Caixa real: desligada', 'Envio real: desligado', 'Ligado de verdade: não'].forEach(function (fact) { mailFacts.appendChild(el('li', '', fact)); });
+    mailCard.appendChild(mailFacts);
+    mailCard.appendChild(el('div', 'small muted', 'O que falta decisão do Aranha para ligar de verdade:'));
+    var mailDecisions = el('ul', 'id-list');
+    ['Escolher o provedor de e-mail e o domínio próprio.', 'Autorizar a guarda da chave do provedor no cofre do sistema.', 'Autorizar a ativação em modo de teste e, depois, o envio real.'].forEach(function (item) { mailDecisions.appendChild(el('li', '', item)); });
+    mailCard.appendChild(mailDecisions);
+    mailCard.appendChild(el('div', 'small muted', 'Nada é ligado de verdade sem decisão explícita do Aranha.'));
+    wrap.appendChild(mailCard);
+
+    var ownerCard = el('div', 'channel-card');
+    ownerCard.setAttribute('data-identity-service', 'owner-whatsapp-channel');
+    ownerCard.setAttribute('data-service-state', owner.state || 'not-configured');
+    ownerCard.appendChild(el('h3', '', 'Canal do dono no WhatsApp'));
+    var ownerReadable = owner.readable !== false;
+    var ownerSim = ownerReadable && owner.state === 'simulated';
+    ownerCard.appendChild(el('span', 'badge ' + (ownerSim ? 'yellow' : 'outline'), ownerSim ? 'Simulado · sem vínculo real' : 'Não configurado'));
+    ownerCard.appendChild(el('div', 'small muted', ownerSim
+      ? 'Canal do dono em modo simulado: nenhum número real está vinculado e nenhuma mensagem é enviada de verdade.'
+      : (ownerReadable ? 'Nenhum WhatsApp do dono está vinculado. Não há vínculo real nem envio real.' : 'O dado do canal do dono recebido pelo Escritório não pôde ser lido com segurança; a ficha mostra "não configurado" e não presume vínculo.')));
+    var ownerFacts = el('ul', 'id-list');
+    ['Modo simulado: ' + (ownerSim ? 'ligado' : 'desligado'), 'Vínculo real: nenhum', 'Envio real: desligado', 'Ligado de verdade: não'].forEach(function (fact) { ownerFacts.appendChild(el('li', '', fact)); });
+    ownerCard.appendChild(ownerFacts);
+    ownerCard.appendChild(el('div', 'small muted', 'O que falta decisão do Aranha para ligar de verdade:'));
+    var ownerDecisions = el('ul', 'id-list');
+    ['Escolher um número dedicado de WhatsApp para o dono.', 'Autorizar a conta do provedor e a guarda da credencial no cofre do sistema.', 'Autorizar a ligação de retorno do provedor e a ativação em modo de teste antes de qualquer envio real.'].forEach(function (item) { ownerDecisions.appendChild(el('li', '', item)); });
+    ownerCard.appendChild(ownerDecisions);
+    ownerCard.appendChild(el('div', 'small muted', 'Nada é ligado de verdade sem decisão explícita do Aranha.'));
+    wrap.appendChild(ownerCard);
+
+    panel.appendChild(wrap);
+    return panel;
   }
 
   var exclusionCategoryLabels = {
@@ -2056,6 +2147,10 @@ const ADMIN_PAGE = `<!doctype html>
       root.appendChild(testBanner);
     }
 
+    var activeTab = state.companyTab || 'overview';
+    root.appendChild(renderCompanyTabs(company, activeTab));
+
+    if (activeTab === 'overview') {
     var kpis = el('div', 'grid kpis');
     var activeConnectors = company.connectors.filter(function (c) { return c.enabled && c.status === 'active'; }).length;
     var pendingApprovals = (company.approvals || []).filter(function (a) { return a.status === 'pending'; }).length;
@@ -2082,7 +2177,9 @@ const ADMIN_PAGE = `<!doctype html>
       if ((orgAux.unidentified || []).length) orgPanel.appendChild(el('p', 'small muted', orgAux.unidentified.length + ' agente(s) com vínculo não identificável nesta empresa; detalhe em Funcionários.'));
     }
     root.appendChild(orgPanel);
+    }
 
+    if (activeTab === 'people') {
     var empPanel = el('section', 'panel');
     var eh = el('div', 'panel-head');
     var et = el('div'); et.appendChild(el('h2', '', 'Funcionários')); et.appendChild(el('p', '', 'Ficha de identidade legível por agente: quem é, alma/instruções, pode/não pode, modelo, ferramentas/plugins, estado real, custo/uso e última atividade.'));
@@ -2107,17 +2204,20 @@ const ADMIN_PAGE = `<!doctype html>
         top.appendChild(who);
         top.appendChild(statusPill(agent.status));
         card.appendChild(top);
-        card.appendChild(renderIdentitySheet(company, agent));
+        var summaryBits = [];
+        if (agent.identity && agent.identity.kindLabel) summaryBits.push(agent.identity.kindLabel);
+        if (agent.identity && agent.identity.state) summaryBits.push(agent.identity.state.label);
+        if (summaryBits.length) card.appendChild(el('div', 'small muted', summaryBits.join(' · ')));
+        card.appendChild(el('div', 'small muted', 'Ficha própria: abra para ver alma/instruções, permissões, modelo, custo, atividade e auxiliares internos.'));
         var foot = el('div', 'employee-foot');
         var usage = agent.tokens ? (fmtTokens(agent.tokens.total) + ' tokens · ' + (agent.costCents ? usd(agent.costCents) : 'não precificado')) : 'sem consumo registrado';
         foot.appendChild(el('span', 'small muted', usage));
-        if (agent.adapterType === 'wandora_mastra' && state.actionsEnabled) {
-          var modelBtn = el('button', 'btn ghost small', 'Trocar modelo');
-          modelBtn.type = 'button'; modelBtn.onclick = function (a) { return function () { changeModel(company, a); }; }(agent);
-          foot.appendChild(modelBtn);
-        }
+        var openCardBtn = el('button', 'btn ghost small', 'Abrir ficha');
+        openCardBtn.type = 'button';
+        openCardBtn.setAttribute('data-open-employee', agent.id);
+        openCardBtn.onclick = function (c, a) { return function () { openEmployee(c.id, a.id); }; }(company, agent);
+        foot.appendChild(openCardBtn);
         card.appendChild(foot);
-        appendAuxiliaries(card, company, agent);
         empGrid.appendChild(card);
       });
       if (visibleAgents.length) empPanel.appendChild(empGrid);
@@ -2141,8 +2241,12 @@ const ADMIN_PAGE = `<!doctype html>
       }
     }
     root.appendChild(empPanel);
+    }
 
-    var split = el('div', 'split even');
+    if (activeTab === 'channels') {
+      root.appendChild(renderCompanyChannels(company));
+    }
+
     var connPanel = el('section', 'panel');
     var ch = el('div', 'panel-head');
     var ct = el('div'); ct.appendChild(el('h2', '', 'Conectores liberados')); ct.appendChild(el('p', '', 'Ferramentas e integrações desta empresa.'));
@@ -2178,8 +2282,6 @@ const ADMIN_PAGE = `<!doctype html>
       row.appendChild(rightBox);
       connPanel.appendChild(row);
     });
-    split.appendChild(connPanel);
-
     var costPanel = el('section', 'panel');
     var cph = el('div', 'panel-head');
     var cpt = el('div'); cpt.appendChild(el('h2', '', 'Custo por agente')); cpt.appendChild(el('p', '', 'Tokens e custo reportados pelo Paperclip.'));
@@ -2197,9 +2299,14 @@ const ADMIN_PAGE = `<!doctype html>
       row.appendChild(el('span', 'small muted', fmtTokens(agent.tokens ? agent.tokens.total : 0) + ' · ' + (agent.costCents ? usd(agent.costCents) : 'não precificado')));
       costPanel.appendChild(row);
     });
-    split.appendChild(costPanel);
-    root.appendChild(split);
+    if (activeTab === 'overview') { root.appendChild(costPanel); }
+    if (activeTab === 'connections') {
+      root.appendChild(connPanel);
+      root.appendChild(renderCompanyPlugins(company));
+      root.appendChild(renderCompanyNiche(company));
+    }
 
+    if (activeTab === 'history') {
     var approvalsPanel = el('section', 'panel');
     var aph = el('div', 'panel-head');
     var apt = el('div'); apt.appendChild(el('h2', '', 'Aprovações pendentes')); apt.appendChild(el('p', '', 'Escritas aguardando aprovação; financeiro sempre exige confirmação do Aranha.'));
@@ -2230,9 +2337,6 @@ const ADMIN_PAGE = `<!doctype html>
     });
     root.appendChild(approvalsPanel);
 
-    root.appendChild(renderCompanyPlugins(company));
-    root.appendChild(renderCompanyNiche(company));
-
     var historyPanel = el('section', 'panel');
     var hh = el('div', 'panel-head');
     var ht = el('div'); ht.appendChild(el('h2', '', 'Histórico de trabalho')); ht.appendChild(el('p', '', 'Tarefas e entregas recentes dos agentes.'));
@@ -2261,6 +2365,58 @@ const ADMIN_PAGE = `<!doctype html>
       htable.appendChild(hbody); hwrap.appendChild(htable); historyPanel.appendChild(hwrap);
     }
     root.appendChild(historyPanel);
+    }
+  }
+
+  function renderEmployeeDetail() {
+    var root = $('page-employee');
+    root.innerHTML = '';
+    var company = findCompany(state.companyId);
+    var agent = company ? findAgentInCompany(company, state.employeeId) : null;
+    if (!company || !agent) {
+      root.appendChild(el('div', 'empty', 'Funcionário não encontrado no snapshot atual.'));
+      var backMissing = el('button', 'btn ghost', 'Voltar para empresas');
+      backMissing.type = 'button'; backMissing.onclick = function () { showPage('companies'); };
+      root.appendChild(backMissing);
+      return;
+    }
+    var head = el('div', 'detail-head');
+    var left = el('div', '');
+    var backBtn = el('button', 'btn ghost small', '← ' + company.name);
+    backBtn.type = 'button'; backBtn.onclick = function () { openCompany(company.id, 'people'); };
+    left.appendChild(backBtn);
+    var title = el('div', 'detail-title');
+    title.style.marginTop = '10px';
+    title.appendChild(el('h2', '', agent.name));
+    if (isTestCompany(company)) title.appendChild(testBadge('TESTE', true));
+    title.appendChild(statusPill(agent.status));
+    if (agent.identity && agent.identity.kindLabel) title.appendChild(el('span', 'badge ' + (agent.identity.kind === 'visible' ? 'acid' : 'dark'), agent.identity.kindLabel));
+    left.appendChild(title);
+    left.appendChild(el('p', 'small muted', [agent.title, agent.role].filter(Boolean).join(' · ') || 'sem cargo registrado'));
+    left.appendChild(el('p', 'small muted', 'Empresa: ' + company.name + ' · ID ' + agent.id));
+    head.appendChild(left);
+    var actions = el('div', 'detail-actions');
+    if (agent.adapterType === 'wandora_mastra' && state.actionsEnabled) {
+      var modelBtn = el('button', 'btn ghost small', 'Trocar modelo');
+      modelBtn.type = 'button'; modelBtn.onclick = function () { changeModel(company, agent); };
+      actions.appendChild(modelBtn);
+    }
+    head.appendChild(actions);
+    root.appendChild(head);
+    var sheetPanel = el('section', 'panel');
+    var sheetHead = el('div', 'panel-head');
+    var sheetTitle = el('div');
+    sheetTitle.appendChild(el('h2', '', 'Ficha de identidade legível'));
+    sheetTitle.appendChild(el('p', '', 'Quem é, alma/instruções, pode/não pode, estado real, modelo, ferramentas, custo e última atividade.'));
+    sheetHead.appendChild(sheetTitle);
+    sheetPanel.appendChild(sheetHead);
+    sheetPanel.appendChild(renderIdentitySheet(company, agent));
+    root.appendChild(sheetPanel);
+    if (agent.identity && agent.identity.kind === 'visible') {
+      var auxPanel = el('section', 'panel');
+      appendAuxiliaries(auxPanel, company, agent);
+      root.appendChild(auxPanel);
+    }
   }
 
   function renderFinance() {
