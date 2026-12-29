@@ -1,0 +1,72 @@
+{
+  "adr": "0463",
+  "base_sha": "caa69f5088366a9437619cc914ec20c7a6f2c88e",
+  "host": "OpenBot (fora da VPS Wandora)",
+  "node": "v22.23.2",
+  "files": [
+    "apps/web/src/ownerDaySummary.ts",
+    "apps/web/src/components/OwnerDaySummaryCard.tsx",
+    "apps/web/src/pages/DashboardPage.tsx",
+    "apps/web/scripts/verify-owner-day-summary-v1.mjs",
+    "apps/web/scripts/verify-approvals-work-honesty-v1.mjs",
+    "apps/web/package.json"
+  ],
+  "audit_findings": {
+    "unique_day_summary": "ausente na base caa69f50: o painel mostra trabalho mais recente e contadores de leitura, sem recorte de hoje nem 'Nao confirmado'",
+    "first_steps": "OwnerFirstStepsCard/ownerFirstSteps.ts (ADR 0461) existe e e fail-closed; nao foi alterado",
+    "work_today": "DashboardPage.tsx:315-356 mostra o trabalho mais recente e mais 3, sem recorte de hoje; :213 conta recentWork.length da leitura do Core limitada a 20 (human-owner-console.ts:253-254)",
+    "waiting_you": "DashboardPage.tsx:164,214,359-400 conta pendingApprovals do owner-console (LIMIT 20 em human-owner-console.ts:297-300); a fila real de /approvals inclui propostas (human-send-proposal.ts:294) e aprovacoes de ferramenta (paperclip-approvals.ts:685) e sinaliza paperclipUnavailable",
+    "employee_state": "DashboardPage.tsx:211-215 e :232-303 mostram status e 'trabalhando agora', misturados aos demais cards"
+  },
+  "red_before_fix": {
+    "command": "node apps/web/scripts/verify-owner-day-summary-v1.mjs",
+    "exit_code": 1,
+    "error": "ENOENT: no such file or directory, open '.../apps/web/src/ownerDaySummary.ts'"
+  },
+  "green_after_fix": {
+    "targeted_test": {
+      "command": "node apps/web/scripts/verify-owner-day-summary-v1.mjs",
+      "exit_code": 0,
+      "output": "WANDORA_WEB_OWNER_DAY_SUMMARY_V1_OK"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    "build": {
+      "command": "npm run build",
+      "exit_code": 0,
+      "verifiers_ok": 27,
+      "new_verifier_present": true,
+      "local_bundle": "dist/assets/index-DWiYM-V3.js",
+      "bundle_terms": {
+        "ELUS360 · ": 1,
+        "DADOS CADASTRAIS AINDA NÃO CONCLUÍDOS.": 1,
+        "provedor": 0,
+        "Paperclip": 0,
+        "Mastra": 0,
+        "LLM": 0,
+        "plugin": 0,
+        "modelo": 0
+      }
+    }
+  },
+  "scope": {
+    "new_routes": false,
+    "new_dependencies": false,
+    "reads_reused": [
+      "GET /api/v1/organizations/:id/owner-console",
+      "GET /api/v1/organizations/:id/digital-employees",
+      "GET /api/v1/organizations/:id/approvals"
+    ],
+    "write_or_send_changed": false,
+    "permission_changed": false,
+    "simulated_counted_as_real": false,
+    "unconfirmed_never_zero": true,
+    "truncated_read_shown_as_partial": true,
+    "elus360_prefix_untouched": true,
+    "super_admin_office_touched": false,
+    "vps_or_deploy_touched": false,
+    "merge_done": false
+  }
+}

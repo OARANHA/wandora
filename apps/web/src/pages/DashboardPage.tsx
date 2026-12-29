@@ -21,6 +21,7 @@ import {
 } from '../ownerConsole';
 import { workResultPlainText } from '../workResultFormat';
 import { OwnerFirstStepsCard } from '../components/OwnerFirstStepsCard';
+import { OwnerDaySummaryCard } from '../components/OwnerDaySummaryCard';
 
 const roleLabel: Record<'commercial-assistant', string> = {
   'commercial-assistant': 'Assistente comercial',
@@ -213,6 +214,8 @@ export function DashboardPage() {
         <MetricCard icon={BriefcaseBusiness} value={String(recentWork.length)} label="trabalhos recentes" note="registrados pela equipe" tone="white" />
         <MetricCard icon={CheckCircle2} value={String(pendingApprovals.length)} label="aprovações pendentes" note="esperando sua decisão" tone="sun" />
       </section>
+
+      <OwnerDaySummaryCard />
 
       <OwnerFirstStepsCard />
 
