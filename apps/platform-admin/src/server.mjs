@@ -12,6 +12,7 @@ import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs'
 import { appendAudit, buildServiceAuditEntry, readAudit } from './audit.mjs';
 import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
 import { buildCompanyConsole } from './company-console.mjs';
+import { buildCompanyChecklist } from './company-checklist.mjs';
 import { NICHE_CATALOG_REFERENCE, NICHE_PACKAGES, evaluateCompanyNichePackages } from './niche-packages.mjs';
 import { readPackageAssignments } from './package-store.mjs';
 
@@ -1472,7 +1473,48 @@ const ADMIN_PAGE = `<!doctype html>
     if (view.usage.unpricedLabel) usageBlock.appendChild(el('div', 'small muted', view.usage.unpricedLabel));
     wrap.appendChild(usageBlock);
 
+    wrap.appendChild(renderCompanyChecklist(company));
+
     return wrap;
+  }
+
+  function renderCompanyChecklist(company) {
+    var panel = el('section', 'panel');
+    panel.setAttribute('data-checklist-block', 'company');
+    var checklist = company && company.companyChecklist ? company.companyChecklist : null;
+    var head = el('div', 'panel-head');
+    var title = el('div');
+    title.appendChild(el('h2', '', checklist && checklist.title ? checklist.title : 'Checklist de implantação (somente leitura)'));
+    title.appendChild(el('p', '', checklist && checklist.intro ? checklist.intro : 'O que falta para esta empresa vender e atender, a partir da última leitura. Nada é alterado por esta visão.'));
+    head.appendChild(title);
+    head.appendChild(el('span', 'badge outline', 'somente leitura'));
+    panel.appendChild(head);
+    if (!checklist) {
+      panel.appendChild(el('div', 'empty', 'Checklist de implantação indisponível nesta leitura.'));
+      return panel;
+    }
+    var summaryRow = el('div', 'connector-row');
+    var summaryInfo = el('div', '');
+    summaryInfo.appendChild(el('div', 'cell-main', checklist.summaryLabel || 'Checklist não informado'));
+    summaryInfo.appendChild(el('div', 'cell-sub', (checklist.counts ? checklist.counts.ready + ' pronto(s) · ' + checklist.counts.pending + ' pendente(s) · ' + checklist.counts.notConfigured + ' não configurado(s)' : '')));
+    summaryRow.appendChild(summaryInfo);
+    var summaryClass = checklist.summaryStatus === 'ready' ? 'green' : checklist.summaryStatus === 'pending' ? 'yellow' : 'outline';
+    summaryRow.appendChild(el('span', 'badge ' + summaryClass, checklist.summaryStatus === 'ready' ? 'pronta' : checklist.summaryStatus === 'pending' ? 'faltam itens' : 'incompleto'));
+    panel.appendChild(summaryRow);
+    (checklist.items || []).forEach(function (item) {
+      var row = el('div', 'connector-row');
+      row.setAttribute('data-checklist-item', item.key);
+      row.setAttribute('data-checklist-status', item.status);
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', item.title));
+      info.appendChild(el('div', 'cell-sub', item.detail));
+      row.appendChild(info);
+      var statusClass = item.status === 'ready' ? 'green' : item.status === 'pending' ? 'yellow' : 'outline';
+      row.appendChild(el('span', 'badge ' + statusClass, item.statusLabel));
+      panel.appendChild(row);
+    });
+    panel.appendChild(el('div', 'small muted', checklist.note || 'Itens sem fonte legível ficam como Não configurado e nunca como Pronto.'));
+    return panel;
   }
 
   function renderCompanyChannels(company) {
@@ -3303,6 +3345,7 @@ export function createPlatformAdminServer(config, options = {}) {
       const companies = data.companies.map((company) => ({
         ...company,
         companyConsole: buildCompanyConsole(company),
+        companyChecklist: buildCompanyChecklist(company),
       }));
       json(response, 200, {
         ...data,

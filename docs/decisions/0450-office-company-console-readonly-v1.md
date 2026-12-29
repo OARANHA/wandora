@@ -1,6 +1,6 @@
 # ADR 0450 — Console único da empresa no Escritório (primeiro corte somente leitura, fail-closed)
 
-- Status: **EM REVISÃO (PR aberto; sem merge e sem deploy)**
+- Status: **ACEITO E EM PRODUÇÃO (PR #464 mergeado em `0c77008ae8e9`; deploy em `office-v7-0c77008ae8e9`, 29/12 02:08 UTC)**
 - Data: 2026-12-29
 - Base: `main` `4166875ff65f14d54b40ea54d67da21deef6e99b` (pós-#463)
 - Estende: ADR 0415 (Platform Admin como plano de controle do operador), ADR 0433/0440 (ficha de identidade, auxiliares e canais), ADR 0441 (pacotes de nicho fail-closed), ADR 0449 (service token somente leitura)
