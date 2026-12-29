@@ -961,7 +961,7 @@ test('permissão não legível na ficha falha fechada sem presumir permissão', 
   const vendas = data.companies[0].agents.find((agent) => agent.name === 'Vendas');
   assert.equal(vendas.identity.can.includes('Criar outros agentes'), false);
   assert.equal(vendas.identity.can.includes('Atribuir tarefas'), false);
-  assert.equal(vendas.identity.cannot.includes('Permissões não legíveis no snapshot (tratadas como negadas até nova coleta)'), true);
+  assert.equal(vendas.identity.cannot.includes('Permissões não legíveis na leitura (tratadas como negadas até nova coleta)'), true);
   assert.equal(vendas.identity.permissionReview.needed, true);
   assert.ok(vendas.identity.permissionReview.flags.some((flag) => flag.code === 'permission-unreadable'));
 });

@@ -58,8 +58,8 @@ const ADMIN_PAGE = `<!doctype html>
     --paper-2: #F1ECDC;
     --ink: #09090B;
     --ink-2: #17171B;
-    --ink-60: rgba(9, 9, 11, .62);
-    --ink-40: rgba(9, 9, 11, .38);
+    --ink-60: rgba(9, 9, 11, .78);
+    --ink-40: rgba(9, 9, 11, .55);
     --acid: #D2E823;
     --acid-dark: #A9BE1B;
     --card: #FFFFFF;
@@ -122,15 +122,15 @@ const ADMIN_PAGE = `<!doctype html>
   .sidebar-brand { display: flex; gap: 10px; align-items: center; padding: 0 8px 22px; }
   .sidebar-brand .brand-mark { width: 36px; height: 36px; font-size: 1rem; border-radius: 9px; background: var(--acid); color: var(--ink); }
   .sidebar-brand strong { display: block; letter-spacing: .18em; font-size: .82rem; }
-  .sidebar-brand span { display: block; font-size: .72rem; color: rgba(255, 255, 255, .56); margin-top: 2px; }
+  .sidebar-brand span { display: block; font-size: .72rem; color: rgba(255, 255, 255, .80); margin-top: 2px; }
   .nav { display: flex; flex-direction: column; gap: 4px; }
-  .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 10px 11px; border: 0; border-radius: 10px; background: transparent; color: rgba(255, 255, 255, .72); font-weight: 600; font-size: .88rem; text-align: left; }
+  .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 10px 11px; border: 0; border-radius: 10px; background: transparent; color: rgba(255, 255, 255, .88); font-weight: 600; font-size: .88rem; text-align: left; }
   .nav-item:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .nav-item.active { background: var(--acid); color: var(--ink); }
   .nav-badge { display: inline-block; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 999px; font-size: .7rem; background: rgba(255, 255, 255, .14); color: inherit; }
   .nav-item.active .nav-badge { background: rgba(9, 9, 11, .14); }
   .nav-badge.red { background: var(--red); color: #fff; }
-  .sidebar-foot { margin-top: auto; padding: 14px 8px 0; border-top: 1px solid rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .5); font-size: .72rem; line-height: 1.55; }
+  .sidebar-foot { margin-top: auto; padding: 14px 8px 0; border-top: 1px solid rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .78); font-size: .72rem; line-height: 1.55; }
   .sidebar-foot b { color: rgba(255, 255, 255, .82); }
   .main-wrap { min-width: 0; display: flex; flex-direction: column; }
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 28px 16px; border-bottom: 1px solid var(--line); background: rgba(248, 244, 232, .88); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 5; }
@@ -144,7 +144,12 @@ const ADMIN_PAGE = `<!doctype html>
   .avatar { width: 34px; height: 34px; border-radius: 9px; background: var(--ink); color: var(--acid); display: grid; place-items: center; font-weight: 800; font-size: .75rem; }
   .account-chip strong { display: block; font-size: .8rem; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .account-chip span { display: block; font-size: .7rem; color: var(--ink-60); }
-  .content { padding: 24px 28px 48px; max-width: 1440px; width: 100%; }
+  .content { padding: 24px 28px 48px; max-width: none; width: 100%; }
+  .company-avatar { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px; background: var(--ink); color: var(--acid); display: grid; place-items: center; font-weight: 850; font-size: .72rem; letter-spacing: -.02em; }
+  .cell-name-row { display: flex; align-items: center; gap: 9px; }
+  .code-fold { margin-top: 4px; font-size: .72rem; color: var(--ink-60); }
+  .code-fold > summary { cursor: pointer; font-weight: 650; }
+  .code-fold .mono { display: inline-block; margin-top: 3px; font-size: .72rem; color: var(--ink); background: var(--paper-2); border-radius: 6px; padding: 2px 6px; word-break: break-all; }
 
   /* Generic */
   .grid { display: grid; gap: 14px; }
@@ -155,7 +160,7 @@ const ADMIN_PAGE = `<!doctype html>
   .kpi .v { font-size: 1.65rem; font-weight: 850; letter-spacing: -.04em; margin-top: 6px; }
   .kpi .s { font-size: .76rem; color: var(--ink-60); margin-top: 4px; }
   .kpi.acid { background: var(--ink); color: #fff; border-color: var(--ink); }
-  .kpi.acid .k, .kpi.acid .s { color: rgba(255, 255, 255, .62); }
+  .kpi.acid .k, .kpi.acid .s { color: rgba(255, 255, 255, .84); }
   .kpi.acid .v { color: var(--acid); }
   .kpi.acid::after { background: rgba(210, 232, 35, .12); }
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 16px; margin-bottom: 16px; }
@@ -382,17 +387,17 @@ const ADMIN_PAGE = `<!doctype html>
 <div id="login-view" class="login-view">
   <div class="login-card">
     <div class="brand-big">
-      <span class="brand-mark">W</span>
+      <span class="brand-mark" aria-hidden="true">W</span>
       <div><strong>WANDORA</strong><span>Escritório do Aranha</span></div>
     </div>
-    <h1>Painel de super admin</h1>
-    <p class="login-sub">Controle de empresas, agentes, conectores, saúde e cobrança em um só lugar.</p>
+    <h1>Painel do administrador</h1>
+    <p class="login-sub">Controle de empresas, funcionárias, conexões, status e cobrança em um só lugar.</p>
     <form id="login-form" novalidate>
-      <label class="field"><span>E-mail do superadmin</span><input id="email" type="email" autocomplete="username" placeholder="voce@wandora.com.br" aria-label="E-mail do superadmin"></label>
+      <label class="field"><span>E-mail do administrador</span><input id="email" type="email" autocomplete="username" placeholder="voce@wandora.com.br" aria-label="E-mail do administrador"></label>
       <label class="field"><span>Senha</span><input id="password" type="password" autocomplete="current-password" placeholder="Sua senha" aria-label="Senha"></label>
       <button id="login" class="btn acid block" type="submit">Entrar no escritório</button>
     </form>
-    <p id="login-message" class="login-message">Acesso restrito ao superadmin da Wandora.</p>
+    <p id="login-message" class="login-message">Acesso restrito ao administrador da Wandora.</p>
     <div class="login-foot">Sessão mantida apenas na memória desta aba · nenhuma chave é exibida na tela · ações de controle registradas com auditoria.</div>
   </div>
 </div>
@@ -400,33 +405,33 @@ const ADMIN_PAGE = `<!doctype html>
 <div id="app" class="app-shell" hidden>
   <aside class="sidebar">
     <div class="sidebar-brand">
-      <span class="brand-mark">W</span>
+      <span class="brand-mark" aria-hidden="true">W</span>
       <div><strong>WANDORA</strong><span>Escritório do Aranha</span></div>
     </div>
     <nav class="nav" id="nav" aria-label="Navegação principal">
       <button class="nav-item active" data-page="overview" type="button">Visão geral</button>
       <button class="nav-item" data-page="companies" type="button">Empresas <span class="nav-badge" id="nav-companies">0</span></button>
-      <button class="nav-item" data-page="plugins" type="button">Plugins &amp; pacotes</button>
+      <button class="nav-item" data-page="plugins" type="button">Pacotes e plugins</button>
       <button class="nav-item" data-page="finance" type="button">Financeiro</button>
-      <button class="nav-item" data-page="health" type="button">Saúde &amp; alertas <span class="nav-badge" id="nav-alerts">0</span></button>
+      <button class="nav-item" data-page="health" type="button">Status e alertas <span class="nav-badge" id="nav-alerts">0</span></button>
       <button class="nav-item" data-page="audit" type="button">Auditoria</button>
     </nav>
     <div class="sidebar-foot">
-      <b>Wandora Platform</b><br>Painel privado de super admin.<br>Dados do Paperclip, Stripe (teste) e VPS.
+      <b>Wandora Platform</b><br>Painel privado do administrador.<br>Dados do sistema, Stripe (teste) e servidor.
     </div>
   </aside>
   <div class="main-wrap">
     <header class="topbar">
       <div>
         <h1 id="page-title">Visão geral</h1>
-        <p id="page-subtitle">Saúde do escritório, empresas e alertas em tempo quase real.</p>
+        <p id="page-subtitle">Situação do escritório, empresas e alertas em tempo quase real.</p>
       </div>
       <div class="topbar-right">
         <span class="live-pill" id="live-pill"><span class="live-dot" id="live-dot"></span><span id="live-text">conectando...</span></span>
         <button id="refresh-btn" class="btn ghost small" type="button">Atualizar</button>
         <div class="account-chip">
-          <span class="avatar" id="avatar">SA</span>
-          <div><strong id="account-email">superadmin</strong><span>Superadmin conectado · conta do Aranha</span></div>
+          <span class="avatar" id="avatar" aria-hidden="true">W</span>
+          <div><strong id="account-email">administrador</strong><span>Administrador conectado · conta do Aranha</span></div>
           <button id="logout" class="btn ghost small" type="button">Sair</button>
         </div>
       </div>
@@ -478,13 +483,13 @@ const ADMIN_PAGE = `<!doctype html>
     busy: false, accessToken: null, operatorEmail: null, pollTimer: null
   };
   var pageMeta = {
-    overview: ['Visão geral', 'Saúde do escritório, empresas e alertas em tempo quase real.'],
+    overview: ['Visão geral', 'Situação do escritório, empresas e alertas em tempo quase real.'],
     companies: ['Empresas', 'Busque, filtre e ordene as empresas do escritório.'],
-    company: ['Ficha da empresa', 'Visão geral, pessoas, canais, conectores e histórico desta empresa.'],
+    company: ['Ficha da empresa', 'Visão geral, pessoas, canais, conexões e histórico desta empresa.'],
     employee: ['Ficha do funcionário', 'Quem é, o que pode fazer, modelo, custo, atividade e auxiliares internos.'],
-    plugins: ['Plugins & pacotes', 'Relação curada do catálogo vivo Paperclip: ícones reais, risco por item, estado por empresa e exclusões por risco.'],
+    plugins: ['Pacotes e plugins', 'Lista curada de ferramentas: ícones, risco por item, estado por empresa e exclusões por risco.'],
     finance: ['Financeiro', 'Stripe em modo teste: pagamentos, atrasos, próxima cobrança e receita do mês.'],
-    health: ['Saúde & alertas', 'Empresas críticas, agentes parados, conectores quebrados e disco da VPS.'],
+    health: ['Status e alertas', 'Empresas críticas, agentes parados, conexões com problema e disco do servidor.'],
     audit: ['Auditoria', 'Quem fez, o quê, quando e em qual recurso.']
   };
 
@@ -525,6 +530,26 @@ const ADMIN_PAGE = `<!doctype html>
     return 'há ' + Math.floor(h / 24) + ' d';
   };
   var fmtTokens = function (n) { return typeof n === 'number' ? n.toLocaleString('pt-BR') : '—'; };
+  var countWord = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
+  var initialsOf = function (name) {
+    var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 'W';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
+  var companyAvatar = function (name) {
+    var box = el('span', 'company-avatar', initialsOf(name));
+    box.setAttribute('aria-hidden', 'true');
+    return box;
+  };
+  var codeFold = function (value) {
+    if (!value) return null;
+    var fold = el('details', 'code-fold');
+    fold.appendChild(el('summary', '', 'Código interno'));
+    fold.appendChild(el('span', 'mono', String(value)));
+    fold.addEventListener('click', function (event) { event.stopPropagation(); });
+    return fold;
+  };
   var healthPill = function (health) {
     var pill = el('span', 'pill ' + (health && health.status ? health.status : ''));
     pill.appendChild(el('span', 'dot'));
@@ -625,8 +650,8 @@ const ADMIN_PAGE = `<!doctype html>
     var dot = $('live-dot');
     if (state.refresh && state.refresh.lastError) { dot.className = 'live-dot error'; $('live-text').textContent = 'atualização com erro'; }
     else { dot.className = 'live-dot'; $('live-text').textContent = office ? ('ao vivo · ' + fmtAgo(office.generatedAt)) : 'ao vivo'; }
-    $('account-email').textContent = state.operatorEmail || 'superadmin';
-    var initials = (state.operatorEmail || 'SA').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'SA';
+    $('account-email').textContent = state.operatorEmail || 'administrador';
+    var initials = (state.operatorEmail || 'W').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'W';
     $('avatar').textContent = initials;
   }
 
@@ -643,7 +668,7 @@ const ADMIN_PAGE = `<!doctype html>
     var body = await response.json().catch(function () { return {}; });
     if (response.status === 401 || response.status === 403) {
       clearSession();
-      setMessage(response.status === 403 ? 'Esta conta não está autorizada como superadmin da Wandora.' : 'Sessão expirada. Entre novamente.', 'error');
+      setMessage(response.status === 403 ? 'Esta conta não está autorizada como administrador da Wandora.' : 'Sessão expirada. Entre novamente.', 'error');
       throw new Error(response.status === 403 ? 'Acesso não autorizado.' : 'Sessão expirada.');
     }
     if (!response.ok) {
@@ -681,7 +706,7 @@ const ADMIN_PAGE = `<!doctype html>
       state.audit = results[2].entries || [];
       if (!silent) {
         var refreshError = state.refresh && state.refresh.lastError;
-        if (refreshError) toast('Snapshot com erro: ' + refreshError, 'error');
+        if (refreshError) toast('Leitura com erro: ' + refreshError, 'error');
       }
       renderCurrent();
     } catch (error) {
@@ -763,9 +788,9 @@ const ADMIN_PAGE = `<!doctype html>
     var alertHead = el('div', 'panel-head');
     var alertTitle = el('div');
     alertTitle.appendChild(el('h2', '', 'Alertas reais'));
-    alertTitle.appendChild(el('p', '', 'Empresas reais, agentes parados, conectores e infraestrutura. Alertas de teste ficam recolhidos abaixo.'));
+    alertTitle.appendChild(el('p', '', 'Empresas reais, agentes parados, conexões e servidor. Alertas de teste ficam recolhidos abaixo.'));
     alertHead.appendChild(alertTitle);
-    var healthBtn = el('button', 'btn ghost small', 'Ver saúde');
+    var healthBtn = el('button', 'btn ghost small', 'Ver status');
     healthBtn.type = 'button'; healthBtn.onclick = function () { showPage('health'); };
     alertHead.appendChild(healthBtn);
     alertPanel.appendChild(alertHead);
@@ -780,23 +805,26 @@ const ADMIN_PAGE = `<!doctype html>
 
     var companiesPanel = el('section', 'panel');
     var ch = el('div', 'panel-head');
-    var ct = el('div'); ct.appendChild(el('h2', '', 'Empresas reais')); ct.appendChild(el('p', '', 'Semáforo de saúde e pacotes. Empresas de teste ficam recolhidas abaixo.'));
+    var ct = el('div'); ct.appendChild(el('h2', '', 'Empresas reais')); ct.appendChild(el('p', '', 'Semáforo de situação e pacotes. Empresas de teste ficam recolhidas abaixo.'));
     ch.appendChild(ct);
     var allBtn = el('button', 'btn ghost small', 'Ver todas');
     allBtn.type = 'button'; allBtn.onclick = function () { showPage('companies'); };
     ch.appendChild(allBtn); companiesPanel.appendChild(ch);
-    if (!realCompanies.length) companiesPanel.appendChild(el('div', 'empty', 'Nenhuma empresa real no snapshot.'));
+    if (!realCompanies.length) companiesPanel.appendChild(el('div', 'empty', 'Nenhuma empresa real na última leitura.'));
     else {
       var wrap = el('div', 'table-wrap');
       var table = el('table');
-      var thead = el('thead'); thead.innerHTML = '<tr><th>Empresa</th><th>Saúde</th><th>Pacotes</th><th>Agentes</th><th>Conectores</th></tr>';
+      var thead = el('thead'); thead.innerHTML = '<tr><th>Empresa</th><th>Situação</th><th>Pacotes</th><th>Agentes</th><th>Conexões</th></tr>';
       table.appendChild(thead);
       var tbody = el('tbody');
       realCompanies.slice(0, 6).forEach(function (c) {
         var tr = el('tr', 'clickable');
         var tdName = el('td');
-        tdName.appendChild(el('div', 'cell-main', c.name));
-        tdName.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
+        var ovName = el('div', 'cell-name-row');
+        ovName.appendChild(companyAvatar(c.name));
+        ovName.appendChild(el('div', 'cell-main', c.name));
+        tdName.appendChild(ovName);
+        var ovFold = codeFold(c.prefix || c.id); if (ovFold) tdName.appendChild(ovFold);
         tr.appendChild(tdName);
         var tdHealth = el('td'); tdHealth.appendChild(healthPill(c.health)); tr.appendChild(tdHealth);
         var tdPkgs = el('td');
@@ -811,7 +839,7 @@ const ADMIN_PAGE = `<!doctype html>
     }
     if (testCompanies.length) {
       var testCompanyFold = el('details', 'test-fold');
-      testCompanyFold.appendChild(el('summary', '', 'Empresas de teste (' + testCompanies.length + ') — fora das contagens e da saúde real'));
+      testCompanyFold.appendChild(el('summary', '', 'Empresas de teste (' + testCompanies.length + ') — fora das contagens e da situação real'));
       testCompanies.forEach(function (c) {
         var row = el('div', 'connector-row clickable');
         var info = el('div', '');
@@ -820,7 +848,8 @@ const ADMIN_PAGE = `<!doctype html>
         nameLine.appendChild(document.createTextNode(' '));
         nameLine.appendChild(testBadge());
         info.appendChild(nameLine);
-        info.appendChild(el('div', 'cell-sub', (c.prefix || c.id.slice(0, 8)) + ' · ' + c.agents.length + ' agente(s) · ' + c.connectors.length + ' conector(es)'));
+        info.appendChild(el('div', 'cell-sub', countWord(c.agents.length, 'agente', 'agentes') + ' · ' + countWord(c.connectors.length, 'conexão', 'conexões')));
+        var tcFold = codeFold(c.prefix || c.id); if (tcFold) info.appendChild(tcFold);
         row.appendChild(info);
         row.appendChild(healthPill(c.health));
         row.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
@@ -849,15 +878,15 @@ const ADMIN_PAGE = `<!doctype html>
 
     var snapshotPanel = el('section', 'panel');
     var sh = el('div', 'panel-head');
-    var st = el('div'); st.appendChild(el('h2', '', 'Snapshot e VPS')); st.appendChild(el('p', '', 'Atualização automática do escritório.'));
+    var st = el('div'); st.appendChild(el('h2', '', 'Atualização e servidor')); st.appendChild(el('p', '', 'Atualização automática do escritório.'));
     sh.appendChild(st); snapshotPanel.appendChild(sh);
-    snapshotPanel.appendChild(el('p', 'small muted', 'Snapshot gerado em ' + fmtDate(office.generatedAt)));
+    snapshotPanel.appendChild(el('p', 'small muted', 'Última leitura em ' + fmtDate(office.generatedAt)));
     if (state.refresh) {
       snapshotPanel.appendChild(el('p', 'small muted', 'Atualização automática a cada ' + Math.round((state.refresh.intervalMs || 60000) / 1000) + 's · última tentativa ' + fmtAgo(state.refresh.lastAttemptAt)));
       if (state.refresh.lastError) snapshotPanel.appendChild(el('p', 'small error', 'Erro: ' + state.refresh.lastError));
     }
     if (state.disk && state.disk.available) {
-      snapshotPanel.appendChild(el('p', 'small muted', 'Disco da VPS: ' + state.disk.usedPercent.toLocaleString('pt-BR') + '% usado · ' + (state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres'));
+      snapshotPanel.appendChild(el('p', 'small muted', 'Disco do servidor: ' + state.disk.usedPercent.toLocaleString('pt-BR') + '% usado · ' + (state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres'));
       var track = el('div', 'disk-bar');
       var fill = el('div', 'disk-fill' + (state.disk.usedPercent >= 92 ? ' red' : state.disk.usedPercent >= 85 ? ' yellow' : ''));
       fill.style.width = Math.min(100, state.disk.usedPercent) + '%';
@@ -926,14 +955,14 @@ const ADMIN_PAGE = `<!doctype html>
     var panel = el('section', 'panel');
     var toolbar = el('div', 'toolbar');
     var search = el('input');
-    search.type = 'search'; search.placeholder = 'Buscar empresa ou prefixo...'; search.value = state.query;
+    search.type = 'search'; search.placeholder = 'Buscar empresa...'; search.value = state.query;
     search.oninput = function (event) { state.query = event.target.value; renderCompanies(); };
     toolbar.appendChild(search);
     var selects = [
-      ['healthFilter', [['all', 'Todas as saúdes'], ['green', 'Saudável'], ['yellow', 'Atenção'], ['red', 'Crítico']]],
+      ['healthFilter', [['all', 'Todas as situações'], ['green', 'Saudável'], ['yellow', 'Atenção'], ['red', 'Crítico']]],
       ['packageFilter', [['all', 'Todos os pacotes'], ['funcionario-digital', 'Funcionário Digital'], ['elus360', 'ELUS360']]],
       ['statusFilter', [['all', 'Todos os status'], ['active', 'Ativa'], ['paused', 'Pausada'], ['archived', 'Arquivada']]],
-      ['sort', [['name', 'Nome A-Z'], ['health', 'Saúde crítica primeiro'], ['agents', 'Mais agentes'], ['connectors', 'Mais conectores']]]
+      ['sort', [['name', 'Nome A-Z'], ['health', 'Situação crítica primeiro'], ['agents', 'Mais agentes'], ['connectors', 'Mais conexões']]]
     ];
     selects.forEach(function (def) {
       var sel = el('select');
@@ -965,11 +994,14 @@ const ADMIN_PAGE = `<!doctype html>
         var card = el('div', 'company-card');
         var top = el('div', 'card-top');
         var title = el('div');
+        var gridName = el('div', 'cell-name-row');
+        gridName.appendChild(companyAvatar(c.name));
         var cardName = el('h3');
         cardName.appendChild(document.createTextNode(c.name));
         if (isTestCompany(c)) { cardName.appendChild(document.createTextNode(' ')); cardName.appendChild(testBadge()); }
-        title.appendChild(cardName);
-        title.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
+        gridName.appendChild(cardName);
+        title.appendChild(gridName);
+        var gridFold = codeFold(c.prefix || c.id); if (gridFold) title.appendChild(gridFold);
         top.appendChild(title);
         top.appendChild(healthPill(c.health));
         card.appendChild(top);
@@ -979,8 +1011,8 @@ const ADMIN_PAGE = `<!doctype html>
         card.appendChild(badges);
         if (c.health.reasons && c.health.reasons.length) card.appendChild(el('div', 'reasons', c.health.reasons.join(' · ')));
         var meta = el('div', 'meta');
-        meta.appendChild(el('span', '', c.agents.length + ' agente(s)'));
-        meta.appendChild(el('span', '', c.connectors.length + ' conector(es)'));
+        meta.appendChild(el('span', '', countWord(c.agents.length, 'agente', 'agentes')));
+        meta.appendChild(el('span', '', countWord(c.connectors.length, 'conexão', 'conexões')));
         meta.appendChild(el('span', '', (c.workHistory || []).length + ' item(ns) no histórico'));
         card.appendChild(meta);
         card.onclick = function (id) { return function () { openCompany(id); }; }(c.id);
@@ -991,17 +1023,20 @@ const ADMIN_PAGE = `<!doctype html>
       var wrap = el('div', 'table-wrap');
       var table = el('table');
       var thead = el('thead');
-      thead.innerHTML = '<tr><th>Empresa</th><th>Saúde</th><th>Status</th><th>Pacotes</th><th>Agentes</th><th>Conectores</th><th></th></tr>';
+      thead.innerHTML = '<tr><th>Empresa</th><th>Situação</th><th>Status</th><th>Pacotes</th><th>Agentes</th><th>Conexões</th><th></th></tr>';
       table.appendChild(thead);
       var tbody = el('tbody');
       list.forEach(function (c) {
         var tr = el('tr', 'clickable');
         var tdName = el('td');
-        var nameLine = el('div', 'cell-main');
-        nameLine.appendChild(document.createTextNode(c.name));
-        if (isTestCompany(c)) { nameLine.appendChild(document.createTextNode(' ')); nameLine.appendChild(testBadge()); }
+        var nameLine = el('div', 'cell-name-row');
+        nameLine.appendChild(companyAvatar(c.name));
+        var nameText = el('div', 'cell-main');
+        nameText.appendChild(document.createTextNode(c.name));
+        if (isTestCompany(c)) { nameText.appendChild(document.createTextNode(' ')); nameText.appendChild(testBadge()); }
+        nameLine.appendChild(nameText);
         tdName.appendChild(nameLine);
-        tdName.appendChild(el('div', 'cell-sub', c.prefix || c.id.slice(0, 8)));
+        var listFold = codeFold(c.prefix || c.id); if (listFold) tdName.appendChild(listFold);
         tr.appendChild(tdName);
         var tdHealth = el('td');
         tdHealth.appendChild(healthPill(c.health));
@@ -1161,7 +1196,7 @@ const ADMIN_PAGE = `<!doctype html>
     if (!aux || aux.identification !== 'reliable') {
       head.appendChild(el('span', 'badge outline', 'não identificável'));
       section.appendChild(head);
-      section.appendChild(el('div', 'aux-empty', 'O snapshot não expõe o vínculo de reporte (reportsTo). Lista vazia por segurança; nenhum vínculo foi inferido.'));
+      section.appendChild(el('div', 'aux-empty', 'A leitura atual não mostra o vínculo de gestor (reportsTo). Lista vazia por segurança; nenhum vínculo foi inferido.'));
       card.appendChild(section);
       return;
     }
@@ -1186,7 +1221,7 @@ const ADMIN_PAGE = `<!doctype html>
     var sheet = el('div', 'id-sheet');
     sheet.setAttribute('data-identity-sheet', agent.id);
     if (!identity) {
-      sheet.appendChild(el('div', 'empty', 'Ficha de identidade indisponível no snapshot.'));
+      sheet.appendChild(el('div', 'empty', 'Ficha de identidade indisponível na última leitura.'));
       return sheet;
     }
     sheet.setAttribute('data-identity-source', identity.source || 'unknown');
@@ -1212,13 +1247,13 @@ const ADMIN_PAGE = `<!doctype html>
     var soul = el('div', 'id-block');
     soul.appendChild(el('b', '', 'Alma / instruções em texto legível'));
     soul.appendChild(el('div', 'small muted', identity.soul.originLabel));
-    soul.appendChild(el('div', 'id-text', identity.soul.text || 'Sem alma/instruções registradas no snapshot.'));
+    soul.appendChild(el('div', 'id-text', identity.soul.text || 'Sem instruções registradas na última leitura.'));
     sheet.appendChild(soul);
 
     var perms = el('div', 'id-grid');
     var permPairs = [
-      ['Pode', identity.can, 'Nenhuma permissão positiva informada no snapshot.'],
-      ['Não pode', identity.cannot, 'Nenhuma restrição informada no snapshot.']
+      ['Pode', identity.can, 'Nenhuma permissão positiva informada na última leitura.'],
+      ['Não pode', identity.cannot, 'Nenhuma restrição informada na última leitura.']
     ];
     permPairs.forEach(function (pair) {
       var block = el('div', 'id-block');
@@ -1267,7 +1302,7 @@ const ADMIN_PAGE = `<!doctype html>
     modelLines.appendChild(el('div', '', 'Uso: ' + tokensText + ' · custo ' + costText + ' · ' + budgetText));
     var toolsList = (identity.tools.connectors || []).slice();
     (identity.tools.pluginKeys || []).forEach(function (key) { toolsList.push('plugin ' + key); });
-    modelLines.appendChild(el('div', '', 'Ferramentas/plugins liberados na empresa: ' + (toolsList.length ? toolsList.join(', ') : 'nenhum ativo no snapshot')));
+    modelLines.appendChild(el('div', '', 'Ferramentas e plugins liberados na empresa: ' + (toolsList.length ? toolsList.join(', ') : 'nenhum ativo na última leitura')));
     modelLines.appendChild(el('div', 'small muted', identity.tools.note));
     model.appendChild(modelLines);
     sheet.appendChild(model);
@@ -1585,7 +1620,7 @@ const ADMIN_PAGE = `<!doctype html>
 
   function renderNicheToolRows(pkg, capacity) {
     var toolsPkg = findNicheToolsPackage(pkg);
-    if (!toolsPkg) return el('div', 'empty', 'Pacote de ferramentas do segmento ausente no snapshot.');
+    if (!toolsPkg) return el('div', 'empty', 'Pacote de ferramentas do segmento ausente na última leitura.');
     var wrap = el('div', '');
     toolsPkg.apps.forEach(function (app) {
       var capTool = capacity ? (capacity.tools || []).find(function (t) {
@@ -1637,17 +1672,17 @@ const ADMIN_PAGE = `<!doctype html>
     head.appendChild(el('span', 'badge ' + (capacity && capacity.effective ? 'green' : 'red'), capacity && capacity.effective ? 'liberada' : 'bloqueada (fail-closed)'));
     box.appendChild(head);
     if (!capacity) {
-      box.appendChild(el('div', 'small muted', 'Capacidade indisponível neste snapshot.'));
+      box.appendChild(el('div', 'small muted', 'Capacidade indisponível nesta leitura.'));
       return box;
     }
-    box.appendChild(el('div', 'small muted', 'O pacote liberaria a interseção: pacote de nicho ∩ pacote de ferramentas ∩ plugins/conectores ligados na empresa ∩ plano ∩ regras do dono ∩ teto.'));
+    box.appendChild(el('div', 'small muted', 'O pacote liberaria a interseção: pacote de nicho ∩ pacote de ferramentas ∩ plugins e conexões ligadas na empresa ∩ plano ∩ regras do dono ∩ teto.'));
     var layers = el('div', 'niche-layer-list');
     var lp1 = el('div', 'niche-layer-row');
     lp1.appendChild(el('span', '', 'Pacote de ferramentas aplicado'));
     lp1.appendChild(el('span', 'badge ' + (capacity.layers.toolsPackage.ok ? 'green' : 'outline'), capacity.layers.toolsPackage.ok ? 'sim' : 'não'));
     layers.appendChild(lp1);
     var lp2 = el('div', 'niche-layer-row');
-    lp2.appendChild(el('span', '', 'Plugins e conectores prontos'));
+    lp2.appendChild(el('span', '', 'Plugins e conexões prontos'));
     lp2.appendChild(el('span', 'badge outline', capacity.layers.tools.ready + ' de ' + capacity.layers.tools.total));
     layers.appendChild(lp2);
     var lp3 = el('div', 'niche-layer-row');
@@ -1749,7 +1784,7 @@ const ADMIN_PAGE = `<!doctype html>
     var failBox = el('div', 'niche-fail');
     failBox.setAttribute('data-niche-fail-closed', pkg.id);
     failBox.appendChild(el('b', '', 'Ativar/desativar pacote de nicho: indisponível nesta versão (fail-closed). '));
-    failBox.appendChild(document.createTextNode('O backend ainda não injeta o pacote na execução, não guarda plano nem regras aprovadas e não mede teto por auxiliar. Nenhum botão é exibido para não simular controle; um toggle aqui só mudaria a tela. O que já é real e auditado é o pacote de ferramentas do segmento e o controle de conectores/plugin na ficha da empresa.'));
+    failBox.appendChild(document.createTextNode('O backend ainda não injeta o pacote na execução, não guarda plano nem regras aprovadas e não mede teto por auxiliar. Nenhum botão é exibido para não simular controle; um toggle aqui só mudaria a tela. O que já é real e auditado é o pacote de ferramentas do segmento e o controle de conexões e plugins na ficha da empresa.'));
     card.appendChild(failBox);
 
     var states = el('div', 'company-state-list');
@@ -1778,7 +1813,7 @@ const ADMIN_PAGE = `<!doctype html>
     panel.appendChild(head);
     var packages = state.nichePackages || [];
     if (!packages.length) {
-      panel.appendChild(el('div', 'empty', 'Catálogo de pacotes de nicho indisponível neste snapshot.'));
+      panel.appendChild(el('div', 'empty', 'Catálogo de pacotes de nicho indisponível nesta leitura.'));
       return panel;
     }
     var grid = el('div', 'niche-grid');
@@ -1796,8 +1831,8 @@ const ADMIN_PAGE = `<!doctype html>
     var ref = state.catalogReference || null;
     var banner = el('div', 'banner ok');
     var bannerText = ref
-      ? ('Relação curada sobre o catálogo vivo do Paperclip ' + ref.paperclipVersion + ': ' + ref.builtInApps + ' conectores + ' + ref.pluginApps + ' plugin ELUS360 (' + ref.totalEntries + ' entradas). Só entra o que está explicitamente listado; leitura é o padrão, escrita em Ask first, e o restante fica bloqueado por padrão.')
-      : 'Relação curada do catálogo vivo do Paperclip: 3 pacotes por segmento. Só entra o que está explicitamente listado; leitura é o padrão, escrita em Ask first, e o restante fica bloqueado por padrão.';
+      ? ('Lista curada a partir do catálogo do sistema ' + ref.paperclipVersion + ': ' + ref.builtInApps + ' conexões + ' + ref.pluginApps + ' plugin ELUS360 (' + ref.totalEntries + ' itens). Só entra o que está explicitamente listado; leitura é o padrão, escrita em Ask first, e o restante fica bloqueado por padrão.')
+      : 'Lista curada do catálogo do sistema: 3 pacotes por segmento. Só entra o que está explicitamente listado; leitura é o padrão, escrita em Ask first, e o restante fica bloqueado por padrão.';
     banner.appendChild(el('div', '', bannerText));
     root.appendChild(banner);
     var nichePackages = state.nichePackages || [];
@@ -1809,7 +1844,7 @@ const ADMIN_PAGE = `<!doctype html>
     nh.appendChild(nt);
     nh.appendChild(el('span', 'badge red', nichePackages.length + ' pacotes · fail-closed'));
     nichePanel.appendChild(nh);
-    if (!nichePackages.length) nichePanel.appendChild(el('div', 'empty', 'Catálogo de pacotes de nicho indisponível neste snapshot.'));
+    if (!nichePackages.length) nichePanel.appendChild(el('div', 'empty', 'Catálogo de pacotes de nicho indisponível nesta leitura.'));
     else {
       var nicheGrid = el('div', 'niche-grid');
       nichePackages.forEach(function (pkg) { nicheGrid.appendChild(renderNichePackageCard(pkg, {})); });
@@ -1818,16 +1853,16 @@ const ADMIN_PAGE = `<!doctype html>
     root.appendChild(nichePanel);
     var instPanel = el('section', 'panel');
     var ih = el('div', 'panel-head');
-    var it = el('div'); it.appendChild(el('h2', '', 'Plugins instalados no Paperclip')); it.appendChild(el('p', '', 'Registro do host. Plugins internos da Wandora não entram no pacote do cliente.'));
+    var it = el('div'); it.appendChild(el('h2', '', 'Plugins instalados no sistema')); it.appendChild(el('p', '', 'Registro do sistema. Plugins internos da Wandora não entram no pacote do cliente.'));
     ih.appendChild(it); instPanel.appendChild(ih);
-    if (!installed.length) instPanel.appendChild(el('div', 'empty', 'Nenhum plugin instalado no snapshot.'));
+    if (!installed.length) instPanel.appendChild(el('div', 'empty', 'Nenhum plugin instalado na última leitura.'));
     installed.forEach(function (plugin) {
       var row = el('div', 'installed-plugin-row');
       var isElus = String(plugin.pluginKey || '').indexOf('elus360') >= 0;
       row.appendChild(appIcon({ icon: isElus ? 'api-key-generic.svg' : null, name: isElus ? 'ELUS360' : plugin.pluginKey }));
       var info = el('div', 'grow');
       info.appendChild(el('div', 'cell-main', isElus ? 'ELUS360' : plugin.pluginKey));
-      info.appendChild(el('div', 'cell-sub', (isElus ? plugin.pluginKey + ' · ' : '') + 'versão ' + (plugin.version || '—') + (plugin.pluginKey === 'wandora.organization-adapter-v1' ? ' · interno Wandora (fora do cliente)' : ' · conectável por empresa via custódia Paperclip')));
+      info.appendChild(el('div', 'cell-sub', (isElus ? plugin.pluginKey + ' · ' : '') + 'versão ' + (plugin.version || '—') + (plugin.pluginKey === 'wandora.organization-adapter-v1' ? ' · interno Wandora (fora do cliente)' : ' · conectável por empresa pelo sistema')));
       row.appendChild(info);
       row.appendChild(el('span', 'badge ' + (plugin.status === 'ready' ? 'green' : 'yellow'), plugin.status || '—'));
       instPanel.appendChild(row);
@@ -1857,15 +1892,15 @@ const ADMIN_PAGE = `<!doctype html>
     var panel = el('section', 'panel');
     var head = el('div', 'panel-head');
     var title = el('div');
-    title.appendChild(el('h2', '', 'Plugins & pacotes desta empresa'));
-    title.appendChild(el('p', '', 'Aplicar pacote em teste, ativar/desativar plugins e conectores existentes e gerar checkout ELUS360 (Stripe modo teste). Tudo auditado.'));
+    title.appendChild(el('h2', '', 'Pacotes e plugins desta empresa'));
+    title.appendChild(el('p', '', 'Aplicar pacote em teste, ativar/desativar plugins e conexões existentes e gerar checkout ELUS360 (Stripe modo teste). Tudo auditado.'));
     head.appendChild(title);
     panel.appendChild(head);
 
     var assignment = state.packageAssignments && state.packageAssignments[company.id];
     var packages = state.packages || [];
     if (!packages.length) {
-      panel.appendChild(el('div', 'empty', 'Catálogo de pacotes indisponível neste snapshot.'));
+      panel.appendChild(el('div', 'empty', 'Catálogo de pacotes indisponível nesta leitura.'));
       return panel;
     }
     var assigned = assignment ? assignment.segment : null;
@@ -2099,7 +2134,7 @@ const ADMIN_PAGE = `<!doctype html>
     root.innerHTML = '';
     var company = findCompany(state.companyId);
     if (!company) {
-      root.appendChild(el('div', 'empty', 'Empresa não encontrada no snapshot atual.'));
+      root.appendChild(el('div', 'empty', 'Empresa não encontrada na última leitura.'));
       var back = el('button', 'btn ghost', 'Voltar para empresas');
       back.type = 'button'; back.onclick = function () { showPage('companies'); };
       root.appendChild(back);
@@ -2114,13 +2149,12 @@ const ADMIN_PAGE = `<!doctype html>
     title.style.marginTop = '10px';
     title.appendChild(el('h2', '', company.name));
     if (isTestCompany(company)) title.appendChild(testBadge('TESTE', true));
-    if (company.prefix) title.appendChild(el('span', 'badge dark', company.prefix));
     title.appendChild(healthPill(company.health));
     title.appendChild(el('span', 'badge ' + (company.status === 'active' ? 'green' : company.status === 'paused' ? 'yellow' : 'red'), labels[company.status] || company.status));
     company.packages.forEach(function (p) { title.appendChild(el('span', 'badge acid', p.label)); });
     left.appendChild(title);
     if (company.health.reasons && company.health.reasons.length) left.appendChild(el('p', 'reasons', 'Atenção: ' + company.health.reasons.join(' · ')));
-    left.appendChild(el('p', 'small muted', 'ID ' + company.id));
+    var idFold = codeFold((company.prefix ? company.prefix + ' · ' : '') + company.id); if (idFold) left.appendChild(idFold);
     head.appendChild(left);
 
     var actions = el('div', 'detail-actions');
@@ -2156,7 +2190,7 @@ const ADMIN_PAGE = `<!doctype html>
     var pendingApprovals = (company.approvals || []).filter(function (a) { return a.status === 'pending'; }).length;
     var cost = company.costSummary || {};
     addKpi(kpis, 'Agentes', String(company.agents.length), company.agents.filter(function (a) { return a.status === 'paused'; }).length + ' parados');
-    addKpi(kpis, 'Conectores ativos', String(activeConnectors), company.connectors.length + ' cadastrados');
+    addKpi(kpis, 'Conexões ativas', String(activeConnectors), company.connectors.length + ' cadastradas');
     addKpi(kpis, 'Aprovações pendentes', String(pendingApprovals), 'escritas aguardando aprovação');
     addKpi(kpis, 'Custo dos agentes', usd(cost.costTotalCents || 0), (cost.unpricedAgents || 0) + ' agente(s) sem preço');
     addKpi(kpis, 'Tarefas', String(cost.openTasks || 0) + ' abertas', String(cost.doneTasks || 0) + ' concluídas');
@@ -2169,7 +2203,7 @@ const ADMIN_PAGE = `<!doctype html>
     var orgRoot = el('div', 'org-tree');
     var orgAux = company.auxiliaries || null;
     if (!orgAux || orgAux.identification !== 'reliable') {
-      orgPanel.appendChild(el('div', 'empty', 'Hierarquia não identificável: o snapshot não expõe o vínculo de reporte (reportsTo).'));
+      orgPanel.appendChild(el('div', 'empty', 'Hierarquia não identificável: a leitura atual não mostra o vínculo de gestor (reportsTo).'));
     } else {
       var roots = company.agents.filter(function (a) { return !a.reportsTo; });
       if (!roots.length) orgPanel.appendChild(el('div', 'empty', 'Sem agentes ou hierarquia cadastrada.'));
@@ -2182,13 +2216,13 @@ const ADMIN_PAGE = `<!doctype html>
     if (activeTab === 'people') {
     var empPanel = el('section', 'panel');
     var eh = el('div', 'panel-head');
-    var et = el('div'); et.appendChild(el('h2', '', 'Funcionários')); et.appendChild(el('p', '', 'Ficha de identidade legível por agente: quem é, alma/instruções, pode/não pode, modelo, ferramentas/plugins, estado real, custo/uso e última atividade.'));
+    var et = el('div'); et.appendChild(el('h2', '', 'Funcionários')); et.appendChild(el('p', '', 'Ficha de identidade legível por agente: quem é, instruções, pode/não pode, modelo, ferramentas e plugins, estado real, custo/uso e última atividade.'));
     eh.appendChild(et); empPanel.appendChild(eh);
     var auxInfo = company.auxiliaries || null;
     if (!company.agents.length) empPanel.appendChild(el('div', 'empty', 'Nenhum agente cadastrado nesta empresa.'));
     else {
       var reliableAux = auxInfo && auxInfo.identification === 'reliable';
-      if (!reliableAux) empPanel.appendChild(el('div', 'unidentified', 'Auxiliares internos não identificáveis: o snapshot não expõe o vínculo de reporte (reportsTo). Lista vazia por segurança; nenhum vínculo foi inferido.'));
+      if (!reliableAux) empPanel.appendChild(el('div', 'unidentified', 'Auxiliares internos não identificáveis: a leitura atual não mostra o vínculo de gestor (reportsTo). Lista vazia por segurança; nenhum vínculo foi inferido.'));
       var employeeIds = {};
       if (reliableAux) (auxInfo.employees || []).forEach(function (entry) { employeeIds[entry.agentId] = true; });
       var visibleAgents = reliableAux
@@ -2231,7 +2265,7 @@ const ADMIN_PAGE = `<!doctype html>
           var found = findAgentInCompany(company, item.agentId);
           var row = el('div', 'unidentified');
           row.appendChild(el('b', '', found ? found.name : item.agentId));
-          var desc = found ? ([found.title, found.role].filter(Boolean).join(' · ') || 'sem função/descrição') : 'agente ausente do snapshot';
+          var desc = found ? ([found.title, found.role].filter(Boolean).join(' · ') || 'sem função/descrição') : 'agente ausente da leitura';
           var stt = found ? (labels[found.status] || found.status || '—') : '—';
           row.appendChild(document.createTextNode(' · ' + desc + ' · ' + stt + ' · ' + auxiliaryReasonLabel(item.reason)));
           ulist.appendChild(row);
@@ -2249,9 +2283,9 @@ const ADMIN_PAGE = `<!doctype html>
 
     var connPanel = el('section', 'panel');
     var ch = el('div', 'panel-head');
-    var ct = el('div'); ct.appendChild(el('h2', '', 'Conectores liberados')); ct.appendChild(el('p', '', 'Ferramentas e integrações desta empresa.'));
+    var ct = el('div'); ct.appendChild(el('h2', '', 'Conexões liberadas')); ct.appendChild(el('p', '', 'Ferramentas e integrações desta empresa.'));
     ch.appendChild(ct); connPanel.appendChild(ch);
-    if (!company.connectors.length) connPanel.appendChild(el('div', 'empty', 'Nenhum conector cadastrado.'));
+    if (!company.connectors.length) connPanel.appendChild(el('div', 'empty', 'Nenhuma conexão cadastrada.'));
     company.connectors.forEach(function (connector) {
       var row = el('div', 'connector-row');
       var info = el('div', '');
@@ -2275,7 +2309,7 @@ const ADMIN_PAGE = `<!doctype html>
         toggle.type = 'button'; toggle.onclick = function (c) { return function () { toggleConnector(company, c); }; }(connector);
         rightBox.appendChild(toggle);
       } else if (String(connector.source || '').indexOf('elus360') >= 0) {
-        rightBox.appendChild(el('span', 'badge outline', 'controle em Plugins & pacotes'));
+        rightBox.appendChild(el('span', 'badge outline', 'controle em Pacotes e plugins'));
       } else if (state.actionsEnabled && !connPkg) {
         rightBox.appendChild(el('span', 'badge outline', 'aplique o pacote para controlar'));
       }
@@ -2342,7 +2376,7 @@ const ADMIN_PAGE = `<!doctype html>
     var ht = el('div'); ht.appendChild(el('h2', '', 'Histórico de trabalho')); ht.appendChild(el('p', '', 'Tarefas e entregas recentes dos agentes.'));
     hh.appendChild(ht); historyPanel.appendChild(hh);
     var history = company.workHistory || [];
-    if (!history.length) historyPanel.appendChild(el('div', 'empty', 'Nenhum item de histórico no snapshot.'));
+    if (!history.length) historyPanel.appendChild(el('div', 'empty', 'Nenhum item de histórico na última leitura.'));
     else {
       var hwrap = el('div', 'table-wrap');
       var htable = el('table');
@@ -2497,13 +2531,13 @@ const ADMIN_PAGE = `<!doctype html>
 
     var clientsPanel = el('section', 'panel');
     var ch = el('div', 'panel-head');
-    var ct = el('div'); ct.appendChild(el('h2', '', 'Clientes e assinaturas')); ct.appendChild(el('p', '', 'Consolidado do Stripe de teste (ou snapshot local quando não configurado).'));
+    var ct = el('div'); ct.appendChild(el('h2', '', 'Clientes e assinaturas')); ct.appendChild(el('p', '', 'Consolidado do Stripe de teste (ou leitura local quando não configurado).'));
     ch.appendChild(ct); clientsPanel.appendChild(ch);
     var clients = state.clients && state.clients.clients ? state.clients.clients : [];
     if (!clients.length) clientsPanel.appendChild(el('div', 'empty', 'Nenhum cliente/assinatura carregado.'));
     else {
       var cwrap = el('div', 'table-wrap'); var ctable = el('table');
-      var chead = el('thead'); chead.innerHTML = '<tr><th>Cliente</th><th>Produto</th><th>Plano</th><th>Status</th><th>Valor</th><th>Próxima cobrança / fim</th><th>Saúde</th></tr>'; ctable.appendChild(chead);
+      var chead = el('thead'); chead.innerHTML = '<tr><th>Cliente</th><th>Produto</th><th>Plano</th><th>Status</th><th>Valor</th><th>Próxima cobrança / fim</th><th>Situação</th></tr>'; ctable.appendChild(chead);
       var cbody = el('tbody');
       clients.forEach(function (client) {
         (client.subscriptions || []).forEach(function (sub, index) {
@@ -2533,13 +2567,13 @@ const ADMIN_PAGE = `<!doctype html>
     var kpis = el('div', 'grid kpis');
     addKpi(kpis, 'Alertas críticos', String(red), 'exigem atenção imediata' + (testAlerts.length ? ' · ' + testAlerts.length + ' de teste recolhidos' : ''), red > 0 ? 'acid' : '');
     addKpi(kpis, 'Em atenção', String(yellow), 'acompanhar de perto');
-    addKpi(kpis, 'Disco da VPS', state.disk && state.disk.available ? (state.disk.usedPercent.toLocaleString('pt-BR') + '%') : '—', state.disk && state.disk.available ? ((state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres') : 'sem leitura');
-    addKpi(kpis, 'Snapshot', state.refresh ? fmtAgo(state.refresh.lastSuccessAt) : '—', state.refresh ? ('a cada ' + Math.round((state.refresh.intervalMs || 60000) / 1000) + 's') : 'manual');
+    addKpi(kpis, 'Disco do servidor', state.disk && state.disk.available ? (state.disk.usedPercent.toLocaleString('pt-BR') + '%') : '—', state.disk && state.disk.available ? ((state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres') : 'sem leitura');
+    addKpi(kpis, 'Última leitura', state.refresh ? fmtAgo(state.refresh.lastSuccessAt) : '—', state.refresh ? ('a cada ' + Math.round((state.refresh.intervalMs || 60000) / 1000) + 's') : 'manual');
     root.appendChild(kpis);
 
     var panel = el('section', 'panel');
     var ph = el('div', 'panel-head');
-    var pt = el('div'); pt.appendChild(el('h2', '', 'Alertas reais')); pt.appendChild(el('p', '', 'Empresa crítica, agente parado, conector quebrado e disco da VPS. Alertas de teste ficam recolhidos abaixo.'));
+    var pt = el('div'); pt.appendChild(el('h2', '', 'Alertas reais')); pt.appendChild(el('p', '', 'Empresa crítica, agente parado, conexão com problema e disco do servidor. Alertas de teste ficam recolhidos abaixo.'));
     ph.appendChild(pt); panel.appendChild(ph);
     renderAlertsList(panel, realAlerts, 0, 'Nenhum alerta real ativo. Tudo operando dentro do esperado.');
     if (testAlerts.length) {
@@ -2552,7 +2586,7 @@ const ADMIN_PAGE = `<!doctype html>
 
     var infra = el('section', 'panel');
     var ih = el('div', 'panel-head');
-    var it = el('div'); it.appendChild(el('h2', '', 'Saúde da VPS e do coletor')); it.appendChild(el('p', '', 'Leitura direta do uso de disco e do ciclo automático de snapshot.'));
+    var it = el('div'); it.appendChild(el('h2', '', 'Status do servidor e da coleta')); it.appendChild(el('p', '', 'Leitura direta do uso de disco e do ciclo de atualização automática.'));
     ih.appendChild(it); infra.appendChild(ih);
     if (state.disk && state.disk.available) {
       infra.appendChild(el('p', 'small', 'Disco: ' + state.disk.usedPercent.toLocaleString('pt-BR') + '% usado · ' + (state.disk.freeBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB livres de ' + (state.disk.totalBytes / 1024 / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB · lido em ' + fmtDate(state.disk.checkedAt)));
@@ -2560,7 +2594,7 @@ const ADMIN_PAGE = `<!doctype html>
       var fill = el('div', 'disk-fill' + (state.disk.usedPercent >= 92 ? ' red' : state.disk.usedPercent >= 85 ? ' yellow' : ''));
       fill.style.width = Math.min(100, state.disk.usedPercent) + '%';
       track.appendChild(fill); infra.appendChild(track);
-    } else infra.appendChild(el('div', 'empty', 'Leitura de disco da VPS indisponível neste ambiente.'));
+    } else infra.appendChild(el('div', 'empty', 'Leitura de disco do servidor indisponível neste ambiente.'));
     if (state.refresh) {
       var refreshBox = el('div', 'kv');
       refreshBox.style.marginTop = '12px';
@@ -2698,10 +2732,10 @@ const ADMIN_PAGE = `<!doctype html>
   function toggleConnector(company, connector) {
     var next = !connector.enabled;
     var body = el('div', '');
-    body.appendChild(el('p', '', (next ? 'Ligar' : 'Desligar') + ' o conector "' + connector.name + '" em ' + company.name + '? A ação fica registrada na auditoria com quem, o quê e quando.'));
+    body.appendChild(el('p', '', (next ? 'Ligar' : 'Desligar') + ' a conexão "' + connector.name + '" em ' + company.name + '? A ação fica registrada na auditoria com quem, o quê e quando.'));
     if (next) body.appendChild(el('p', 'small', 'Ao ligar, o Escritório confere no Paperclip se o método está no pacote curado e se toda escrita está em Ask first (e ferramenta destrutiva bloqueada). Sem essa guarda, a ação falha fechada e nada é alterado.'));
-    openModal(next ? 'Ligar conector' : 'Desligar conector', body, next ? 'Ligar conector' : 'Desligar conector', !next, function () {
-      return postAction('internal/v1/platform/actions/connector-enabled', { companyId: company.id, connectionId: connector.id, enabled: next }, next ? 'Conector ligado e auditado.' : 'Conector desligado e auditado.');
+    openModal(next ? 'Ligar conexão' : 'Desligar conexão', body, next ? 'Ligar conexão' : 'Desligar conexão', !next, function () {
+      return postAction('internal/v1/platform/actions/connector-enabled', { companyId: company.id, connectionId: connector.id, enabled: next }, next ? 'Conexão ligada e auditada.' : 'Conexão desligada e auditada.');
     });
   }
 
@@ -2771,7 +2805,7 @@ const ADMIN_PAGE = `<!doctype html>
     setMessage('Autenticando...', '');
     var email = $('email').value.trim();
     var password = $('password').value;
-    if (!email || !password) { setMessage('Informe e-mail e senha do superadmin.', 'error'); return; }
+    if (!email || !password) { setMessage('Informe e-mail e senha do administrador.', 'error'); return; }
     $('login').disabled = true;
     try {
       var response = await fetch(apiUrl('internal/v1/platform/auth/login'), {
@@ -2783,7 +2817,7 @@ const ADMIN_PAGE = `<!doctype html>
       var body = await response.json().catch(function () { return {}; });
       if (!response.ok) {
         if (response.status === 401) throw new Error('E-mail ou senha inválidos.');
-        if (response.status === 403) throw new Error('Esta conta não está autorizada como superadmin da Wandora.');
+        if (response.status === 403) throw new Error('Esta conta não está autorizada como administrador da Wandora.');
         if (response.status === 503) throw new Error('Autenticação indisponível agora. Tente novamente.');
         throw new Error('Falha no login: ' + (body.error || ('HTTP ' + response.status)));
       }
@@ -2793,7 +2827,7 @@ const ADMIN_PAGE = `<!doctype html>
       $('password').value = '';
       $('login-view').hidden = true;
       $('app').hidden = false;
-      setMessage('Superadmin conectado. Sessão em memória.', '');
+      setMessage('Administrador conectado. Sessão em memória.', '');
       await loadData();
       showPage('overview');
     } catch (error) {

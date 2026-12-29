@@ -121,7 +121,7 @@ test('superadmin password login exchanges upstream and enforces the allow-list w
     assert.equal(calls.every((call) => call.apikey === 'sb_publishable_test_key_123456'), true);
     assert.equal(calls.every((call) => call.url === auth.tokenUrl), true);
     const page = await (await fetch(`${base}/`)).text();
-    assert.match(page, /Superadmin conectado/);
+    assert.match(page, /Administrador conectado/);
     assert.doesNotMatch(page, /id="token"/);
   } finally { await close(server); }
 

@@ -53,8 +53,8 @@ const ELUS360_ITEM = Object.freeze({
 const GOOGLE_JUSTIFICATION = 'Usado pela operação da empresa cliente (agenda, planilhas, documentos ou e-mail). Só entra pelo método granular com OAuth do próprio cliente (customer-*-oauth); nunca pelo Google Workspace Closed Beta. Leitura é o padrão; escrita só entra com Ask first e aprovação do dono.';
 
 const GLOBAL_EXCLUSIONS = Object.freeze([
-  { slug: 'stripe', name: 'Stripe (MCP)', category: 'financeiro', reason: 'Risco S4 e superfície financeira (pagamentos, faturas, reembolsos). Cobrança e dados financeiros ficam fora dos agentes e só no painel superadmin em modo teste.' },
-  { slug: 'google-workspace-closed-beta', name: 'Google Workspace Closed Beta', category: 'agregador', reason: 'Risco S4 e escopo agregado amplo (Gmail, Drive, Docs, Sheets, Slides e Agenda); preferir conectores granulares com OAuth do cliente.' },
+  { slug: 'stripe', name: 'Stripe (MCP)', category: 'financeiro', reason: 'Risco S4 e superfície financeira (pagamentos, faturas, reembolsos). Cobrança e dados financeiros ficam fora dos agentes e só no painel do administrador em modo teste.' },
+  { slug: 'google-workspace-closed-beta', name: 'Google Workspace Closed Beta', category: 'agregador', reason: 'Risco S4 e escopo agregado amplo (Gmail, Drive, Docs, Sheets, Slides e Agenda); preferir conexões individuais com OAuth do cliente.' },
   { slug: 'google-workspace-search', name: 'Google Workspace Search', category: 'agregador', reason: 'Busca agregada em Gmail, Drive, Agenda e Chat com um único OAuth; amplia demais o alcance e pode varrer conversas e documentos clínicos.' },
   { slug: 'zapier', name: 'Zapier', category: 'agregador', reason: 'URL MCP gerada pelo provedor dá acesso amplo e opaco a milhares de ações; sem relação de ferramentas revisada por empresa.' },
   { slug: 'composio', name: 'Composio', category: 'agregador', reason: 'Agregador de toolkits sem catálogo revisado por empresa; risco de ferramentas desconhecidas.' },
@@ -70,7 +70,7 @@ const GLOBAL_EXCLUSIONS = Object.freeze([
   { slug: 'resend', name: 'Resend', category: 'comunicacao', reason: 'Risco S4 e envio transacional; não habilitar para agentes nesta fase.' },
   { slug: 'linkedin', name: 'LinkedIn', category: 'comunicacao', reason: 'Risco S4 e publicação/remoção de posts; publicação externa exige governança própria.' },
   { slug: 'buffer', name: 'Buffer', category: 'comunicacao', reason: 'Risco S4 e agendamento/publicação em redes sociais; fora do pacote inicial.' },
-  { slug: 'whatsapp', name: 'WhatsApp', category: 'comunicacao', reason: 'Não há conector WhatsApp aprovado no catálogo Paperclip v2026.1221.0; canal de mensagem exige gate próprio.' },
+  { slug: 'whatsapp', name: 'WhatsApp', category: 'comunicacao', reason: 'Não há conexão de WhatsApp aprovada no catálogo do sistema v2026.1221.0; canal de mensagem exige análise própria.' },
   { slug: 'supabase', name: 'Supabase', category: 'infraestrutura', reason: 'Risco S4; acesso direto a banco/segredos de infraestrutura não é ferramenta de negócio do cliente.' },
   { slug: 'aws', name: 'AWS', category: 'infraestrutura', reason: 'Risco S4; credencial de nuvem/infraestrutura fica fora de pacotes de negócio.' },
   { slug: '1password', name: '1Password', category: 'infraestrutura', reason: 'Risco S4; cofre de senhas não pode ser exposto a agentes.' },
