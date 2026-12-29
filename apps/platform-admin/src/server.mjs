@@ -14,6 +14,7 @@ import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
 import { buildCompanyConsole } from './company-console.mjs';
 import { buildCompanyChecklist } from './company-checklist.mjs';
 import { buildCompanyAuditHistory } from './company-audit-history.mjs';
+import { buildCompanySummary } from './company-summary.mjs';
 import { NICHE_CATALOG_REFERENCE, NICHE_PACKAGES, evaluateCompanyNichePackages } from './niche-packages.mjs';
 import { readPackageAssignments } from './package-store.mjs';
 
@@ -1325,6 +1326,63 @@ const ADMIN_PAGE = `<!doctype html>
     return sheet;
   }
 
+  function renderCompanySummary(company) {
+    var wrap = el('div', '');
+    var view = company && company.companySummary ? company.companySummary : null;
+    if (!view) {
+      var missing = el('section', 'panel');
+      missing.setAttribute('data-summary-block', 'missing');
+      missing.appendChild(el('div', 'empty', 'Resumo da empresa indisponível nesta leitura.'));
+      wrap.appendChild(missing);
+      return wrap;
+    }
+    var block = el('section', 'panel');
+    block.setAttribute('data-summary-block', 'company');
+    block.setAttribute('data-summary-status', view.summaryStatus || 'not-configured');
+    var head = el('div', 'panel-head');
+    var title = el('div');
+    title.appendChild(el('h2', '', view.title || 'Resumo da empresa e próximas ações (somente leitura)'));
+    title.appendChild(el('p', '', view.intro || ''));
+    head.appendChild(title);
+    head.appendChild(el('span', 'badge outline', 'somente leitura'));
+    block.appendChild(head);
+    var lines = Array.isArray(view.lines) ? view.lines : [];
+    lines.forEach(function (item) {
+      var row = el('div', 'connector-row');
+      row.setAttribute('data-summary-line', item.key || 'line');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', item.label || 'Resumo'));
+      info.appendChild(el('div', 'cell-sub', item.value || 'não registrado'));
+      if (item.detail) info.appendChild(el('div', 'small muted', item.detail));
+      row.appendChild(info);
+      block.appendChild(row);
+    });
+    var actHead = el('div', 'panel-head');
+    var actTitle = el('div');
+    actTitle.appendChild(el('h3', '', 'Próximas ações'));
+    actTitle.appendChild(el('p', '', view.nextActionsNote || ''));
+    actHead.appendChild(actTitle);
+    block.appendChild(actHead);
+    var actions = Array.isArray(view.nextActions) ? view.nextActions : [];
+    if (!actions.length) {
+      block.appendChild(el('div', 'empty', 'Nenhuma próxima ação sugerida nesta leitura.'));
+    } else {
+      actions.forEach(function (action) {
+        var row = el('div', 'connector-row');
+        row.setAttribute('data-next-action', action.key || 'action');
+        var info = el('div', '');
+        info.appendChild(el('div', 'cell-main', action.title || 'Próximo passo'));
+        if (action.detail) info.appendChild(el('div', 'cell-sub', action.detail));
+        row.appendChild(info);
+        row.appendChild(el('span', 'badge outline', action.statusLabel || 'não registrado'));
+        block.appendChild(row);
+      });
+    }
+    if (view.note) block.appendChild(el('div', 'small muted', view.note));
+    wrap.appendChild(block);
+    return wrap;
+  }
+
   function renderCompanyConsole(company) {
     var wrap = el('div', '');
     wrap.setAttribute('data-company-console', company.id);
@@ -1345,6 +1403,7 @@ const ADMIN_PAGE = `<!doctype html>
     ih.appendChild(el('span', 'badge outline', 'somente leitura'));
     intro.appendChild(ih);
     wrap.appendChild(intro);
+    wrap.appendChild(renderCompanySummary(company));
 
     var employeesBlock = el('section', 'panel');
     employeesBlock.setAttribute('data-console-block', 'employees');
@@ -3411,12 +3470,22 @@ export function createPlatformAdminServer(config, options = {}) {
         evaluateCompanyNichePackages({ company, packageAssignments }),
       ]));
       const auditSource = await readAuditStrict(auditFile, 500);
-      const companies = data.companies.map((company) => ({
-        ...company,
-        companyConsole: buildCompanyConsole(company, { nicheCapacities: nicheCapacities[company.id] }),
-        companyChecklist: buildCompanyChecklist(company),
-        companyAuditHistory: buildCompanyAuditHistory({ company, auditSource }),
-      }));
+      const companies = data.companies.map((company) => {
+        const companyConsole = buildCompanyConsole(company, { nicheCapacities: nicheCapacities[company.id] });
+        const companyChecklist = buildCompanyChecklist(company);
+        const companyAuditHistory = buildCompanyAuditHistory({ company, auditSource });
+        return {
+          ...company,
+          companyConsole,
+          companyChecklist,
+          companyAuditHistory,
+          companySummary: buildCompanySummary({
+            checklist: companyChecklist,
+            auditHistory: companyAuditHistory,
+            usage: companyConsole.usage,
+          }),
+        };
+      });
       json(response, 200, {
         ...data,
         companies,
