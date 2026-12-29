@@ -41,7 +41,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
         severity: 'red',
         category: 'empresa',
         title: `Empresa crítica: ${company.name}`,
-        detail: company.health.reasons?.length ? company.health.reasons.join(' · ') : 'Saúde em vermelho.',
+        detail: company.health.reasons?.length ? company.health.reasons.join(' · ') : 'Situação crítica.',
         companyId: company.id,
         companyName: company.name,
         test: companyTest,
@@ -69,9 +69,9 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
         alerts.push({
           code: 'connector-broken',
           severity: connector.status === 'error' ? 'red' : 'yellow',
-          category: 'conector',
-          title: `Conector com problema: ${connector.name}`,
-          detail: `${company.name} · status ${connector.status}${connector.enabled ? ' com conector habilitado' : ''}.`,
+          category: 'conexão',
+          title: `Conexão com problema: ${connector.name}`,
+          detail: `${company.name} · status ${connector.status}${connector.enabled ? ' · conexão ligada' : ''}.`,
           companyId: company.id,
           companyName: company.name,
           connectorId: connector.id,
@@ -87,7 +87,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
         code: 'vps-disk',
         severity: 'red',
         category: 'infraestrutura',
-        title: 'Disco da VPS crítico',
+        title: 'Disco do servidor crítico',
         detail: `${disk.usedPercent.toLocaleString('pt-BR')}% usado · ${formatGb(disk.freeBytes)} livres de ${formatGb(disk.totalBytes)}.`,
         test: false,
       });
@@ -96,7 +96,7 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
         code: 'vps-disk',
         severity: 'yellow',
         category: 'infraestrutura',
-        title: 'Disco da VPS em atenção',
+        title: 'Disco do servidor em atenção',
         detail: `${disk.usedPercent.toLocaleString('pt-BR')}% usado · ${formatGb(disk.freeBytes)} livres de ${formatGb(disk.totalBytes)}.`,
         test: false,
       });
@@ -106,8 +106,8 @@ export function computeAlerts(snapshot, { disk = null, billing = null } = {}) {
       code: 'vps-disk',
       severity: 'yellow',
       category: 'infraestrutura',
-      title: 'Disco da VPS indisponível',
-      detail: 'Não foi possível ler o uso de disco do host.',
+      title: 'Disco do servidor indisponível',
+      detail: 'Não foi possível ler o uso de disco do servidor.',
       test: false,
     });
   }

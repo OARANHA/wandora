@@ -751,7 +751,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel de super admin', 'account-chip', 'MODO TESTE', 'Alertas reais', 'Empresas de teste', 'badge test', 'isTestActor', 'Empresas reais', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'id="page-employee"', 'renderEmployeeDetail', 'openEmployee', 'data-company-tab', 'company-index', 'renderCompanyChannels', 'data-company-channels', 'Canais da empresa: e-mail e WhatsApp', 'Abrir ficha', 'Visão geral', 'Pessoas', 'Conectores e pacotes', 'Aprovações e histórico', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido']) {
+    for (const marker of ['Painel do administrador', 'account-chip', 'max-width: none', '--ink-60: rgba(9, 9, 11, .78)', 'company-avatar', 'code-fold', 'Código interno', 'Pacotes e plugins', 'Status e alertas', 'Ligar conexão', 'MODO TESTE', 'Alertas reais', 'Empresas de teste', 'badge test', 'isTestActor', 'Empresas reais', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido', 'id="page-employee"', 'renderEmployeeDetail', 'openEmployee', 'data-company-tab', 'company-index', 'renderCompanyChannels', 'data-company-channels', 'Canais da empresa: e-mail e WhatsApp', 'Abrir ficha', 'Visão geral', 'Pessoas', 'Conectores e pacotes', 'Aprovações e histórico']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(page);
@@ -767,7 +767,11 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal((await fetch(`${base}/assets/brands/google-calendar.svg`, { method: 'POST' })).status, 405);
     assert.equal(page.includes('id="token"'), false);
     assert.equal(page.includes('data-niche-toggle'), false);
-    assert.match(page, /Superadmin conectado/);
+    assert.match(page, /Administrador conectado/);
+    assert.equal(page.includes('super admin'), false);
+    assert.equal(page.includes('superadmin'), false);
+    assert.equal(page.includes('Snapshot e VPS'), false);
+    assert.equal(page.includes('disco da VPS'), false);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/agent-model`, { method: 'POST' })).status, 401);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
     assert.equal((await fetch(`${base}/internal/v1/platform/actions/connector-enabled`, {

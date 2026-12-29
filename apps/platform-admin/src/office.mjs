@@ -332,14 +332,14 @@ function buildAuxiliaryHierarchy(agents, observable) {
 const SOURCE_LABELS = {
   core: 'Core / Wandora (funcionária visível)',
   paperclip: 'Paperclip (agente interno)',
-  unknown: 'Origem não identificada no snapshot',
+  unknown: 'Origem não identificada na leitura',
 };
 const SOUL_ORIGIN_LABELS = {
   'core-mirror': 'Alma no Core/Wandora (resumo legível espelhado)',
   'paperclip-bundle': 'Pacote de instruções gerenciado no Paperclip',
   'paperclip-capabilities': 'Capacidades registradas no Paperclip',
   'paperclip-plugin': 'Identidade gerenciada por plugin no Paperclip',
-  none: 'Sem alma/instruções registradas no snapshot',
+  none: 'Sem instruções registradas na leitura',
 };
 
 function buildIdentitySheet(agent, agents, connectors, companyStatus, identityServices) {
@@ -372,7 +372,7 @@ function buildIdentitySheet(agent, agents, connectors, companyStatus, identitySe
   }
   if (canAssign === false) addUnique(cannot, 'Atribuir tarefas');
   if (!permissionsReadable) {
-    addUnique(cannot, 'Permissões não legíveis no snapshot (tratadas como negadas até nova coleta)');
+    addUnique(cannot, 'Permissões não legíveis na leitura (tratadas como negadas até nova coleta)');
   }
   if (agent.role === 'ceo') addUnique(can, 'Representar a empresa e assinar respostas');
   if (kind === 'internal') {
@@ -397,7 +397,7 @@ function buildIdentitySheet(agent, agents, connectors, companyStatus, identitySe
   if (!permissionsReadable) {
     reviewFlags.push({
       code: 'permission-unreadable',
-      message: 'Permissão não legível no snapshot; a ficha falha fechada e não presume permissão.',
+      message: 'Permissão não legível na leitura; a ficha falha fechada e não presume permissão.',
     });
   }
 
@@ -453,7 +453,7 @@ function buildIdentitySheet(agent, agents, connectors, companyStatus, identitySe
       reportsToName: manager?.name || null,
       reportsToLabel: manager
         ? `${manager.name} (${manager.title || manager.role || 'gestor'})`
-        : agent.reportsTo ? 'gestor não encontrado no snapshot' : 'sem gestor (funcionária raiz)',
+        : agent.reportsTo ? 'gestor não encontrado na leitura' : 'sem gestor (funcionária raiz)',
     },
     soul: {
       text: soulText,
@@ -470,7 +470,7 @@ function buildIdentitySheet(agent, agents, connectors, companyStatus, identitySe
     tools: {
       connectors: activeConnectors,
       pluginKeys,
-      note: 'Conexões e plugins ativos da empresa no snapshot; vínculo individual por agente não é inferido.',
+      note: 'Conexões e plugins ativos da empresa na leitura; vínculo individual por agente não é inferido.',
     },
     state: {
       key: stateKey,
@@ -588,7 +588,7 @@ function deriveHealth(company) {
   const degradedConnectors = company.connectors.filter(
     (connector) => connector.enabled && (connector.status === 'error' || connector.status === 'paused'),
   );
-  if (degradedConnectors.length > 0) reasons.push(`${degradedConnectors.length} conector(es) com atenção`);
+  if (degradedConnectors.length > 0) reasons.push(`${degradedConnectors.length} ${degradedConnectors.length === 1 ? 'conexão' : 'conexões'} com atenção`);
   if (reasons.length > 0) return { status: 'yellow', label: HEALTH_LABELS.yellow, reasons };
   return { status: 'green', label: HEALTH_LABELS.green, reasons: [] };
 }

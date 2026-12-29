@@ -127,20 +127,20 @@ function effectivePolicyGuard(policies, entry, context) {
 
 function normalizeConnectorCatalog(payload) {
   const entries = Array.isArray(payload) ? payload : Array.isArray(payload?.catalog) ? payload.catalog : null;
-  if (!entries) throw new ActionError('connector-catalog-invalid', 409, 'Catálogo do conector inválido no Paperclip.');
+  if (!entries) throw new ActionError('connector-catalog-invalid', 409, 'Catálogo da conexão inválido no sistema.');
   if (entries.length === 0) {
-    throw new ActionError('connector-catalog-empty', 409, 'Catálogo do conector vazio; atualize o catálogo no Paperclip antes de ligar.');
+    throw new ActionError('connector-catalog-empty', 409, 'Catálogo da conexão vazio; atualize o catálogo no sistema antes de ligar.');
   }
   const seen = new Set();
   const list = [];
   for (const entry of entries) {
     const rawName = entry?.toolName ?? entry?.name;
     const toolName = typeof rawName === 'string' ? rawName.trim() : '';
-    if (!toolName) throw new ActionError('connector-catalog-invalid', 409, 'Ferramenta sem nome no catálogo do conector.');
-    if (seen.has(toolName)) throw new ActionError('connector-catalog-invalid', 409, 'Catálogo do conector com ferramenta duplicada.');
+    if (!toolName) throw new ActionError('connector-catalog-invalid', 409, 'Ferramenta sem nome no catálogo da conexão.');
+    if (seen.has(toolName)) throw new ActionError('connector-catalog-invalid', 409, 'Catálogo da conexão com ferramenta duplicada.');
     const riskRaw = entry?.riskLevel;
     if (!CONNECTOR_RISK_LEVELS.has(riskRaw)) {
-      throw new ActionError('connector-catalog-invalid', 409, 'Ferramenta com risco inválido no catálogo do conector.');
+      throw new ActionError('connector-catalog-invalid', 409, 'Ferramenta com risco inválido no catálogo da conexão.');
     }
     const destructive = riskRaw === 'destructive' || entry?.isDestructive === true;
     const item = {
@@ -434,40 +434,40 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     async setConnectorEnabled({ actor, companyId, connectionId, enabled }) {
       const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
-      if (!IDENTITY.test(connectionId ?? '')) throw new ActionError('invalid-request', 400, 'Conector inválido.');
-      if (typeof enabled !== 'boolean') throw new ActionError('invalid-request', 400, 'Estado do conector inválido.');
+      if (!IDENTITY.test(connectionId ?? '')) throw new ActionError('invalid-request', 400, 'Conexão inválida.');
+      if (typeof enabled !== 'boolean') throw new ActionError('invalid-request', 400, 'Estado da conexão inválido.');
       if (!dataDir) throw new ActionError('package-store-unavailable', 503, 'Armazenamento de pacotes indisponível.');
       const auditBase = {
         actor: operator, action: 'connector.enabled', target: { type: 'company', id: companyId, connector: connectionId },
-        summary: enabled ? 'Ligar conector' : 'Desligar conector',
+        summary: enabled ? 'Ligar conexão' : 'Desligar conexão',
       };
       try {
         const assignments = await readPackageAssignments(dataDir);
         const assignment = assignments[companyId];
         const pkg = assignment ? findPackage(assignment.segment) : null;
         if (!pkg) {
-          throw new ActionError('package-not-assigned', 409, 'Aplique o pacote do segmento à empresa antes de ligar/desligar conectores.');
+          throw new ActionError('package-not-assigned', 409, 'Aplique o pacote do segmento à empresa antes de ligar/desligar conexões.');
         }
         const current = await request('GET', `/api/tool-connections/${connectionId}`, undefined, { allowNotFound: true });
-        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Conector não encontrado no Paperclip.');
+        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Conexão não encontrada no sistema.');
         if (current.companyId !== companyId) {
-          throw new ActionError('connection-company-mismatch', 403, 'Este conector não pertence à empresa informada.');
+          throw new ActionError('connection-company-mismatch', 403, 'Esta conexão não pertence à empresa informada.');
         }
         if (current.status === 'archived') {
-          throw new ActionError('connection-archived', 409, 'Conector arquivado não pode ser alterado.');
+          throw new ActionError('connection-archived', 409, 'Conexão arquivada não pode ser alterada.');
         }
         const source = connectionSourceKey(current);
         const app = pkg.apps.find((item) => item.kind === 'connector' && item.slug === source) ?? null;
         if (!app) {
-          throw new ActionError('connector-not-in-package', 400, 'Conector fora do pacote curado aplicado à empresa.');
+          throw new ActionError('connector-not-in-package', 400, 'Conexão fora do pacote curado aplicado à empresa.');
         }
         const method = connectionMethodKey(current);
         const allowedMethods = allowedConnectionMethods(app);
         if (!method) {
-          throw new ActionError('connector-method-missing', 409, 'Conector sem método identificado no Paperclip.');
+          throw new ActionError('connector-method-missing', 409, 'Conexão sem método identificado no sistema.');
         }
         if (!allowedMethods.includes(method)) {
-          throw new ActionError('connector-method-not-allowed', 409, 'Método do conector fora da curadoria do pacote (não é leitura nem escrita Ask first aprovada).');
+          throw new ActionError('connector-method-not-allowed', 409, 'Método da conexão fora da lista aprovada do pacote (não é leitura nem escrita Ask first aprovada).');
         }
         let guardSummary = null;
         if (enabled === true) {
@@ -489,8 +489,8 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
                 ? 'connector-destructive-guard-missing'
                 : 'connector-approval-guard-missing';
               const message = entry.riskLevel === 'destructive'
-                ? 'Ferramenta destrutiva do conector precisa de política de bloqueio (block) antes de ligar.'
-                : 'Escrita do conector precisa de Ask first (require_approval) antes de ligar.';
+                ? 'Ferramenta destrutiva da conexão precisa de política de bloqueio (block) antes de ligar.'
+                : 'Escrita da conexão precisa de Ask first (require_approval) antes de ligar.';
               throw new ActionError(code, 409, message);
             }
             guardChecks.push({ tool: entry.toolName, risk: entry.riskLevel, guard: guard.guard });
@@ -510,7 +510,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
         const record = await writeAudit({
           ...auditBase,
           target: { type: 'company', id: companyId, connector: connectionId, app: app.slug, method },
-          summary: `${enabled ? 'Ligar' : 'Desligar'} conector ${app.name} (${pkg.label})`,
+          summary: `${enabled ? 'Ligar' : 'Desligar'} conexão ${app.name} (${pkg.label})`,
           before: { enabled: beforeEnabled, status: current.status ?? null, method },
           after: { enabled: afterEnabled, status: afterStatus, method, changed: beforeEnabled !== afterEnabled, guards: guardSummary },
         });
@@ -745,7 +745,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
           throw new ActionError(
             'plugin-connection-missing',
             409,
-            'Plugin sem conexão nesta empresa. Para ELUS360, gere o checkout de teste e conclua o pagamento; conectores OAuth/API key entram pelo Paperclip.',
+            'Plugin sem conexão nesta empresa. Para ELUS360, gere o checkout de teste e conclua o pagamento; conexões OAuth/API key entram pelo sistema.',
           );
         }
         let approvalGuards = null;

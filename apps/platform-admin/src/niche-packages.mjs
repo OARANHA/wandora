@@ -311,9 +311,9 @@ export function evaluateNicheCapacity({
     const toolReady = Boolean(toolsPackageApplied && methodOk && enabled);
     const blockedBy = [];
     if (!toolsPackageApplied) blockedBy.push('Pacote de ferramentas do segmento não aplicado à empresa');
-    if (!connected) blockedBy.push(app.kind === 'plugin' ? 'Plugin sem conexão nesta empresa' : 'Conector não cadastrado nesta empresa');
-    else if (!methodOk) blockedBy.push('Método do conector fora da allow-list do pacote');
-    else if (!enabled) blockedBy.push('Conector ou plugin desligado ou inativo');
+    if (!connected) blockedBy.push(app.kind === 'plugin' ? 'Plugin sem conexão nesta empresa' : 'Conexão não cadastrada nesta empresa');
+    else if (!methodOk) blockedBy.push('Método da conexão fora da lista aprovada do pacote');
+    else if (!enabled) blockedBy.push('Conexão ou plugin desligado ou inativo');
     if (!planOk) blockedBy.push('Plano do pacote de nicho ainda não aprovado no backend');
     if (!ownerRulesOk) blockedBy.push('Regras do dono pendentes de aprovação');
     if (!capOk) blockedBy.push('Teto de uso por auxiliar não configurado nem aplicado');
