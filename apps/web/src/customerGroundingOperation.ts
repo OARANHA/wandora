@@ -73,7 +73,7 @@ function readPersisted(
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new GroundingCreateOperationError(
       'idempotency-storage-invalid',
-      'Existe um registro anterior ainda sem confirmação e ele precisa de reconciliação segura.',
+      'Existe um registro anterior ainda sem confirmação e ele precisa ser conferido com segurança.',
     );
   }
   const record = parsed as Record<string, unknown>;
@@ -82,7 +82,7 @@ function readPersisted(
   if (!IDEMPOTENCY_UUID_RE.test(idempotencyKey) || !requestFingerprint) {
     throw new GroundingCreateOperationError(
       'idempotency-storage-invalid',
-      'Existe um registro anterior ainda sem confirmação e ele precisa de reconciliação segura.',
+      'Existe um registro anterior ainda sem confirmação e ele precisa ser conferido com segurança.',
     );
   }
   return { organizationId, idempotencyKey, requestFingerprint, storageKey };

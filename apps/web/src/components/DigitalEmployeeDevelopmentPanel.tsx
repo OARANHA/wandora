@@ -112,9 +112,9 @@ export function DigitalEmployeeDevelopmentPanel({
       });
       const payload = await response.json().catch(() => null) as { error?: string; entry?: DevelopmentEntry } | null;
       if (response.status === 400) throw new Error('Revise o texto antes de salvar esta orientação.');
-      if (response.status === 403) throw new Error('Somente owner ou admin pode desenvolver esta funcionária.');
+      if (response.status === 403) throw new Error('Somente o dono ou administrador pode desenvolver esta funcionária.');
       if (response.status === 404) throw new Error('Esta funcionária não foi encontrada.');
-      if (response.status === 409) throw new Error('Esta alteração precisa ser reconciliada antes de uma nova tentativa.');
+      if (response.status === 409) throw new Error('Esta alteração precisa ser conferida antes de uma nova tentativa.');
       if (!response.ok || !payload?.entry) throw new Error('Não foi possível salvar esta orientação agora.');
       return payload.entry;
     },

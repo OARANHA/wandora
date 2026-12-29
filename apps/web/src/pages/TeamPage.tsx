@@ -73,7 +73,7 @@ export function TeamPage() {
         { method: 'POST' },
       );
       if (response.status === 403) throw new Error('Seu acesso não permite ativar funcionários nesta empresa.');
-      if (response.status === 409) throw new Error('A ativação precisa ser reconciliada antes de tentar novamente.');
+      if (response.status === 409) throw new Error('A ativação precisa ser conferida antes de tentar novamente.');
       if (response.status === 503) throw new Error('A ativação está temporariamente indisponível.');
       if (!response.ok) throw new Error('Não foi possível ativar este funcionário agora.');
       return await response.json() as { employee: DigitalEmployee };
@@ -333,8 +333,8 @@ function EmployeeProfile({
           <div className="wandora-mono text-[9px] font-black text-white/45">nível de autonomia · real hoje</div>
           <h3 className="wandora-display m-0 mt-3 text-4xl text-white">COM SUPERVISÃO.</h3>
           <p className="m-0 mt-3 text-sm leading-6 text-white/65">
-            Este é o único nível de autonomia atualmente exposto pelo contrato da Wandora para {employee.name}. Outros
-            níveis do protótipo não aparecem como opções até existir política e contrato canônico para sustentá-los.
+            Este é o único nível de autonomia disponível hoje para {employee.name}. Outros níveis não aparecem como
+            opções até existirem regras e política aprovadas para sustentá-los.
           </p>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-3">

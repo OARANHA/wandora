@@ -235,9 +235,9 @@ if (approvalsPage.includes('items: [], unavailable: true')) throw new Error('app
 
 function userVisibleCopy(source) {
   const copy = [];
-  const literal = /'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"/g;
+  const literal = /'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g;
   for (const match of source.matchAll(literal)) {
-    const value = match[1] ?? match[2] ?? '';
+    const value = match[1] ?? match[2] ?? match[3] ?? '';
     if (/[A-Za-zÀ-ÿ]/.test(value) && (/\s/.test(value) || /[À-ÿ]/.test(value))) copy.push(value);
   }
   for (const match of source.matchAll(/>([^<>{}]+)</g)) {
@@ -260,6 +260,108 @@ for (const fragment of [
   'Aprovar grava a alteração no CRM uma única vez.',
 ]) {
   if (!approvalsPage.includes(fragment)) throw new Error(`approvals_page_plain_language_copy_missing:${fragment}`);
+}
+
+const plainCopyFiles = {
+  'ApprovalsPage.tsx': 'src/pages/ApprovalsPage.tsx',
+  'CompanyPage.tsx': 'src/pages/CompanyPage.tsx',
+  'OfficePage.tsx': 'src/pages/OfficePage.tsx',
+  'WorkPage.tsx': 'src/pages/WorkPage.tsx',
+  'StartPage.tsx': 'src/pages/StartPage.tsx',
+  'TeamPage.tsx': 'src/pages/TeamPage.tsx',
+  'ConversationsPage.tsx': 'src/pages/ConversationsPage.tsx',
+  'DigitalEmployeeDevelopmentPanel.tsx': 'src/components/DigitalEmployeeDevelopmentPanel.tsx',
+  'TeachEmployeeFromWork.tsx': 'src/components/TeachEmployeeFromWork.tsx',
+  'DigitalEmployeeWorkPanel.tsx': 'src/components/DigitalEmployeeWorkPanel.tsx',
+  'customerGroundingOperation.ts': 'src/customerGroundingOperation.ts',
+  'customerWorkOperation.ts': 'src/customerWorkOperation.ts',
+};
+const plainCopySource = {};
+for (const [label, path] of Object.entries(plainCopyFiles)) {
+  plainCopySource[label] = await readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+}
+
+const jargonInOwnerCopy = /\b(paperclip|mastra|owner|admin|canônic[oa]s?|reconcilia\w*|modelo|provedor|servidor|core|plugin|token|llm)\b/i;
+for (const [label, source] of Object.entries(plainCopySource)) {
+  for (const copy of userVisibleCopy(source)) {
+    const hit = jargonInOwnerCopy.exec(copy);
+    if (hit) {
+      throw new Error(`owner_screen_jargon_leaked:${label}:${hit[0]}:${copy.trim().slice(0, 80)}`);
+    }
+  }
+}
+
+const requiredPlainCopy = {
+  'CompanyPage.tsx': [
+    'nada que a assistente propuser vira regra oficial sozinho.',
+  ],
+  'customerGroundingOperation.ts': [
+    'precisa ser conferido com segurança.',
+  ],
+  'OfficePage.tsx': [
+    'O fluxo deste vínculo já está desenhado e testado em modo simulado, sem envio real.',
+    'conexão real com o WhatsApp',
+  ],
+  'WorkPage.tsx': [
+    'Somente o dono ou administrador pode enviar respostas nesta versão.',
+    'A confirmação anterior não vale mais. Atualize Trabalho e revise novamente.',
+    'Atualize Trabalho para carregar a confirmação antes de enviar.',
+    'confirmação final com o destinatário e o texto exatos.',
+    'Confira o destinatário e a mensagem exatos.',
+    'até o envio anterior ser conferido com segurança.',
+  ],
+  'StartPage.tsx': [
+    'Somente o dono ou administrador pode contratar um funcionário digital.',
+    'Somente o dono ou administrador pode contratar um funcionário digital para',
+  ],
+  'ApprovalsPage.tsx': [
+    'Somente o dono ou administrador pode decidir aprovações nesta empresa.',
+    'A confirmação anterior não vale mais. Atualize a fila e revise novamente.',
+    'até o envio anterior ser conferido com segurança.',
+    'ELUS360 · {item.toolLabel}',
+  ],
+  'TeamPage.tsx': [
+    'A ativação precisa ser conferida antes de tentar novamente.',
+    'regras e política aprovadas para sustentá-los.',
+  ],
+  'DigitalEmployeeDevelopmentPanel.tsx': [
+    'Somente o dono ou administrador pode desenvolver esta funcionária.',
+    'Esta alteração precisa ser conferida antes de uma nova tentativa.',
+  ],
+  'TeachEmployeeFromWork.tsx': [
+    'Somente o dono ou administrador pode aprovar um aprendizado.',
+    'Esta aprovação precisa ser conferida antes de uma nova tentativa.',
+  ],
+  'DigitalEmployeeWorkPanel.tsx': [
+    'para conferir o resultado com segurança.',
+    'Este trabalho precisa ser conferido. Não crie outra solicitação;',
+  ],
+  'customerWorkOperation.ts': [
+    'está inválida e precisa ser conferida com segurança.',
+  ],
+  'ConversationsPage.tsx': [
+    'As conversas registradas da empresa aparecerão aqui quando existirem.',
+    'Esta visão mostra apenas as 100 mensagens mais recentes.',
+    'Quando houver mensagens nesta conversa, elas aparecerão aqui.',
+    'sem depender de outra ferramenta de mensagens',
+    'Veja as conversas registradas da empresa',
+  ],
+};
+for (const [label, fragments] of Object.entries(requiredPlainCopy)) {
+  const source = plainCopySource[label];
+  for (const fragment of fragments) {
+    if (!source.includes(fragment)) throw new Error(`owner_screen_plain_copy_missing:${label}:${fragment}`);
+  }
+}
+
+if (!plainCopySource['ApprovalsPage.tsx'].includes("source: 'paperclip'")) {
+  throw new Error('approvals_internal_source_identifier_changed');
+}
+if (!plainCopySource['StartPage.tsx'].includes("activeOrganization.role !== 'owner' && activeOrganization.role !== 'admin'")) {
+  throw new Error('start_page_role_identifier_changed');
+}
+if (!plainCopySource['TeamPage.tsx'].includes("hire?.state === 'reconciliation-required'")) {
+  throw new Error('team_page_internal_state_identifier_changed');
 }
 
 console.log('WANDORA_WEB_APPROVALS_WORK_HONESTY_V1_OK');

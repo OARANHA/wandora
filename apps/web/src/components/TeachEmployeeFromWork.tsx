@@ -61,9 +61,9 @@ export function TeachEmployeeFromWork({
 
       const payload = await response.json().catch(() => null) as { error?: string; entry?: { id: string } } | null;
       if (response.status === 400) throw new Error('Revise o aprendizado antes de salvar.');
-      if (response.status === 403) throw new Error('Somente owner ou admin pode aprovar um aprendizado.');
+      if (response.status === 403) throw new Error('Somente o dono ou administrador pode aprovar um aprendizado.');
       if (response.status === 404) throw new Error('A funcionária ou este contrato de desenvolvimento não está disponível.');
-      if (response.status === 409) throw new Error('Esta aprovação precisa ser reconciliada antes de uma nova tentativa.');
+      if (response.status === 409) throw new Error('Esta aprovação precisa ser conferida antes de uma nova tentativa.');
       if (!response.ok || !payload?.entry?.id) throw new Error('Não foi possível guardar este aprendizado agora.');
       return payload.entry;
     },

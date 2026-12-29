@@ -201,7 +201,7 @@ export function ConversationsPage() {
               </span>
               <p className="m-0 mt-4 text-sm font-black">Nenhuma conversa ainda</p>
               <p className="m-0 mt-1 max-w-xs text-xs leading-5 text-[#09090b]/45">
-                As conversas canônicas da empresa aparecerão aqui quando existirem.
+                As conversas registradas da empresa aparecerão aqui quando existirem.
               </p>
             </div>
           ) : !filtered.length ? (
@@ -270,7 +270,7 @@ export function ConversationsPage() {
                     </span>
                     <div>
                       <div className="wandora-mono text-[9px] font-black text-[#09090b]/40">
-                        conversa canônica
+                        conversa registrada
                       </div>
                       <h2 className="wandora-display m-0 mt-1 text-3xl">
                         {selected.contact.label}
@@ -317,7 +317,7 @@ export function ConversationsPage() {
                 <div className="mt-6 flex min-h-0 flex-1 flex-col">
                   {detailQuery.data.hasEarlierMessages ? (
                     <div className="mb-4 rounded-2xl border-2 border-[#09090b] bg-[#fdd030] px-4 py-3 text-xs font-bold leading-5">
-                      Esta conversa possui mensagens anteriores. Esta visão mostra apenas as 100 mensagens canônicas mais recentes.
+                      Esta conversa possui mensagens anteriores. Esta visão mostra apenas as 100 mensagens mais recentes.
                     </div>
                   ) : null}
 
@@ -326,7 +326,7 @@ export function ConversationsPage() {
                       <Inbox className="size-6 text-[#09090b]/35" />
                       <p className="m-0 mt-3 text-sm font-black">Ainda não há mensagens</p>
                       <p className="m-0 mt-1 text-xs leading-5 text-[#09090b]/45">
-                        Quando houver mensagens canônicas nesta conversa, elas aparecerão aqui.
+                        Quando houver mensagens nesta conversa, elas aparecerão aqui.
                       </p>
                     </div>
                   ) : (
@@ -378,7 +378,7 @@ export function ConversationsPage() {
               </div>
               <h2 className="wandora-display m-0 mt-2 text-4xl">VEJA O CONTEXTO REAL.</h2>
               <p className="m-0 mt-3 max-w-md text-sm leading-6 text-[#09090b]/55">
-                Selecione uma conversa para abrir o histórico recente da empresa sem depender da interface do provedor de mensagens.
+                Selecione uma conversa para abrir o histórico recente da empresa sem depender de outra ferramenta de mensagens.
               </p>
             </div>
           )}
@@ -398,7 +398,7 @@ function PageHeader() {
         CONTEXTO SEM <span className="inline-block rounded-xl bg-[#fdd030] px-2">TROCAR DE PAINEL.</span>
       </h1>
       <p className="m-0 mt-4 max-w-2xl text-[15px] leading-7 text-[#09090b]/60">
-        Veja as conversas canônicas da empresa e o histórico recente que sua equipe já pode usar como contexto. Sem presença inventada, sem takeover e sem envio automático.
+        Veja as conversas registradas da empresa e o histórico recente que sua equipe já pode usar como contexto. Sem presença inventada e sem envio automático.
       </p>
     </section>
   );
