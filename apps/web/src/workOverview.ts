@@ -136,6 +136,28 @@ export async function loadSupervisedWorkOverview(args: {
   return { items, unavailableEmployees };
 }
 
+export type VisibleWorkList<T> = {
+  visible: T[];
+  total: number;
+  capped: boolean;
+  hiddenCount: number;
+};
+
+/**
+ * Corta a lista de trabalhos na exibição sem esconder o corte: o chamador
+ * deve avisar quando `capped` for verdadeiro, em vez de apresentar o total
+ * filtrado como se todos estivessem na tela.
+ */
+export function visibleWorkList<T>(items: T[], limit = 50): VisibleWorkList<T> {
+  const visible = items.slice(0, limit);
+  return {
+    visible,
+    total: items.length,
+    capped: items.length > limit,
+    hiddenCount: Math.max(0, items.length - limit),
+  };
+}
+
 export type SupervisedWorkCounts = {
   authoritative: boolean;
   running: number | null;

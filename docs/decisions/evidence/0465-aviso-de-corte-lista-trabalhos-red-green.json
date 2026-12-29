@@ -1,0 +1,74 @@
+{
+  "adr": "0465",
+  "base_sha": "023e985ac6ff6793a712bdcfa083e4a0f5d63c38",
+  "host": "OpenBot (fora da VPS Wandora)",
+  "node": "v22.23.2",
+  "files": [
+    "apps/web/src/workOverview.ts",
+    "apps/web/src/pages/WorkPage.tsx",
+    "apps/web/scripts/verify-work-list-limit-honesty-v1.mjs",
+    "apps/web/package.json",
+    "docs/decisions/0465-aviso-de-corte-na-lista-de-trabalhos-v1.md",
+    "docs/decisions/evidence/0465-aviso-de-corte-lista-trabalhos-red-green.json"
+  ],
+  "audit_findings": {
+    "trabalho": [
+      "WorkPage.tsx:334 (base) cortava filteredWork.slice(0, 50) sem aviso",
+      "WorkPage.tsx:328 (base) chamava o total filtrado de 'trabalhos visíveis' mesmo com corte",
+      "Core human-read.ts:317 limita a fila de atenção humana a 100 itens sem aviso na tela (não corrigido neste PR)"
+    ],
+    "aprovacoes": [
+      "ApprovalsPage.tsx:246-252 mostra 'NENHUMA APROVAÇÃO PENDENTE.' quando items está vazio mesmo com paperclipUnavailable=true (não corrigido neste PR)",
+      "Core human-send-proposal.ts:364 e paperclip-approvals.ts limitam a fila a 100 itens sem aviso de corte na página (não corrigido neste PR)",
+      "approvalsQueue.ts valida apenas Array.isArray(items), sem validar o formato de cada item (não corrigido neste PR)"
+    ],
+    "conexoes": [
+      "officeConnections.ts e OfficePage.tsx falham fechado em erro/payload inválido/empresa errada/estado desconhecido",
+      "cartões de e-mail, assistente e outros aplicativos têm texto fixo de 'não configurado' mesmo se o contrato evoluir para connected (observação)"
+    ],
+    "minha_funcionaria": [
+      "estado da Ana é consistente entre owner-console e digital-employees; leitura ausente vira 'Não confirmado'",
+      "DashboardPage.tsx:370 mostra 1 + até 3 trabalhos e :411 mostra até 5 aprovações sem avisar que há mais na leitura (observação, não corrigido neste PR)"
+    ]
+  },
+  "red_before_fix": {
+    "command": "node apps/web/scripts/verify-work-list-limit-honesty-v1.mjs (em cópia da base 023e985a)",
+    "exit_code": 1,
+    "error": "Error: visibleWorkList helper must exist in workOverview.ts",
+    "base_work_page_lines": [
+      "WorkPage.tsx:328 {filteredWork.length} ... 'trabalhos visíveis'",
+      "WorkPage.tsx:334 {filteredWork.slice(0, 50).map((item) => ("
+    ]
+  },
+  "green_after_fix": {
+    "targeted_test": {
+      "exit_code": 0,
+      "output": "verify-work-list-limit-honesty-v1: OK"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    "build": {
+      "command": "npm run build",
+      "exit_code": 0,
+      "verifiers_ok": 28,
+      "local_bundle": "dist/assets/index-Id90M880.js",
+      "bundle_terms": {
+        "ELUS360 · ": 1,
+        "Mostrando os 50 trabalhos mais recentes": 1,
+        "trabalhos encontrados": 1,
+        "provedor": 0,
+        "Paperclip": 0,
+        "Mastra": 0,
+        "LLM": 0,
+        "plugin": 0,
+        "modelo": 0
+      }
+    }
+  },
+  "limits": [
+    "sem merge e sem deploy",
+    "clique autenticado do Aranha pendente"
+  ]
+}
