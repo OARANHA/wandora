@@ -20,6 +20,7 @@ import {
   type OwnerConsoleWorkState,
 } from '../ownerConsole';
 import { workResultPlainText } from '../workResultFormat';
+import { OwnerFirstStepsCard } from '../components/OwnerFirstStepsCard';
 
 const roleLabel: Record<'commercial-assistant', string> = {
   'commercial-assistant': 'Assistente comercial',
@@ -212,6 +213,8 @@ export function DashboardPage() {
         <MetricCard icon={BriefcaseBusiness} value={String(recentWork.length)} label="trabalhos recentes" note="registrados pela equipe" tone="white" />
         <MetricCard icon={CheckCircle2} value={String(pendingApprovals.length)} label="aprovações pendentes" note="esperando sua decisão" tone="sun" />
       </section>
+
+      <OwnerFirstStepsCard />
 
       <section className="grid gap-5 xl:grid-cols-[1.1fr_.9fr]">
         <div className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-5 wandora-pop sm:p-6">
