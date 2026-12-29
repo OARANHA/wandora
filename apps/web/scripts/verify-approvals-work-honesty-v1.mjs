@@ -280,6 +280,7 @@ const plainCopyFiles = {
   'auth.ts': 'src/auth.ts',
   'groundingSourceStorage.ts': 'src/groundingSourceStorage.ts',
   'LoginPage.tsx': 'src/pages/LoginPage.tsx',
+  'OwnerFirstStepsCard.tsx': 'src/components/OwnerFirstStepsCard.tsx',
 };
 const plainCopySource = {};
 for (const [label, path] of Object.entries(plainCopyFiles)) {
@@ -366,6 +367,11 @@ const requiredPlainCopy = {
   ],
   'LoginPage.tsx': [
     'Acesso somente para contas liberadas pela Wandora',
+  ],
+  'OwnerFirstStepsCard.tsx': [
+    'O QUE JÁ ESTÁ PRONTO E O QUE FALTA.',
+    'Não foi possível confirmar tudo agora. Nada foi marcado como pronto sem confirmação.',
+    'Esta visão só mostra o que já existe no sistema: não envia, não aprova e não altera nada.',
   ],
 };
 for (const [label, fragments] of Object.entries(requiredPlainCopy)) {
