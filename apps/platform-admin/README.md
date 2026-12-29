@@ -4,6 +4,7 @@ Runtime privado Node.js 22 sem dependências externas.
 
 ## O que entrega
 
+- **Console da empresa (primeiro corte somente leitura)**: nova aba inicial `Console da empresa` na ficha da empresa, agregando em linguagem leiga funcionárias (com auxiliares internos e teto), estado dos canais (e-mail e WhatsApp, sem envio real), aprovações pendentes (financeiro marcado para o Aranha), pacotes/plugins ativos e uso. A visão é derivada em `src/company-console.mjs` e anexada como `companyConsole` na resposta existente de `GET /internal/v1/platform/office`; sem rota nova, sem escrita, sem botão de ação e sem alterar `Ask first`, aprovações ou envio. ADR 0450.
 - **Leitura leiga (PR 3)**: conteúdo em largura total, textos secundários com contraste maior, logo com `W` e avatar de empresa com iniciais, códigos internos (prefixo e ID da empresa) recolhidos em `Código interno`, termos técnicos traduzidos na tela (`última leitura`, `servidor`, `conexões`, `status`, `administrador`) e nome consistente `Pacotes e plugins`.
 - **Painel de controle**: barra lateral, cabeçalho com a conta do administrador, identidade visual da Wandora (papel #F8F4E8, tinta #09090B, ácido #D2E823), login em memória e formulário de login oculto após autenticar.
 - **Empresas**: busca, filtro por saúde/pacote/status, ordenação, visão em tabela ou grade e semáforo de saúde com motivos.
@@ -27,7 +28,7 @@ Runtime privado Node.js 22 sem dependências externas.
 - `POST /internal/v1/platform/auth/login`
 - `GET /internal/v1/platform/session`
 - `GET /internal/v1/platform/clients`
-- `GET /internal/v1/platform/office` (snapshot + billing + alerts + disk + refresh + allowedModels)
+- `GET /internal/v1/platform/office` (snapshot + billing + alerts + disk + refresh + allowedModels + `companyConsole` derivado somente leitura por empresa)
 - `GET /internal/v1/platform/audit?limit=200`
 - `POST /internal/v1/platform/refresh`
 - `POST /internal/v1/platform/actions/company-status`

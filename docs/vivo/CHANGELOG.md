@@ -77,6 +77,7 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 | O que muda | Evidência | Observação |
 |---|---|---|
 | Itens 4, 5, 6 e 11 da inspeção do Aranha (datas/linguagem de status, atalhos e demais achados visuais) seguem pendentes de print/build do Aranha; não houve correção nem suposição de causa. | Inspeção do Aranha em 28/12 | Aguardando print/build autenticado para diagnóstico factual. |
+| **Console da empresa (primeiro corte, somente leitura)** no Escritório: nova aba inicial na ficha da empresa reunindo funcionárias, canais (estado), aprovações pendentes, pacotes/plugins ativos e uso em linguagem leiga, derivada do snapshot existente na rota `/office`; sem escrita, sem envio real e com `Ask first` intacto. Ainda não está em produção. | ADR 0450; PR em revisão com testes e CI no head exato | Em revisão, sem merge e sem deploy. |
 
 ## Em desenho / não iniciado
 

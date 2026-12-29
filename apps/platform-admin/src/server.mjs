@@ -11,6 +11,7 @@ import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
 import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
 import { appendAudit, buildServiceAuditEntry, readAudit } from './audit.mjs';
 import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
+import { buildCompanyConsole } from './company-console.mjs';
 import { NICHE_CATALOG_REFERENCE, NICHE_PACKAGES, evaluateCompanyNichePackages } from './niche-packages.mjs';
 import { readPackageAssignments } from './package-store.mjs';
 
@@ -478,14 +479,14 @@ const ADMIN_PAGE = `<!doctype html>
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
     plugins: [], packages: [], catalogReference: null, packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
     nichePackages: [], nicheCatalogReference: null, nicheCapacities: {},
-    allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null, companyTab: 'overview', employeeId: null,
+    allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null, companyTab: 'console', employeeId: null,
     query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
     busy: false, accessToken: null, operatorEmail: null, pollTimer: null
   };
   var pageMeta = {
     overview: ['Visão geral', 'Situação do escritório, empresas e alertas em tempo quase real.'],
     companies: ['Empresas', 'Busque, filtre e ordene as empresas do escritório.'],
-    company: ['Ficha da empresa', 'Visão geral, pessoas, canais, conexões e histórico desta empresa.'],
+    company: ['Ficha da empresa', 'Console da empresa somente leitura, visão geral, pessoas, canais, conexões e histórico.'],
     employee: ['Ficha do funcionário', 'Quem é, o que pode fazer, modelo, custo, atividade e auxiliares internos.'],
     plugins: ['Pacotes e plugins', 'Lista curada de ferramentas: ícones, risco por item, estado por empresa e exclusões por risco.'],
     finance: ['Financeiro', 'Stripe em modo teste: pagamentos, atrasos, próxima cobrança e receita do mês.'],
@@ -1064,7 +1065,7 @@ const ADMIN_PAGE = `<!doctype html>
   function openCompany(companyId, tab) {
     state.companyId = companyId;
     state.employeeId = null;
-    state.companyTab = tab || 'overview';
+    state.companyTab = tab || 'console';
     showPage('company');
   }
 
@@ -1076,6 +1077,7 @@ const ADMIN_PAGE = `<!doctype html>
 
   function renderCompanyTabs(company, activeTab) {
     var tabs = [
+      { key: 'console', label: 'Console da empresa' },
       { key: 'overview', label: 'Visão geral' },
       { key: 'people', label: 'Pessoas', count: company.agents.length },
       { key: 'channels', label: 'Canais' },
@@ -1319,6 +1321,158 @@ const ADMIN_PAGE = `<!doctype html>
     sheet.appendChild(activity);
 
     return sheet;
+  }
+
+  function renderCompanyConsole(company) {
+    var wrap = el('div', '');
+    wrap.setAttribute('data-company-console', company.id);
+    var view = company && company.companyConsole ? company.companyConsole : null;
+    if (!view) {
+      var missing = el('section', 'panel');
+      missing.appendChild(el('div', 'empty', 'Console da empresa indisponível nesta leitura.'));
+      wrap.appendChild(missing);
+      return wrap;
+    }
+
+    var intro = el('section', 'panel');
+    var ih = el('div', 'panel-head');
+    var it = el('div');
+    it.appendChild(el('h2', '', view.title || 'Console da empresa (somente leitura)'));
+    it.appendChild(el('p', '', view.intro || ''));
+    ih.appendChild(it);
+    ih.appendChild(el('span', 'badge outline', 'somente leitura'));
+    intro.appendChild(ih);
+    wrap.appendChild(intro);
+
+    var employeesBlock = el('section', 'panel');
+    employeesBlock.setAttribute('data-console-block', 'employees');
+    var eHead = el('div', 'panel-head');
+    var eTitle = el('div');
+    eTitle.appendChild(el('h2', '', 'Funcionárias'));
+    eTitle.appendChild(el('p', '', view.employees.note || ''));
+    eHead.appendChild(eTitle);
+    eHead.appendChild(el('span', 'badge outline', countWord(view.employees.total || 0, 'funcionária', 'funcionárias')));
+    employeesBlock.appendChild(eHead);
+    if (!view.employees.items.length) {
+      employeesBlock.appendChild(el('div', 'empty', 'Nenhuma funcionária informada nesta leitura.'));
+    }
+    view.employees.items.forEach(function (item) {
+      var row = el('div', 'connector-row');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', item.name + ' · ' + item.role));
+      var bits = [];
+      if (item.usageLabel) bits.push(item.usageLabel);
+      if (item.costLabel) bits.push(item.costLabel);
+      if (item.auxiliariesCount !== null && item.auxiliariesCount !== undefined) {
+        bits.push(countWord(item.auxiliariesCount, 'auxiliar interno', 'auxiliares internos') + (item.overCap ? ' (acima do teto)' : ''));
+      }
+      info.appendChild(el('div', 'cell-sub', bits.join(' · ')));
+      row.appendChild(info);
+      row.appendChild(statusPill(item.status, item.statusLabel));
+      employeesBlock.appendChild(row);
+    });
+    wrap.appendChild(employeesBlock);
+
+    var channelsBlock = el('section', 'panel');
+    channelsBlock.setAttribute('data-console-block', 'channels');
+    var cHead = el('div', 'panel-head');
+    var cTitle = el('div');
+    cTitle.appendChild(el('h2', '', 'Canais de atendimento'));
+    cTitle.appendChild(el('p', '', view.channels.note || ''));
+    cHead.appendChild(cTitle);
+    cHead.appendChild(el('span', 'badge outline', view.channels.realSendLabel || 'Envio real: desligado'));
+    channelsBlock.appendChild(cHead);
+    view.channels.items.forEach(function (channel) {
+      var row = el('div', 'connector-row');
+      row.setAttribute('data-console-channel', channel.key);
+      row.setAttribute('data-console-channel-state', channel.state);
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', channel.title));
+      info.appendChild(el('div', 'cell-sub', channel.detail));
+      row.appendChild(info);
+      var stateClass = channel.state === 'simulated' ? 'yellow' : channel.state === 'unreadable' ? 'red' : 'outline';
+      row.appendChild(el('span', 'badge ' + stateClass, channel.stateLabel));
+      channelsBlock.appendChild(row);
+    });
+    channelsBlock.appendChild(el('div', 'small muted', 'Nenhum envio real acontece por esta visão.'));
+    wrap.appendChild(channelsBlock);
+
+    var approvalsBlock = el('section', 'panel');
+    approvalsBlock.setAttribute('data-console-block', 'approvals');
+    var aHead = el('div', 'panel-head');
+    var aTitle = el('div');
+    aTitle.appendChild(el('h2', '', 'Aprovações pendentes'));
+    aTitle.appendChild(el('p', '', view.approvals.note || ''));
+    aHead.appendChild(aTitle);
+    aHead.appendChild(el('span', 'badge ' + (view.approvals.count ? 'yellow' : 'outline'), countWord(view.approvals.count || 0, 'pendente', 'pendentes')));
+    approvalsBlock.appendChild(aHead);
+    if (!view.approvals.items.length) {
+      approvalsBlock.appendChild(el('div', 'empty', 'Nenhuma aprovação pendente nesta leitura.'));
+    }
+    view.approvals.items.forEach(function (approval) {
+      var row = el('div', 'connector-row');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', approval.title));
+      if (approval.financial) info.appendChild(el('div', 'cell-sub', 'Aprovação financeira sempre exige confirmação do Aranha.'));
+      row.appendChild(info);
+      row.appendChild(el('span', 'badge ' + (approval.financial ? 'red' : 'yellow'), approval.decisionLabel));
+      approvalsBlock.appendChild(row);
+    });
+    if (view.approvals.askFirstTools !== null && view.approvals.askFirstTools !== undefined) {
+      approvalsBlock.appendChild(el('div', 'small muted', countWord(view.approvals.askFirstTools, 'ferramenta pede', 'ferramentas pedem') + ' aprovação antes de escrever nesta leitura.'));
+    }
+    wrap.appendChild(approvalsBlock);
+
+    var packagesBlock = el('section', 'panel');
+    packagesBlock.setAttribute('data-console-block', 'packages');
+    var pHead = el('div', 'panel-head');
+    var pTitle = el('div');
+    pTitle.appendChild(el('h2', '', 'Pacotes e plugins ativos'));
+    pTitle.appendChild(el('p', '', view.packagesPlugins.note || ''));
+    pHead.appendChild(pTitle);
+    packagesBlock.appendChild(pHead);
+    var pkgRow = el('div', 'connector-row');
+    var pkgInfo = el('div', '');
+    pkgInfo.appendChild(el('div', 'cell-main', 'Pacotes'));
+    pkgInfo.appendChild(el('div', 'cell-sub', view.packagesPlugins.packages.length ? view.packagesPlugins.packages.join(' · ') : 'Nenhum pacote registrado nesta leitura.'));
+    pkgRow.appendChild(pkgInfo);
+    packagesBlock.appendChild(pkgRow);
+    var pluginRow = el('div', 'connector-row');
+    var pluginInfo = el('div', '');
+    pluginInfo.appendChild(el('div', 'cell-main', 'Plugins ligados'));
+    pluginInfo.appendChild(el('div', 'cell-sub', view.packagesPlugins.activePlugins.length ? view.packagesPlugins.activePlugins.join(' · ') : 'Nenhum plugin ligado nesta leitura.'));
+    pluginRow.appendChild(pluginInfo);
+    packagesBlock.appendChild(pluginRow);
+    if (view.packagesPlugins.activeConnections.length) {
+      var connRow = el('div', 'connector-row');
+      var connInfo = el('div', '');
+      connInfo.appendChild(el('div', 'cell-main', 'Outras conexões ligadas'));
+      connInfo.appendChild(el('div', 'cell-sub', view.packagesPlugins.activeConnections.join(' · ')));
+      connRow.appendChild(connInfo);
+      packagesBlock.appendChild(connRow);
+    }
+    wrap.appendChild(packagesBlock);
+
+    var usageBlock = el('section', 'panel');
+    usageBlock.setAttribute('data-console-block', 'usage');
+    var uHead = el('div', 'panel-head');
+    var uTitle = el('div');
+    uTitle.appendChild(el('h2', '', 'Uso'));
+    uTitle.appendChild(el('p', '', view.usage.note || ''));
+    uHead.appendChild(uTitle);
+    usageBlock.appendChild(uHead);
+    [['Consumo', view.usage.tokensLabel], ['Custo', view.usage.costLabel], ['Trabalhos', view.usage.tasksLabel]].forEach(function (pair) {
+      var row = el('div', 'connector-row');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', pair[0]));
+      info.appendChild(el('div', 'cell-sub', pair[1] || 'não informado'));
+      row.appendChild(info);
+      usageBlock.appendChild(row);
+    });
+    if (view.usage.unpricedLabel) usageBlock.appendChild(el('div', 'small muted', view.usage.unpricedLabel));
+    wrap.appendChild(usageBlock);
+
+    return wrap;
   }
 
   function renderCompanyChannels(company) {
@@ -2181,8 +2335,12 @@ const ADMIN_PAGE = `<!doctype html>
       root.appendChild(testBanner);
     }
 
-    var activeTab = state.companyTab || 'overview';
+    var activeTab = state.companyTab || 'console';
     root.appendChild(renderCompanyTabs(company, activeTab));
+
+    if (activeTab === 'console') {
+      root.appendChild(renderCompanyConsole(company));
+    }
 
     if (activeTab === 'overview') {
     var kpis = el('div', 'grid kpis');
@@ -3142,8 +3300,13 @@ export function createPlatformAdminServer(config, options = {}) {
         company.id,
         evaluateCompanyNichePackages({ company, packageAssignments }),
       ]));
+      const companies = data.companies.map((company) => ({
+        ...company,
+        companyConsole: buildCompanyConsole(company),
+      }));
       json(response, 200, {
         ...data,
+        companies,
         plugins: data.plugins ?? [],
         packages: PACKAGES,
         catalogReference: CATALOG_REFERENCE,

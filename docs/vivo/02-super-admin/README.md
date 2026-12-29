@@ -32,6 +32,8 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 
 ## Em revisão
 
+- **Console da empresa (primeiro corte, somente leitura)** (ADR 0450, PR em revisão, sem merge/deploy): nova aba inicial da ficha da empresa reunindo funcionárias, canais (estado), aprovações pendentes, pacotes/plugins ativos e uso em linguagem leiga; derivada do snapshot existente na rota `/office`, sem rota de escrita, sem envio real e sem alterar `Ask first`.
+
 - Itens 4, 5, 6 e 11 da inspeção do Aranha seguem pendentes de print/build do Aranha; sem causa raiz afirmada.
 - A reconciliação histórica do journal ELUS360 (ADR 0446, PR #451) foi mergeada e aplicada em 28/12 21:06 UTC (ver seção acima).
 - **Permissões de setores internos no Paperclip (parcial)**: Vendas e General ficaram sem criação de agentes e sem grant explícito de atribuição de tarefas; o Escritório mostra "Não pode criar outros agentes" e sinaliza que a atribuição de tarefas ainda é efetiva pela regra padrão do Paperclip (`simple_default`), pendente de patch upstream/decisão de vínculo. Ver ADR 0436.
