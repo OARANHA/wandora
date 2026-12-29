@@ -1,6 +1,6 @@
 # ADR 0452 — Histórico de auditoria por empresa no Escritório (somente leitura, fail-closed)
 
-- Status: **EM REVISÃO (PR aberto; sem merge e sem deploy)**
+- Status: **IMPLANTADO** — PR #466 mergeado em `3f9aeafb`; deploy 29/12 03:04 UTC em `wandora/platform-admin:office-v9-3f9aeafbfe1c` (backup `/opt/wandora/backups/deploy-0300-20261229T030407Z`, rollback `office-v8-e57c8b5f384d`).
 - Data: 2026-12-29
 - Base: `main` `e57c8b5f384d5d570b2b78f33a86137987657eb4` (pós-#465, `office-v8-e57c8b5f384d`)
 - Estende: ADR 0451 (checklist de implantação), ADR 0450 (console único da empresa), ADR 0449 (service token somente leitura)
