@@ -1,0 +1,26 @@
+{
+  "adr": "0466",
+  "date": "2026-12-29",
+  "baseMain": "8759fbe1",
+  "branch": "feat/onboarding-guia-dono-v1",
+  "executedOn": "maquina do Aranha (DESKTOP-7EG69U5), clone E:\\laboratorios\\wandora",
+  "node": "v24.6.0",
+  "npm": "10.9.3",
+  "diskBeforeCleanupFreeGb": { "C": 4.5, "D": 3.4, "E": 50.3 },
+  "diskAfterSafeTempCleanupFreeGb": { "C": 9.7, "D": 3.4, "E": 50.3 },
+  "safeCleanup": "temporarios com mais de 2 dias em C:, 870 itens, 5.27 GB, excluindo arquivos em uso",
+  "checks": {
+    "node scripts/verify-owner-onboarding-v1.mjs": "OK",
+    "npm run typecheck": "exit 0",
+    "npm run build": "exit 0 (tsc + 23 verificadores + vite build)",
+    "git diff --check": "exit 0"
+  },
+  "bundleAsset": "dist/assets/index-3Pws8m-Z.js",
+  "limits": [
+    "sem merge e sem deploy",
+    "sem escrita em banco, Paperclip, Core ou Stripe",
+    "sem rota nova de API e sem alteracao de nginx",
+    "sem conexao WhatsApp real, sem provedor, sem envio real e sem gasto",
+    "contrato de plano/valor segue honesto: valor nao aparece no painel (ADR 0444)"
+  ]
+}

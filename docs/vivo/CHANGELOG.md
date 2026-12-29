@@ -117,3 +117,7 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 ## Base de produção reconciliada
 
 A base de produção e as pendências de reconciliação ficam em [04-engenharia/README.md](04-engenharia/README.md).
+
+### Onboarding guiado do dono — primeira fatia (29/12, Em revisão)
+
+O PR do ADR 0466 está **em revisão**, sem merge e sem deploy: cria a rota protegida `/onboarding` em tela cheia, na identidade visual da Wandora, com os cinco passos visíveis e progresso ("Etapa 1 de 5 · Conheça a Ana"), reaproveitando a lógica de indicador do onboarding do ELUS360. Esta primeira fatia entrega o passo 1 (boas-vindas da Ana) somente leitura, a partir da mesma leitura `owner-console` que o painel já usa: nome e estado da Ana, o que ela faz, o que não faz sem o dono, bloco de plano honesto (sem valor inventado e sem teste grátis) e os combinados de confiança (dados não vendidos/LGPD, cancelar fácil, número continua do dono, conversas antigas não vêm junto). Tem **Fazer depois** (volta ao painel sem gravar), **Falar com gente** (site público da Wandora) e o link **Começar pelo início** no cartão de primeiros passos. Ler falhou vira estado honesto com nova tentativa; nada é presumido. Nenhuma escrita, rota de API, nginx, migração, provedor, conexão real ou envio; o nome ELUS360 não aparece para o cliente. WhatsApp segue como passo obrigatório do desenho, mas não construído nesta fatia (sem provedor real). O clique autenticado do Aranha segue **PENDENTE**.
