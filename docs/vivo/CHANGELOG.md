@@ -80,6 +80,7 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 
 | O que muda | Evidência | Observação |
 |---|---|---|
+| **Curadoria do catálogo Paperclip por nicho (ADR 0455)**: relação por elétrica/serviços, loja/comércio e clínica + plugin ELUS360 conferida no catálogo ao vivo em 29/12 (`v2026.1221.0`, commit `f5ed6c4`, 101 apps + 1 plugin = 102). Cada item mostra se existe no catálogo ao vivo, risco leitura/escrita, o que o Escritório liga/desliga por empresa e o que depende do Aranha (custo, OAuth de terceiro, verificação de provedor). `whatsapp` e `shopify-admin` aparecem como **PENDENTE/não encontrado**, nunca disponíveis. Sem ativar nada, sem merge e sem deploy. | ADR 0455; `docs/decisions/evidence/0455-catalog-live-verification.json` | PR aberto para revisão; nada foi alterado no Paperclip, schema, migração 021, policy ELUS360, Stripe, VPS ou Portainer. |
 | Itens 4, 5, 6 e 11 da inspeção do Aranha (datas/linguagem de status, atalhos e demais achados visuais) seguem pendentes de print/build do Aranha; não houve correção nem suposição de causa. | Inspeção do Aranha em 28/12 | Aguardando print/build autenticado para diagnóstico factual. |
 
 ## Em desenho / não iniciado
