@@ -28,6 +28,11 @@ export type FirstStepsEmployee = {
   workAvailable: boolean;
 };
 
+export type FirstStepsApprovalCount =
+  | { kind: 'confirmado'; count: number }
+  | { kind: 'parcial'; min: number }
+  | { kind: 'nao-confirmado' };
+
 export type FirstStepsInput = {
   role: 'owner' | 'admin' | 'member';
   employees: Array<{
@@ -37,6 +42,13 @@ export type FirstStepsInput = {
     mailbox: { state: 'not-configured' | 'simulated' | 'unavailable' | 'connected'; address: string | null };
   }> | null;
   pendingApprovalsCount: number | null;
+  /**
+   * Contagem da fila real de aprovações (mesma leitura de GET /approvals usada
+   * pelo resumo do dia). Quando presente, prevalece sobre pendingApprovalsCount:
+   * lista no limite vira "N ou mais"; fonte de escrita indisponível ou leitura
+   * ausente vira "Não confirmado", nunca zero.
+   */
+  pendingApprovals?: FirstStepsApprovalCount | null;
   profile: FirstStepsProfileState;
   officeConnections: {
     state: 'ready' | 'unavailable';
@@ -405,7 +417,12 @@ export function buildOwnerFirstSteps(input: FirstStepsInput): FirstStepsResult {
   }
 
   // 7. Aprovações pendentes
-  if (input.pendingApprovalsCount === null) {
+  const approvalsCount: FirstStepsApprovalCount | null = input.pendingApprovals !== undefined
+    ? input.pendingApprovals
+    : input.pendingApprovalsCount === null
+      ? null
+      : { kind: 'confirmado', count: input.pendingApprovalsCount };
+  if (approvalsCount === null || approvalsCount.kind === 'nao-confirmado') {
     steps.push({
       key: 'pending-approvals',
       title: 'Aprovações pendentes',
@@ -414,12 +431,21 @@ export function buildOwnerFirstSteps(input: FirstStepsInput): FirstStepsResult {
       actionLabel: 'Ver Aprovações',
       actionTo: '/approvals',
     });
-  } else if (input.pendingApprovalsCount > 0) {
+  } else if (approvalsCount.kind === 'parcial') {
     steps.push({
       key: 'pending-approvals',
       title: 'Aprovações pendentes',
       status: 'pendente',
-      detail: `${input.pendingApprovalsCount} ${input.pendingApprovalsCount === 1 ? 'aprovação aguarda' : 'aprovações aguardam'} a sua decisão.`,
+      detail: `${approvalsCount.min} ou mais aprovações aguardam a sua decisão.`,
+      actionLabel: 'Ver Aprovações',
+      actionTo: '/approvals',
+    });
+  } else if (approvalsCount.count > 0) {
+    steps.push({
+      key: 'pending-approvals',
+      title: 'Aprovações pendentes',
+      status: 'pendente',
+      detail: `${approvalsCount.count} ${approvalsCount.count === 1 ? 'aprovação aguarda' : 'aprovações aguardam'} a sua decisão.`,
       actionLabel: 'Ver Aprovações',
       actionTo: '/approvals',
     });

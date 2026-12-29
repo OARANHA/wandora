@@ -54,7 +54,7 @@ export function OwnerDaySummaryCard() {
     recentWork: consoleReady
       ? consoleQuery.data!.recentWork.map((work) => ({ id: work.id, updatedAt: work.updatedAt, state: work.state }))
       : null,
-    pendingApprovals: approvalsReady ? approvalsQuery.data! : null,
+    pendingApprovals: approvalsReady ? approvalsQuery.data!.count : null,
     now: new Date(),
   });
 

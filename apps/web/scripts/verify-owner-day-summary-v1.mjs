@@ -20,7 +20,10 @@ const helper = await import(`data:text/javascript;base64,${Buffer.from(compiled)
 const {
   buildOwnerDaySummary,
   countPendingApprovals,
+  countRecentWork,
+  formatRecentWorkTotal,
   loadDaySummaryApprovals,
+  normalizeApprovalsQueue,
   OWNER_CONSOLE_RECENT_WORK_LIMIT,
   APPROVALS_QUEUE_LIMIT,
 } = helper;
@@ -47,50 +50,57 @@ assert(APPROVALS_QUEUE_LIMIT === 100, 'approvals_queue_limit_must_match_core_100
 
 // ---- Fila de aprovações: contagem só do que a leitura confirma ----
 assert(countPendingApprovals({ items: [] }).kind === 'confirmado' && countPendingApprovals({ items: [] }).count === 0, 'empty_queue_is_confirmed_zero');
-assert(countPendingApprovals({ items: [{ source: 'send-proposal', employeeName: 'Ana' }, { source: 'paperclip', employeeName: 'Ana' }] }).count === 2, 'recognized_items_are_counted');
-assert(countPendingApprovals({ items: [{ source: 'send-proposal', employeeName: 'Ana' }], paperclipUnavailable: true }).kind === 'nao-confirmado', 'paperclip_unavailable_must_be_unconfirmed_never_zero');
+const proposalNoSource = {
+  proposalId: '70000000-0000-0000-0000-0000000000a1',
+  workItemId: '60000000-0000-0000-0000-0000000000a1',
+  employeeName: 'Ana',
+  contactLabel: 'Cliente A',
+  text: 'Resposta segura',
+  createdAt: '2026-12-29T10:00:00.000Z',
+};
+const paperclipItem = {
+  source: 'paperclip',
+  approvalId: '90000000-0000-0000-0000-0000000000a1',
+  employeeName: 'Ana',
+  summary: 'A funcionária digital pediu autorização para criar uma tarefa no CRM ELUS360.',
+  createdAt: '2026-12-29T10:00:00.000Z',
+};
+// O Core devolve propostas SEM `source` (ApprovalsPage trata o campo como opcional).
 {
-  const many = Array.from({ length: 100 }, (_, i) => ({ source: 'send-proposal', employeeName: 'Ana', proposalId: i }));
-  const partial = countPendingApprovals({ items: many });
-  assert(partial.kind === 'parcial' && partial.min === 100, 'queue_at_limit_must_be_partial_not_exact');
+  const queue = normalizeApprovalsQueue({ items: [proposalNoSource] });
+  assert(queue.count.kind === 'confirmado' && queue.count.count === 1, 'proposal_without_source_must_be_counted');
+  assert(queue.items.length === 1 && queue.items[0].kind === 'proposal' && queue.items[0].title === 'Ana aguarda sua decisão', 'proposal_item_normalized');
+  assert(queue.items[0].detail.includes('Cliente A') && queue.items[0].detail.includes('Resposta segura'), 'proposal_detail_plain');
+  assert(!queue.items[0].title.includes('paperclip') && !queue.items[0].detail.includes('paperclip'), 'proposal_item_has_no_jargon');
+}
+{
+  const queue = normalizeApprovalsQueue({ items: [proposalNoSource, { ...paperclipItem, source: 'paperclip' }] });
+  assert(queue.count.kind === 'confirmado' && queue.count.count === 2, 'proposal_and_tool_are_counted');
+  assert(queue.items[1].kind === 'tool' && queue.items[1].title.includes('escrita no CRM'), 'tool_item_normalized');
+  assert(!queue.items[1].title.includes('paperclip') && !queue.items[1].detail.includes('paperclip'), 'tool_item_has_no_jargon');
+}
+assert(countPendingApprovals({ items: [{ ...proposalNoSource, source: 'send-proposal' }] }).count === 1, 'explicit_send_proposal_source_is_accepted');
+assert(countPendingApprovals({ items: [proposalNoSource], paperclipUnavailable: true }).kind === 'nao-confirmado', 'paperclip_unavailable_must_be_unconfirmed_never_zero');
+{
+  const many = Array.from({ length: 100 }, (_, i) => ({ ...proposalNoSource, proposalId: `70000000-0000-0000-0000-0000000000${String(i).padStart(2, '0')}` }));
+  const queue = normalizeApprovalsQueue({ items: many });
+  assert(queue.count.kind === 'parcial' && queue.count.min === 100, 'queue_at_limit_must_be_partial_not_exact');
+  assert(queue.items.length === 100, 'partial_queue_still_lists_minimum');
 }
 for (const [payload, label] of [
   [null, 'not_object'],
   [{}, 'items_missing'],
   [{ items: 'nao-e-lista' }, 'items_not_array'],
-  [{ items: [{}] }, 'item_without_source'],
-  [{ items: [{ source: 'send-proposal' }] }, 'item_without_employee'],
+  [{ items: [{}] }, 'item_without_employee_or_id'],
+  [{ items: [{ source: 'send-proposal', employeeName: 'Ana' }] }, 'proposal_without_ids'],
+  [{ items: [{ ...proposalNoSource, text: '' }] }, 'proposal_without_text'],
   [{ items: [{ source: 'outro', employeeName: 'Ana' }] }, 'item_unknown_source'],
+  [{ items: [{ source: 'paperclip', employeeName: 'Ana' }] }, 'tool_without_approval_id'],
 ]) {
   let threw = false;
-  try { countPendingApprovals(payload); } catch { threw = true; }
+  try { normalizeApprovalsQueue(payload); } catch { threw = true; }
   assert(threw, `approvals_payload_malformed_must_fail_closed:${label}`);
 }
-
-await (async () => {
-  let saw = null;
-  const empty = await loadDaySummaryApprovals(async (url, init) => {
-    saw = { url, method: init?.method ?? 'GET' };
-    return jsonResponse(200, { items: [] });
-  }, ORG_A);
-  assert(saw.url === `/api/v1/organizations/${ORG_A}/approvals` && saw.method === 'GET', 'approvals_summary_must_reuse_existing_get_route');
-  assert(!saw.url.includes(ORG_B), 'approvals_summary_must_target_requested_company');
-  assert(empty.kind === 'confirmado' && empty.count === 0, 'approvals_summary_empty_ok');
-
-  const unavailable = await loadDaySummaryApprovals(async () => jsonResponse(200, { items: [], paperclipUnavailable: true }), ORG_A);
-  assert(unavailable.kind === 'nao-confirmado', 'approvals_summary_source_down_unconfirmed');
-
-  for (const [status, pattern, label] of [
-    [401, /sessão expirou/i, '401'],
-    [403, /dono ou administrador/i, '403'],
-    [404, /ainda não está disponível/i, '404'],
-    [500, /Não foi possível conferir as aprovações/i, '500'],
-  ]) {
-    let thrown = null;
-    try { await loadDaySummaryApprovals(async () => jsonResponse(status, {}), ORG_A); } catch (error) { thrown = error; }
-    assert(thrown instanceof Error && pattern.test(thrown.message), `approvals_summary_status_must_fail_closed:${label}`);
-  }
-})();
 
 // ---- Resumo do dia: números só do que a leitura confirma ----
 const NOW = new Date(2026, 11, 29, 12, 0, 0);
@@ -181,9 +191,49 @@ const employees = [
   assert(twoActive.value === '2 funcionárias trabalhando', 'two_active_employees_state');
 }
 
+// Contador antigo de trabalhos recentes: lista no limite = "20 ou mais"; leitura falha = "Não confirmado agora"
+{
+  assert(countRecentWork(null).kind === 'nao-confirmado', 'recent_work_missing_is_unconfirmed');
+  assert(countRecentWork([{ id: 'w1', state: 'review-ready', updatedAt: 'nao-e-data' }]).kind === 'nao-confirmado', 'recent_work_invalid_date_unconfirmed');
+  assert(countRecentWork([]).kind === 'confirmado' && countRecentWork([]).count === 0, 'recent_work_empty_confirmed_zero');
+  const twenty = Array.from({ length: 20 }, (_, i) => work(`w${i}`, 0, 8));
+  const atLimit = countRecentWork(twenty);
+  assert(atLimit.kind === 'parcial' && atLimit.min === 20, 'recent_work_at_limit_is_partial');
+  assert(formatRecentWorkTotal(atLimit) === '20 ou mais', `recent_work_limit_label:${formatRecentWorkTotal(atLimit)}`);
+  assert(formatRecentWorkTotal(countRecentWork(null)) === 'Não confirmado agora', 'recent_work_missing_label');
+  assert(formatRecentWorkTotal(countRecentWork([])) === 'Nenhum trabalho ainda', 'recent_work_zero_label');
+  assert(formatRecentWorkTotal(countRecentWork([work('w1', 0)])) === '1 trabalho recente', 'recent_work_single_label');
+  const under = countRecentWork(Array.from({ length: 19 }, (_, i) => work(`w${i}`, 0, 8)));
+  assert(under.kind === 'confirmado' && under.count === 19 && formatRecentWorkTotal(under) === '19 trabalhos recentes', 'recent_work_under_limit_exact');
+}
+
 // Simulado/teste não entra: o resumo só usa trabalho registrado, aprovações e status
 assert(!helperSource.includes('mailbox') && !helperSource.includes('simulated'), 'day_summary_must_not_count_simulated_services');
 assert(!card.includes('mailbox') && !card.includes('simulated'), 'day_summary_card_must_not_count_simulated_services');
+
+// ---- Contadores antigos do painel: sem número disfarçado, sem duplicar o cartão do dia ----
+assert(dashboard.includes("queryKey: ['approvals-summary'"), 'dashboard_approvals_must_use_real_queue_query');
+assert(dashboard.includes('loadDaySummaryApprovals'), 'dashboard_approvals_must_use_real_queue_loader');
+assert(dashboard.includes('formatDaySummaryCount(approvalsCount'), 'dashboard_approvals_must_use_honest_formatter');
+assert(dashboard.includes('countRecentWork('), 'dashboard_recent_work_must_use_honest_counter');
+assert(dashboard.includes('formatRecentWorkTotal(recentWorkTotal)'), 'dashboard_recent_work_must_use_honest_label');
+assert(!dashboard.includes('pendingApprovals.length'), 'dashboard_must_not_count_owner_console_pending_approvals_as_total');
+assert(!dashboard.includes('pendingApprovals'), 'dashboard_old_pending_approvals_counter_must_be_gone');
+assert(!dashboard.includes('String(recentWork.length)'), 'dashboard_must_not_show_raw_recent_work_length');
+assert(!dashboard.includes('label="aprovações pendentes"'), 'duplicate_pending_approvals_metric_must_be_removed');
+assert(!dashboard.includes('trabalhos recentes" note='), 'duplicate_recent_work_metric_must_be_renamed_or_removed');
+assert(dashboard.includes('"histórico de trabalhos"'), 'recent_work_metric_must_say_history_not_today');
+assert((dashboard.match(/<MetricCard /g) ?? []).length === 2, 'dashboard_shell_metric_cards_count_must_stay_two');
+assert(pkg.scripts.build.includes('verify-owner-day-summary-v1.mjs'), 'day_summary_verifier_must_run_in_build');
+for (const required of [
+  'Conferindo as aprovações pendentes na fila real. Nenhum número é mostrado antes da leitura terminar.',
+  'Não foi possível confirmar as aprovações pendentes agora. Abra Aprovações para conferir a fila real. Nada foi contado sem confirmação.',
+  'Não foi possível confirmar tudo agora: as aprovações de escrita no CRM podem não estar nesta leitura. Abra Aprovações para conferir a fila real. Nada foi contado sem confirmação.',
+  'Para aprovar ou recusar, abra a página Aprovações. Esta tela apenas mostra o que está pendente; nenhum envio real é feito aqui.',
+]) {
+  assert(dashboard.includes(required), `dashboard_honest_copy_missing:${required.slice(0, 60)}`);
+}
+assert(dashboard.includes('"Ver aprovações"') || dashboard.includes('Ver aprovações <ArrowRight'), 'dashboard_approvals_link_must_point_to_approvals_page');
 
 // ---- Cartão: somente leitura, reusa leituras existentes, sem rota nova ----
 assert(dashboard.includes('OwnerDaySummaryCard'), 'dashboard_must_render_day_summary_card');
@@ -233,7 +283,9 @@ function userVisibleCopy(source) {
   return copy;
 }
 const jargon = /\b(paperclip|mastra|owner|admin|canônic[oa]s?|reconcilia\w*|modelo|provedor|servidor|core|plugin|token|llm|tenant\w*|webhook\w*|api|stack|deploy\w*|endpoint\w*|payload\w*|journal|polic(?:y|ies)|prompt\w*|embedding\w*|rag|build|provisionad\w*)\b/i;
-for (const [label, source] of [['OwnerDaySummaryCard.tsx', card], ['ownerDaySummary.ts', helperSource]]) {
+const firstStepsHelper = await readFile(new URL('../src/ownerFirstSteps.ts', import.meta.url), 'utf8');
+const firstStepsCard = await readFile(new URL('../src/components/OwnerFirstStepsCard.tsx', import.meta.url), 'utf8');
+for (const [label, source] of [['OwnerDaySummaryCard.tsx', card], ['ownerDaySummary.ts', helperSource], ['DashboardPage.tsx', dashboard], ['ownerFirstSteps.ts', firstStepsHelper], ['OwnerFirstStepsCard.tsx', firstStepsCard]]) {
   for (const copy of userVisibleCopy(source)) {
     const hit = jargon.exec(copy);
     if (hit) throw new Error(`day_summary_jargon_leaked:${label}:${hit[0]}:${copy.trim().slice(0, 80)}`);

@@ -22,6 +22,14 @@ import {
 import { workResultPlainText } from '../workResultFormat';
 import { OwnerFirstStepsCard } from '../components/OwnerFirstStepsCard';
 import { OwnerDaySummaryCard } from '../components/OwnerDaySummaryCard';
+import {
+  countRecentWork,
+  formatDaySummaryCount,
+  formatRecentWorkTotal,
+  loadDaySummaryApprovals,
+  type DaySummaryApprovalItem,
+  type DaySummaryApprovalsView,
+} from '../ownerDaySummary';
 
 const roleLabel: Record<'commercial-assistant', string> = {
   'commercial-assistant': 'Assistente comercial',
@@ -102,6 +110,11 @@ export function DashboardPage() {
     enabled: Boolean(activeOrganization),
     queryFn: () => loadOwnerConsole(authFetch, activeOrganization!.id),
   });
+  const approvalsQuery = useQuery({
+    queryKey: ['approvals-summary', activeOrganization?.id],
+    enabled: Boolean(activeOrganization),
+    queryFn: () => loadDaySummaryApprovals(authFetch, activeOrganization!.id),
+  });
 
   if (!activeOrganization) {
     const hasMultiple = (context?.organizations.length ?? 0) > 1;
@@ -163,8 +176,19 @@ export function DashboardPage() {
 
   const employees = data.employees;
   const recentWork = data.recentWork;
-  const pendingApprovals = data.pendingApprovals;
+  const recentWorkTotal = countRecentWork(
+    recentWork.map((work) => ({ id: work.id, updatedAt: work.updatedAt, state: work.state })),
+  );
   const activeEmployees = employees.filter((employee) => employee.status === 'active').length;
+  const approvals: DaySummaryApprovalsView | null = !approvalsQuery.isError && approvalsQuery.data
+    ? approvalsQuery.data
+    : null;
+  const approvalsCount = approvals ? approvals.count : { kind: 'nao-confirmado' as const };
+  const approvalItems: DaySummaryApprovalItem[] = approvals ? approvals.items : [];
+  const approvalsLoading = approvalsQuery.isLoading;
+  const approvalsLabel = approvalsLoading
+    ? 'Conferindo agora'
+    : formatDaySummaryCount(approvalsCount, 'aprovação pendente', 'aprovações pendentes', 'Nenhuma pendente');
   const latestWork = recentWork[0] ?? null;
   const now = new Date();
   const greeting = greetingForHour(now.getHours());
@@ -209,10 +233,9 @@ export function DashboardPage() {
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2">
         <MetricCard icon={UsersRound} value={String(employees.length)} label="funcionárias digitais" note={activeEmployees ? `${activeEmployees} trabalhando agora` : 'ninguém trabalhando agora'} tone="lime" />
-        <MetricCard icon={BriefcaseBusiness} value={String(recentWork.length)} label="trabalhos recentes" note="registrados pela equipe" tone="white" />
-        <MetricCard icon={CheckCircle2} value={String(pendingApprovals.length)} label="aprovações pendentes" note="esperando sua decisão" tone="sun" />
+        <MetricCard icon={BriefcaseBusiness} value={formatRecentWorkTotal(recentWorkTotal)} label="histórico de trabalhos" note="conforme a leitura mais recente do painel" tone="white" />
       </section>
 
       <OwnerDaySummaryCard />
@@ -367,38 +390,47 @@ export function DashboardPage() {
               <h2 className="wandora-display m-0 mt-2 text-[clamp(1.35rem,2vw,1.85rem)] leading-none">O QUE ESPERA VOCÊ.</h2>
             </div>
             <span className="rounded-full border-2 border-[#09090b] bg-[#fdd030] px-3 py-1 text-xs font-black">
-              {pendingApprovals.length}
+              {approvalsLabel}
             </span>
           </div>
 
-          {pendingApprovals.length ? (
+          {approvalsLoading ? (
+            <p className="m-0 mt-4 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm leading-6 text-[#09090b]/55">
+              Conferindo as aprovações pendentes na fila real. Nenhum número é mostrado antes da leitura terminar.
+            </p>
+          ) : !approvals ? (
+            <p className="m-0 mt-4 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm leading-6 text-[#09090b]/55">
+              Não foi possível confirmar as aprovações pendentes agora. Abra Aprovações para conferir a fila real. Nada foi contado sem confirmação.
+            </p>
+          ) : approvals.paperclipUnavailable ? (
+            <p className="m-0 mt-4 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm leading-6 text-[#09090b]/55">
+              Não foi possível confirmar tudo agora: as aprovações de escrita no CRM podem não estar nesta leitura. Abra Aprovações para conferir a fila real. Nada foi contado sem confirmação.
+            </p>
+          ) : approvalItems.length ? (
             <ul className="m-0 mt-4 list-none space-y-3 p-0">
-              {pendingApprovals.slice(0, 5).map((item) => (
-                <li key={item.workItemId} className="rounded-2xl border-2 border-[#09090b]/15 bg-[#f8f4e8] p-4">
+              {approvalItems.slice(0, 5).map((item) => (
+                <li key={item.key} className="rounded-2xl border-2 border-[#09090b]/15 bg-[#f8f4e8] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-sm font-black">{item.employeeName} aguarda sua decisão</div>
-                    <span className="wandora-mono text-[9px] text-[#09090b]/45">{shortDate.format(new Date(item.updatedAt))}</span>
+                    <div className="text-sm font-black">{item.title}</div>
+                    {item.createdAt ? (
+                      <span className="wandora-mono text-[9px] text-[#09090b]/45">{shortDate.format(new Date(item.createdAt))}</span>
+                    ) : null}
                   </div>
-                  <div className="mt-1 text-xs font-bold text-[#09090b]/55">Conversa com {item.contactLabel}</div>
-                  {item.proposalSummary ? (
-                    <p className="m-0 mt-2 text-sm leading-6 text-[#09090b]/65">{item.proposalSummary}</p>
-                  ) : (
-                    <p className="m-0 mt-2 text-xs leading-5 text-[#09090b]/50">Há um trabalho esperando sua decisão.</p>
-                  )}
+                  <p className="m-0 mt-2 text-sm leading-6 text-[#09090b]/65">{item.detail}</p>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="m-0 mt-4 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm text-[#09090b]/55">
+            <p className="m-0 mt-4 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-sm leading-6 text-[#09090b]/55">
               Nenhuma aprovação pendente agora.
             </p>
           )}
 
           <p className="m-0 mt-4 text-xs leading-5 text-[#09090b]/50">
-            Para aprovar ou recusar, abra a página Trabalho. Esta tela apenas mostra o que está pendente; nenhum envio real é feito aqui.
+            Para aprovar ou recusar, abra a página Aprovações. Esta tela apenas mostra o que está pendente; nenhum envio real é feito aqui.
           </p>
-          <Link to="/work" className="mt-3 inline-flex items-center gap-2 text-sm font-black text-[#09090b]">
-            Ver aprovações em Trabalho <ArrowRight className="size-4" />
+          <Link to="/approvals" className="mt-3 inline-flex items-center gap-2 text-sm font-black text-[#09090b]">
+            Ver aprovações <ArrowRight className="size-4" />
           </Link>
         </div>
 
