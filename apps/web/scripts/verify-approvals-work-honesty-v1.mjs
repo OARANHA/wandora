@@ -278,13 +278,15 @@ const plainCopyFiles = {
   'customerGroundingOperation.ts': 'src/customerGroundingOperation.ts',
   'customerWorkOperation.ts': 'src/customerWorkOperation.ts',
   'auth.ts': 'src/auth.ts',
+  'groundingSourceStorage.ts': 'src/groundingSourceStorage.ts',
+  'LoginPage.tsx': 'src/pages/LoginPage.tsx',
 };
 const plainCopySource = {};
 for (const [label, path] of Object.entries(plainCopyFiles)) {
   plainCopySource[label] = await readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 }
 
-const jargonInOwnerCopy = /\b(paperclip|mastra|owner|admin|canônic[oa]s?|reconcilia\w*|modelo|provedor|servidor|core|plugin|token|llm)\b/i;
+const jargonInOwnerCopy = /\b(paperclip|mastra|owner|admin|canônic[oa]s?|reconcilia\w*|modelo|provedor|servidor|core|plugin|token|llm|tenant\w*|webhook\w*|api|stack|deploy\w*|endpoint\w*|payload\w*|journal|polic(?:y|ies)|prompt\w*|embedding\w*|rag|build|provisionad\w*)\b/i;
 for (const [label, source] of Object.entries(plainCopySource)) {
   for (const copy of userVisibleCopy(source)) {
     const hit = jargonInOwnerCopy.exec(copy);
@@ -357,6 +359,13 @@ const requiredPlainCopy = {
   ],
   'auth.ts': [
     'A sessão recebida do serviço de acesso da conta é inválida.',
+    'O acesso à Wandora ainda não foi configurado.',
+  ],
+  'groundingSourceStorage.ts': [
+    'O envio de arquivos ainda não foi configurado.',
+  ],
+  'LoginPage.tsx': [
+    'Acesso somente para contas liberadas pela Wandora',
   ],
 };
 for (const [label, fragments] of Object.entries(requiredPlainCopy)) {

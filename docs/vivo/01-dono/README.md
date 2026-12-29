@@ -63,6 +63,10 @@ O PR do ADR 0458 está **em revisão**, sem merge e sem deploy: troca só a copy
 
 O PR do ADR 0459 está **em revisão**, sem merge e sem deploy: a mensagem de erro visível no login, no convite, na recuperação e na restauração de sessão deixa de dizer `provedor de identidade` e passa a falar em `serviço de acesso da conta`. Nenhum código de erro, fluxo, permissão, envio ou escrita mudou; o teste-guarda de jargão agora cobre `auth.ts` e exige o texto novo. O clique autenticado do Aranha segue **PENDENTE**.
 
+### Varredura final de jargão (29/12, Em revisão)
+
+O PR do ADR 0460 está **em revisão**, sem merge e sem deploy: fecha a série de jargão nas telas do dono trocando só copy visível, `A autenticação da Wandora ainda não foi configurada neste build.` por `O acesso à Wandora ainda não foi configurado.` (`auth.ts`), `O envio de arquivos ainda não está configurado neste build.` por `O envio de arquivos ainda não foi configurado.` (`groundingSourceStorage.ts`, erro de anexo em Empresa) e `Acesso somente para contas provisionadas` por `Acesso somente para contas liberadas pela Wandora` (`LoginPage.tsx`). Nenhuma rota, fluxo, código de erro, permissão, envio ou escrita mudou; o teste-guarda cobre os dois arquivos novos e mais termos. O clique autenticado do Aranha segue **PENDENTE**.
+
 ## O que ainda não está disponível (não prometer)
 
 - Envio real de respostas pela fila de **Aprovações** no app. A fila já lê propostas pendentes com o envio automático desligado desde 28/12 23:10 UTC (#459), mas aprovar é fail-closed (não envia) e recusar não envia nada; o clique autenticado do dono na fila ainda não foi verificado nesta janela.

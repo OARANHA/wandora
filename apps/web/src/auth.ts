@@ -27,7 +27,7 @@ export class AuthClientError extends Error {
 
 function requirePublishableKey(): string {
   if (!publishableKey) {
-    throw new AuthClientError('configuration', 'A autenticação da Wandora ainda não foi configurada neste build.');
+    throw new AuthClientError('configuration', 'O acesso à Wandora ainda não foi configurado.');
   }
   return publishableKey;
 }

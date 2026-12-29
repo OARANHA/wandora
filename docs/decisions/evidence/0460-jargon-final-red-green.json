@@ -1,0 +1,56 @@
+{
+  "adr": "0460",
+  "base_sha": "5c04ec6cfff7ca57bef823fc6a1aa63282e726a9",
+  "host": "OpenBot (fora da VPS Wandora)",
+  "node": "v22.23.2",
+  "files": [
+    "apps/web/src/auth.ts",
+    "apps/web/src/groundingSourceStorage.ts",
+    "apps/web/src/pages/LoginPage.tsx",
+    "apps/web/scripts/verify-approvals-work-honesty-v1.mjs"
+  ],
+  "visibility_evidence": {
+    "auth.ts": "requirePublishableKey() -> AuthClientError('configuration', message); same rendering paths as ADR 0459 (LoginPage.tsx:31/84, InviteAcceptancePage.tsx:63/170-174, RecoveryAccessPage.tsx:80/107, AuthProvider.tsx:115/168 + LoginPage.tsx:38/84)",
+    "groundingSourceStorage.ts": "requirePublishableKey() -> GroundingSourceFileError('configuration', message); uploadGroundingSourceFile/downloadGroundingSourceFile messages reach CompanyPage.tsx:163 (GroundingCreateRequestError), :273 (query.error.message), :650 (setDownloadError), :457/:770 (setCustomValidity), :816 (ErrorBox)",
+    "LoginPage.tsx": "JSX text :52 rendered on the login page",
+    "owner_visible": true
+  },
+  "scan": {
+    "scanner": "local ao agente (fora do repositorio)",
+    "files_scanned": 38,
+    "before": "base 5c04ec6c: 3 visible hits ONLY (auth.ts:30 build, groundingSourceStorage.ts:58 build, LoginPage.tsx:52 provisionadas); all other terms internal or zero",
+    "after_fix": "0 visible hits in apps/web/src and index.html"
+  },
+  "red_before_fix": {
+    "command": "node apps/web/scripts/verify-approvals-work-honesty-v1.mjs",
+    "exit_code": 1,
+    "error": "owner_screen_jargon_leaked:auth.ts:build:A autenticação da Wandora ainda não foi configurada neste build."
+  },
+  "green_after_fix": {
+    "targeted_test": {
+      "command": "node apps/web/scripts/verify-approvals-work-honesty-v1.mjs",
+      "exit_code": 0,
+      "output": "WANDORA_WEB_APPROVALS_WORK_HONESTY_V1_OK"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    "build": {
+      "command": "npm run build",
+      "exit_code": 0,
+      "notes": "Inclui tsc -b, todos os verificadores web e vite build; bundle local dist/assets/index-DXhL3DjS.js com 'neste build'=0, 'provisionadas'=0, texto novo de auth.ts=1, texto novo de groundingSourceStorage.ts=1, LoginPage novo=1, 'provedor'=0, 'Paperclip'=0."
+    }
+  },
+  "scope": {
+    "code_behavior_changed": false,
+    "error_code_changed": false,
+    "routes_changed": false,
+    "permission_changed": false,
+    "send_or_write_changed": false,
+    "internal_identifiers_preserved": true,
+    "elus360_prefix_untouched": true,
+    "vps_or_deploy_touched": false,
+    "merge_done": false
+  }
+}
