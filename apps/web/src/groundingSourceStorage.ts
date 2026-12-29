@@ -55,7 +55,7 @@ export class GroundingSourceFileError extends Error {
 
 function requirePublishableKey(): string {
   if (!publishableKey) {
-    throw new GroundingSourceFileError('configuration', 'O envio de arquivos ainda não está configurado neste build.');
+    throw new GroundingSourceFileError('configuration', 'O envio de arquivos ainda não foi configurado.');
   }
   return publishableKey;
 }

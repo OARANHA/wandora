@@ -49,7 +49,7 @@ export function LoginPage() {
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
             <div className="flex items-center gap-3 text-sm font-semibold text-slate-200">
-              <Building2 className="size-5 text-indigo-300" /> Acesso somente para contas provisionadas
+              <Building2 className="size-5 text-indigo-300" /> Acesso somente para contas liberadas pela Wandora
             </div>
             <p className="m-0 mt-2 text-xs leading-5 text-slate-500">O cadastro público permanece fechado nesta fase beta.</p>
           </div>
