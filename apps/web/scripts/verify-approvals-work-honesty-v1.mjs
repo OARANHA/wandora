@@ -281,6 +281,8 @@ const plainCopyFiles = {
   'groundingSourceStorage.ts': 'src/groundingSourceStorage.ts',
   'LoginPage.tsx': 'src/pages/LoginPage.tsx',
   'OwnerFirstStepsCard.tsx': 'src/components/OwnerFirstStepsCard.tsx',
+  'OwnerDaySummaryCard.tsx': 'src/components/OwnerDaySummaryCard.tsx',
+  'ownerDaySummary.ts': 'src/ownerDaySummary.ts',
   'ownerScreenReads.ts': 'src/ownerScreenReads.ts',
 };
 const plainCopySource = {};
@@ -373,6 +375,10 @@ const requiredPlainCopy = {
     'O QUE JÁ ESTÁ PRONTO E O QUE FALTA.',
     'Não foi possível confirmar tudo agora. Nada foi marcado como pronto sem confirmação.',
     'Esta visão só mostra o que já existe no sistema: não envia, não aprova e não altera nada.',
+  ],
+  'OwnerDaySummaryCard.tsx': [
+    'O SEU DIA, EM RESUMO.',
+    'Esta visão só mostra o que as leituras já existentes confirmam. Não envia, não aprova e não altera nada.',
   ],
 };
 for (const [label, fragments] of Object.entries(requiredPlainCopy)) {
