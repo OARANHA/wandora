@@ -30,7 +30,7 @@
 
 - **RED** na base `0ea423a1` + testes novos: `node scripts/verify-owner-day-summary-v1.mjs` → `TypeError: normalizeApprovalsQueue is not a function` (exit 1); `node scripts/verify-owner-first-steps-v1.mjs` → `Error: first_steps_partial_approvals_must_show_minimum` (exit 1). Prova direta do defeito no módulo antigo: `countPendingApprovals({items:[proposta sem source]})` lança `A leitura das aprovações veio incompleta.`
 - **GREEN** no head: mesmos dois comandos → `WANDORA_WEB_OWNER_DAY_SUMMARY_V1_OK` e `WANDORA_WEB_OWNER_FIRST_STEPS_V1_OK` (exit 0). `npm run typecheck` → exit 0; `npm run build` → exit 0 (tsc + 27 verificadores + vite build).
-- Bundle local `dist/assets/index-BbwKCD9A.js`: `ELUS360 · ` = 1; `histórico de trabalhos` = 1; `Conferindo as aprovações pendentes na fila real` = 1; `O SEU DIA, EM RESUMO.` = 1; " ou mais" = 2; `Não confirmado agora` = 2; `provedor`/`Paperclip`/`Mastra`/`LLM`/`plugin`/`modelo` = 0.
+- Bundle local `dist/assets/index-BoOivExn.js` (head `577ee5d`): `ELUS360 · ` = 1; `histórico de trabalhos` = 1; `Conferindo as aprovações pendentes na fila real` = 1; `O SEU DIA, EM RESUMO.` = 1; " ou mais" = 2; `Não confirmado agora` = 2; `provedor`/`Paperclip`/`Mastra`/`LLM`/`plugin`/`modelo` = 0.
 - Evidência versionada: `docs/decisions/evidence/0464-contadores-honestos-red-green.json`.
 
 ## 4. Limites e não-objetivos
