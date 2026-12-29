@@ -82,6 +82,7 @@ Está mergeado em `main` com CI verde, mas **não está em produção**. Não an
 | O que muda | Evidência | Observação |
 |---|---|---|
 | Itens 4, 5, 6 e 11 da inspeção do Aranha (datas/linguagem de status, atalhos e demais achados visuais) seguem pendentes de print/build do Aranha; não houve correção nem suposição de causa. | Inspeção do Aranha em 28/12 | Aguardando print/build autenticado para diagnóstico factual. |
+| **Aprovações do dono sem nome interno**: a página `/approvals` deixa de mostrar `Paperclip` nas mensagens de erro, sucesso e rodapé e passa a falar em **CRM** e **equipe da Wandora**; nenhuma rota, permissão, envio ou escrita muda. | ADR 0456; teste `verify-approvals-work-honesty-v1.mjs` RED→GREEN; typecheck e build web locais verdes; [reavaliação tela a tela](reavaliacao-tela-cliente-2026-12-29.md) | **Em revisão** em PR, sem merge e sem deploy; clique autenticado do Aranha segue **PENDENTE**; outros termos de bastidor foram apenas registrados no inventário para corte próprio. |
 
 ## Em desenho / não iniciado
 

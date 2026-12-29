@@ -47,6 +47,10 @@ Os PRs #458–#462 mexeram apenas no Escritório do administrador; a área do do
 
 Os PRs #464–#468 mexeram apenas no **Escritório do administrador** (`office-v11-4a5e6fd7cd8b`, somente leitura); o contrato do dono em Core/Web (`candidate-58178b59497e`) não mudou. O Console da empresa no Escritório está completo para leitura das fontes atuais (funcionárias, canais, aprovações, pacotes/plugins, uso e limites, checklist, histórico e resumo com próximas ações), mas isso não é tela do cliente. O clique autenticado do Aranha no app e no Escritório segue **PENDENTE**, e nada de conexão real, envio, caixa de e-mail, WhatsApp ou cobrança foi ligado. Ver [reavaliação das três áreas pós-#464–#468](../reavaliacao-tres-areas-pos-464-468-2026-12-29.md).
 
+### Ajuste de linguagem em Aprovações (29/12, Em revisão)
+
+O PR do ADR 0456 está **em revisão**, sem merge e sem deploy: troca apenas o texto visível da página **Aprovações** que mostrava o nome interno `Paperclip` em mensagens de erro/sucesso e no rodapé. A tela passa a falar em **CRM** e **equipe da Wandora**; nenhuma rota, permissão, envio ou escrita mudou. A auditoria tela a tela das cinco telas do dono (Meu Escritório, Conexões, Minha funcionária, Aprovações e Trabalho) está em [reavaliação da tela do cliente](../reavaliacao-tela-cliente-2026-12-29.md); o clique autenticado do Aranha continua **PENDENTE** e outros termos de bastidor encontrados foram só registrados, sem redesenho.
+
 ## O que ainda não está disponível (não prometer)
 
 - Envio real de respostas pela fila de **Aprovações** no app. A fila já lê propostas pendentes com o envio automático desligado desde 28/12 23:10 UTC (#459), mas aprovar é fail-closed (não envia) e recusar não envia nada; o clique autenticado do dono na fila ainda não foi verificado nesta janela.

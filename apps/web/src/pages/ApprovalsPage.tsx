@@ -109,9 +109,9 @@ export function ApprovalsPage() {
           throw new Error('Esta aprovação não está mais pendente; nada foi gravado.');
         }
         if (response.status === 502 || response.status === 503) {
-          throw new Error('O Paperclip não respondeu de forma segura. Nada foi confirmado; atualize a fila antes de tentar novamente.');
+          throw new Error('Não foi possível confirmar a gravação no CRM com segurança. Nada foi confirmado; atualize a fila antes de tentar novamente.');
         }
-        if (!response.ok) throw new Error('Não foi possível concluir a decisão no Paperclip.');
+        if (!response.ok) throw new Error('Não foi possível concluir a decisão no CRM.');
         const result = await response.json() as {
           alreadyDecided?: boolean;
           executionStatus?: 'executed' | 'failed' | 'pending';
@@ -169,11 +169,11 @@ export function ApprovalsPage() {
         if (result.decision === 'reject') {
           setSuccessMessage('Escrita no CRM recusada. Nada foi gravado e nenhuma ação foi executada.');
         } else if (result.executionStatus === 'failed') {
-          setSuccessMessage('Aprovação registrada, mas a gravação no CRM falhou no Paperclip. Verifique o Escritório.');
+          setSuccessMessage('Aprovação registrada, mas a gravação no CRM falhou. A equipe da Wandora precisa verificar isso.');
         } else if (result.alreadyDecided) {
           setSuccessMessage('Esta aprovação já tinha sido decidida; nada foi executado de novo.');
         } else if (result.executionStatus === 'pending') {
-          setSuccessMessage('Aprovação registrada; a execução ainda está pendente no Paperclip.');
+          setSuccessMessage('Aprovação registrada; a gravação no CRM ainda está pendente.');
         } else {
           setSuccessMessage('Escrita aprovada e executada uma única vez no CRM.');
         }
@@ -395,8 +395,8 @@ export function ApprovalsPage() {
           <span className="font-black">Controle humano preservado</span>
         </div>
         <p className="m-0 mt-3 text-sm leading-6 text-white/60">
-          Aprovar executa a ação canônica uma única vez no mecanismo nativo do Paperclip. Recusar apenas registra a decisão
-          e não grava nem envia nada. Somente owner ou admin da empresa acessa esta fila.
+          Aprovar grava a alteração no CRM uma única vez. Recusar apenas registra a decisão
+          e não grava nem envia nada. Somente o dono ou administrador da empresa acessa esta fila.
         </p>
       </aside>
     </div>
