@@ -17,6 +17,14 @@ Para quem ensina a Ana e mantém o conteúdo que ela usa para atender, qualifica
 - A Ana não envia mensagem externa pelo app enquanto o envio supervisionado estiver desligado em produção.
 - Dados clínicos e prontuários não entram na camada comercial nem na base de vendas.
 
+## Estado após #455–#462 (29/12)
+
+- Os PRs #455–#462 não mudaram o runtime, o grounding nem as permissões da Ana: base oficial de fatos/regras, arquivos como evidência privada, 8 leituras do CRM pelo plugin e 4 escritas em Ask first continuam como acima.
+- O que mudou foi a leitura no **Escritório do administrador**: ficha própria da funcionária e dos auxiliares internos, abas da empresa, canais uma vez por empresa e linguagem leiga. O e-mail da funcionária e o canal do dono no WhatsApp seguem **Não configurado**, sem caixa, número, vínculo ou envio real.
+- Auxiliares internos existem apenas como **leitura** no Escritório (contador `x/2`); criação, invisibilidade no app do cliente, bloqueio de mensageria e teto de uso seguem em desenho.
+- O **clique autenticado** do Aranha no Escritório e no app segue **PENDENTE** ([checklist](../checklist-clique-autenticado-2026-12-29.md)).
+- Nada de preço, cobrança, governança de IA ou gasto foi alterado nesta sequência.
+
 ## O que NÃO existe (não anunciar)
 
 - Pipeline RAG vetorial, embeddings, chunking ou retrieval automático.

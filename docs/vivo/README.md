@@ -18,6 +18,7 @@ O [CHANGELOG.md](CHANGELOG.md) é vendável: diz o que pode ser anunciado, o que
 ## Auditoria e matriz de produto (transversal)
 
 - [Auditoria de produto tela por tela — Wandora × ELUS360 (2026-12-28)](auditoria-matriz-produto-2026-12-28/README.md): matriz das telas do cliente e do Escritório, funcionalidades candidatas a toggle, o que o ELUS360 já entrega sem duplicar e proposta de pacotes/limites para revisão do Aranha.
+- [Checklist de clique autenticado do Aranha — pós-#462 (2026-12-29)](checklist-clique-autenticado-2026-12-29.md): roteiro curto e **pendente** de verificação humana no app (Meu Escritório, Minha funcionária, Aprovações, Trabalho) e no Escritório (teste x real, ficha Ana + auxiliares, Pacotes e plugins).
 
 ## Regra de vida (obrigatória)
 
