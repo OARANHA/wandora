@@ -96,7 +96,7 @@ export function RecoveryAccessPage() {
         </h1>
         <p className="m-0 mt-3 text-sm leading-6 text-slate-500">
           {session
-            ? 'A sessão só será promovida para a Wandora depois que o provedor confirmar a nova senha.'
+            ? 'Sua conta só será liberada na Wandora depois que o serviço de acesso confirmar a nova senha.'
             : 'Informe o e-mail usado no seu acesso Wandora.'}
         </p>
 

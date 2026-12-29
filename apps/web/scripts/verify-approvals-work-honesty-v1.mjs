@@ -270,6 +270,8 @@ const plainCopyFiles = {
   'StartPage.tsx': 'src/pages/StartPage.tsx',
   'TeamPage.tsx': 'src/pages/TeamPage.tsx',
   'ConversationsPage.tsx': 'src/pages/ConversationsPage.tsx',
+  'InviteAcceptancePage.tsx': 'src/pages/InviteAcceptancePage.tsx',
+  'RecoveryAccessPage.tsx': 'src/pages/RecoveryAccessPage.tsx',
   'DigitalEmployeeDevelopmentPanel.tsx': 'src/components/DigitalEmployeeDevelopmentPanel.tsx',
   'TeachEmployeeFromWork.tsx': 'src/components/TeachEmployeeFromWork.tsx',
   'DigitalEmployeeWorkPanel.tsx': 'src/components/DigitalEmployeeWorkPanel.tsx',
@@ -345,6 +347,12 @@ const requiredPlainCopy = {
     'Quando houver mensagens nesta conversa, elas aparecerão aqui.',
     'sem depender de outra ferramenta de mensagens',
     'Veja as conversas registradas da empresa',
+  ],
+  'InviteAcceptancePage.tsx': [
+    'A Wandora não recebe sua senha. Ela é definida diretamente no serviço de acesso da conta.',
+  ],
+  'RecoveryAccessPage.tsx': [
+    'Sua conta só será liberada na Wandora depois que o serviço de acesso confirmar a nova senha.',
   ],
 };
 for (const [label, fragments] of Object.entries(requiredPlainCopy)) {

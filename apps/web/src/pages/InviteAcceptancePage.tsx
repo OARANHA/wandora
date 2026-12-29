@@ -184,7 +184,7 @@ export function InviteAcceptancePage() {
             </form>
 
             <p className="m-0 mt-6 text-center text-xs leading-5 text-slate-400">
-              A Wandora não recebe sua senha. Ela é definida diretamente no provedor de autenticação.
+              A Wandora não recebe sua senha. Ela é definida diretamente no serviço de acesso da conta.
             </p>
           </div>
         </section>
