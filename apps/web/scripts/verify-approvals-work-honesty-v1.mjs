@@ -233,4 +233,33 @@ for (const fragment of [
 }
 if (approvalsPage.includes('items: [], unavailable: true')) throw new Error('approvals_404_false_empty_mapping_forbidden');
 
+function userVisibleCopy(source) {
+  const copy = [];
+  const literal = /'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"/g;
+  for (const match of source.matchAll(literal)) {
+    const value = match[1] ?? match[2] ?? '';
+    if (/[A-Za-zÀ-ÿ]/.test(value) && (/\s/.test(value) || /[À-ÿ]/.test(value))) copy.push(value);
+  }
+  for (const match of source.matchAll(/>([^<>{}]+)</g)) {
+    const value = match[1];
+    if (/[A-Za-zÀ-ÿ]/.test(value)) copy.push(value);
+  }
+  return copy;
+}
+
+for (const copy of userVisibleCopy(approvalsPage)) {
+  if (/\bpaperclip\b/i.test(copy)) {
+    throw new Error(`approvals_page_internal_engine_name_leaked:${copy.trim().slice(0, 80)}`);
+  }
+}
+for (const fragment of [
+  'Não foi possível confirmar a gravação no CRM com segurança.',
+  'Não foi possível concluir a decisão no CRM.',
+  'Aprovação registrada, mas a gravação no CRM falhou.',
+  'Aprovação registrada; a gravação no CRM ainda está pendente.',
+  'Aprovar grava a alteração no CRM uma única vez.',
+]) {
+  if (!approvalsPage.includes(fragment)) throw new Error(`approvals_page_plain_language_copy_missing:${fragment}`);
+}
+
 console.log('WANDORA_WEB_APPROVALS_WORK_HONESTY_V1_OK');
