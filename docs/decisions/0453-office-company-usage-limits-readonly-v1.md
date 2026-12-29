@@ -1,6 +1,6 @@
 # ADR 0453 — Uso e limites por empresa e funcionária no Escritório (somente leitura, fail-closed)
 
-- Status: **EM REVISÃO (PR aberto; sem merge e sem deploy)**
+- Status: **IMPLANTADO** — PR #467 mergeado em `c463bae4`; deploy 29/12 03:36 UTC em `wandora/platform-admin:office-v10-c463bae44985` (backup `/opt/wandora/backups/deploy-0330-20261229T033639Z`, rollback `office-v9-3f9aeafbfe1c`).
 - Data: 2026-12-29
 - Base: `main` `3f9aeafbfe1c03ad64a4f5813d572dccd0b46838` (pós-#466, `office-v9-3f9aeafbfe1c`)
 - Estende: ADR 0452 (histórico de auditoria), ADR 0451 (checklist), ADR 0450 (console único da empresa)
