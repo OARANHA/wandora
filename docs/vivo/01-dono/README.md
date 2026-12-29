@@ -59,6 +59,10 @@ O PR do ADR 0457 está **em revisão**, sem merge e sem deploy: troca só copy v
 
 O PR do ADR 0458 está **em revisão**, sem merge e sem deploy: troca só a copy visível de duas telas do fluxo de senha/convite para linguagem leiga, sem `provedor` (`serviço de acesso da conta`). Nenhuma rota, payload, permissão, envio ou escrita mudou; o teste-guarda de jargão cobre as duas páginas. O clique autenticado do Aranha segue **PENDENTE**.
 
+### Mensagem de sessão inválida (29/12, Em revisão)
+
+O PR do ADR 0459 está **em revisão**, sem merge e sem deploy: a mensagem de erro visível no login, no convite, na recuperação e na restauração de sessão deixa de dizer `provedor de identidade` e passa a falar em `serviço de acesso da conta`. Nenhum código de erro, fluxo, permissão, envio ou escrita mudou; o teste-guarda de jargão agora cobre `auth.ts` e exige o texto novo. O clique autenticado do Aranha segue **PENDENTE**.
+
 ## O que ainda não está disponível (não prometer)
 
 - Envio real de respostas pela fila de **Aprovações** no app. A fila já lê propostas pendentes com o envio automático desligado desde 28/12 23:10 UTC (#459), mas aprovar é fail-closed (não envia) e recusar não envia nada; o clique autenticado do dono na fila ainda não foi verificado nesta janela.
