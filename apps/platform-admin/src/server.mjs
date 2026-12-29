@@ -1459,19 +1459,50 @@ const ADMIN_PAGE = `<!doctype html>
     usageBlock.setAttribute('data-console-block', 'usage');
     var uHead = el('div', 'panel-head');
     var uTitle = el('div');
-    uTitle.appendChild(el('h2', '', 'Uso'));
-    uTitle.appendChild(el('p', '', view.usage.note || ''));
+    uTitle.appendChild(el('h2', '', view.usage.title || 'Uso e limites (somente leitura)'));
+    uTitle.appendChild(el('p', '', view.usage.note || 'Somente leitura: mostra o uso e os limites já registrados; ausência de registro aparece como não registrado ou não configurado.'));
     uHead.appendChild(uTitle);
+    uHead.appendChild(el('span', 'badge outline', 'somente leitura'));
     usageBlock.appendChild(uHead);
-    [['Consumo', view.usage.tokensLabel], ['Custo', view.usage.costLabel], ['Trabalhos', view.usage.tasksLabel]].forEach(function (pair) {
+    var usageRows = Array.isArray(view.usage.limitRows) && view.usage.limitRows.length
+      ? view.usage.limitRows
+      : [
+        { key: 'recorded-tokens', label: 'Consumo', value: view.usage.tokensLabel, detail: '' },
+        { key: 'recorded-cost', label: 'Custo', value: view.usage.costLabel, detail: '' },
+        { key: 'recorded-tasks', label: 'Trabalhos', value: view.usage.tasksLabel, detail: '' }
+      ];
+    usageRows.forEach(function (item) {
       var row = el('div', 'connector-row');
+      row.setAttribute('data-usage-limit-row', item.key || 'usage');
       var info = el('div', '');
-      info.appendChild(el('div', 'cell-main', pair[0]));
-      info.appendChild(el('div', 'cell-sub', pair[1] || 'não informado'));
+      info.appendChild(el('div', 'cell-main', item.label || 'Uso'));
+      info.appendChild(el('div', 'cell-sub', item.value || 'não registrado'));
+      if (item.detail) info.appendChild(el('div', 'small muted', item.detail));
       row.appendChild(info);
       usageBlock.appendChild(row);
     });
     if (view.usage.unpricedLabel) usageBlock.appendChild(el('div', 'small muted', view.usage.unpricedLabel));
+    var usageEmployees = Array.isArray(view.usage.employees) ? view.usage.employees : [];
+    var uEmpHead = el('div', 'panel-head');
+    var uEmpTitle = el('div');
+    uEmpTitle.appendChild(el('h3', '', 'Por funcionária'));
+    uEmpTitle.appendChild(el('p', '', view.usage.employeesNote || 'Uso e limite individual apenas do que a última leitura registrou.'));
+    uEmpHead.appendChild(uEmpTitle);
+    usageBlock.appendChild(uEmpHead);
+    if (!usageEmployees.length) {
+      usageBlock.appendChild(el('div', 'empty', 'Nenhuma funcionária legível nesta leitura; nenhum uso ou limite foi inferido.'));
+    } else {
+      usageEmployees.forEach(function (emp) {
+        var row = el('div', 'connector-row');
+        row.setAttribute('data-usage-employee', emp.id || 'employee');
+        var info = el('div', '');
+        info.appendChild(el('div', 'cell-main', emp.name || 'Agente sem nome'));
+        info.appendChild(el('div', 'cell-sub', 'Consumo: ' + (emp.tokensRecordedLabel || 'não registrado') + ' · Custo: ' + (emp.costRecordedLabel || 'não registrado')));
+        info.appendChild(el('div', 'cell-sub', 'Limite mensal: ' + (emp.monthlyLimitLabel || 'não registrado') + ' · Gasto no mês: ' + (emp.monthlySpentLabel || 'não registrado')));
+        row.appendChild(info);
+        usageBlock.appendChild(row);
+      });
+    }
     wrap.appendChild(usageBlock);
 
     wrap.appendChild(renderCompanyChecklist(company));
@@ -3382,7 +3413,7 @@ export function createPlatformAdminServer(config, options = {}) {
       const auditSource = await readAuditStrict(auditFile, 500);
       const companies = data.companies.map((company) => ({
         ...company,
-        companyConsole: buildCompanyConsole(company),
+        companyConsole: buildCompanyConsole(company, { nicheCapacities: nicheCapacities[company.id] }),
         companyChecklist: buildCompanyChecklist(company),
         companyAuditHistory: buildCompanyAuditHistory({ company, auditSource }),
       }));

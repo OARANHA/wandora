@@ -122,6 +122,23 @@ test('console da empresa agrega funcionárias, canais, aprovações, pacotes/plu
   assert.equal(view.usage.costLabel, 'US$ 1,42');
   assert.equal(view.usage.unpricedLabel, '2 funcionária(s) ainda sem custo calculado');
   assert.equal(view.usage.tasksLabel, '3 em aberto · 5 concluídos');
+  assert.equal(view.usage.readOnly, true);
+  assert.equal(view.usage.title, 'Uso e limites (somente leitura)');
+  const rows = Object.fromEntries(view.usage.limitRows.map((row) => [row.key, row]));
+  assert.equal(rows['recorded-tokens'].value, '114.007 tokens');
+  assert.equal(rows['recorded-cost'].value, 'US$ 1,42');
+  assert.match(rows['recorded-cost'].detail, /2 funcionária\(s\) ainda sem custo calculado/);
+  assert.equal(rows['recorded-tasks'].value, '3 em aberto · 5 concluídos');
+  assert.equal(rows['monthly-budget'].value, 'não registrado');
+  assert.equal(rows['monthly-spend'].value, 'não registrado');
+  assert.equal(rows['usage-cap'].value, 'não registrado');
+  assert.equal(view.usage.employees.length, 1);
+  assert.equal(view.usage.employees[0].name, 'Ana');
+  assert.equal(view.usage.employees[0].tokensRecordedLabel, '113.997 tokens');
+  assert.equal(view.usage.employees[0].costRecordedLabel, 'US$ 1,42');
+  assert.equal(view.usage.employees[0].monthlyLimitLabel, 'não registrado');
+  assert.equal(view.usage.employees[0].monthlySpentLabel, 'não registrado');
+  assert.equal('button' in view.usage, false);
 
   assert.equal(JSON.stringify(view).includes('SEGREDO-NAO-SAIR'), false);
   assert.equal(JSON.stringify(view).includes('simulado.wandora.invalid'), false);
@@ -159,12 +176,91 @@ test('console da empresa falha fechado sem hierarquia, sem canais legíveis, sem
   assert.equal(view.usage.tokensLabel, 'consumo não informado');
   assert.equal(view.usage.costLabel, 'custo não informado');
   assert.equal(view.usage.tasksLabel, 'trabalhos não informados');
+  const failClosedRows = Object.fromEntries(view.usage.limitRows.map((row) => [row.key, row]));
+  for (const key of ['recorded-tokens', 'recorded-cost', 'recorded-tasks', 'monthly-budget', 'monthly-spend', 'usage-cap']) {
+    assert.equal(failClosedRows[key].value, 'não registrado', `missing usage row ${key}`);
+  }
+  assert.equal(view.usage.employees[0].tokensRecordedLabel, 'não registrado');
+  assert.equal(view.usage.employees[0].costRecordedLabel, 'não registrado');
+  assert.equal(view.usage.employees[0].monthlyLimitLabel, 'não registrado');
+  assert.equal(view.usage.employees[0].monthlySpentLabel, 'não registrado');
 
   const empty = buildCompanyConsole(undefined);
   assert.equal(empty.readOnly, true);
   assert.equal(empty.employees.total, 0);
   assert.equal(empty.channels.items.length, 2);
   assert.equal(empty.usage.available, false);
+  assert.equal(empty.usage.employees.length, 0);
+});
+
+test('uso e limites é somente leitura, fail-closed e nunca inventa custo, token ou limite', () => {
+  const view = buildCompanyConsole({
+    id: 'company-usage',
+    name: 'Uso',
+    agents: [
+      {
+        id: 'a1', name: 'Ana', role: 'ceo', status: 'idle',
+        tokens: { input: 100, output: 50, cached: 25, total: 150 }, costCents: 0,
+        budget: { monthlyCents: 5000, spentCents: 250 }, apiKey: 'SEGREDO-CHAVE-NAO-SAIR',
+      },
+      {
+        id: 'a2', name: 'General', role: 'general', status: 'paused',
+        tokens: { input: 0, output: 0, cached: 0, total: 0 }, costCents: 0,
+        budget: { monthlyCents: 0, spentCents: 0 }, instructions: 'SEGREDO-INSTRUCAO',
+      },
+      { id: 'a3', name: 'Sem registro', role: 'general', status: 'paused' },
+    ],
+    auxiliaries: { identification: 'unidentified', reason: 'reports-to-unavailable' },
+    connectors: [],
+    packages: [],
+    approvals: [],
+    costSummary: {
+      monthSpendCents: 250, monthBudgetCents: 10000, tokensTotal: 150,
+      costTotalCents: 0, unpricedAgents: 1, openTasks: 2, doneTasks: 3,
+    },
+  }, { nicheCapacities: [{ layers: { usageCap: { ok: false, status: 'pending' } } }] });
+  assert.equal(view.readOnly, true);
+  assert.equal(view.realSend, false);
+  assert.equal(view.usage.readOnly, true);
+  const rows = Object.fromEntries(view.usage.limitRows.map((row) => [row.key, row]));
+  assert.equal(rows['recorded-tokens'].value, '150 tokens');
+  assert.equal(rows['recorded-cost'].value, 'não registrado');
+  assert.equal(rows['recorded-tasks'].value, '2 em aberto · 3 concluídos');
+  assert.equal(rows['monthly-budget'].value, 'US$ 100,00');
+  assert.equal(rows['monthly-spend'].value, 'US$ 2,50');
+  assert.equal(rows['usage-cap'].value, 'não configurado');
+  assert.match(rows['usage-cap'].detail, /não foi definido nem aplicado/);
+
+  const byName = Object.fromEntries(view.usage.employees.map((emp) => [emp.name, emp]));
+  assert.equal(byName.Ana.tokensRecordedLabel, '150 tokens');
+  assert.equal(byName.Ana.costRecordedLabel, 'não registrado');
+  assert.equal(byName.Ana.monthlyLimitLabel, 'US$ 50,00');
+  assert.equal(byName.Ana.monthlySpentLabel, 'US$ 2,50');
+  assert.equal(byName.General.tokensRecordedLabel, 'nenhum consumo registrado');
+  assert.equal(byName.General.costRecordedLabel, 'não registrado');
+  assert.equal(byName.General.monthlyLimitLabel, 'não configurado');
+  assert.equal(byName.General.monthlySpentLabel, 'não registrado');
+  assert.equal(byName['Sem registro'].tokensRecordedLabel, 'não registrado');
+  assert.equal(byName['Sem registro'].costRecordedLabel, 'não registrado');
+  assert.equal(byName['Sem registro'].monthlyLimitLabel, 'não registrado');
+  assert.equal(byName['Sem registro'].monthlySpentLabel, 'não registrado');
+
+  const serialized = JSON.stringify(view);
+  assert.equal(serialized.includes('SEGREDO-CHAVE-NAO-SAIR'), false);
+  assert.equal(serialized.includes('SEGREDO-INSTRUCAO'), false);
+  assert.equal(serialized.includes('apiKey'), false);
+
+  const noSummary = buildCompanyConsole({ id: 'x', agents: [] });
+  const noSummaryRows = Object.fromEntries(noSummary.usage.limitRows.map((row) => [row.key, row]));
+  assert.equal(noSummaryRows['monthly-budget'].value, 'não registrado');
+  assert.equal(noSummaryRows['monthly-budget'].detail.includes('nada foi inventado'), true);
+
+  const enforced = buildCompanyConsole({ id: 'y', agents: [] }, {
+    nicheCapacities: [{ layers: { usageCap: { ok: true, status: 'enforced' } } }],
+  });
+  const enforcedCap = enforced.usage.limitRows.find((row) => row.key === 'usage-cap');
+  assert.match(enforcedCap.value, /^definido no backend \(valor não informado nesta leitura\)$/);
+  assert.equal(/\d/.test(enforcedCap.value), false);
 });
 
 const rawSnapshot = {
@@ -206,6 +302,8 @@ test('rota /office existente expõe companyConsole derivado sem nova rota, sem e
       "key: 'console'", 'Console da empresa', 'function renderCompanyConsole', 'renderCompanyConsole(company)',
       "setAttribute('data-company-console'", "setAttribute('data-console-block'", 'somente leitura',
       'Funcionárias', 'Canais de atendimento', 'Aprovações pendentes', 'Pacotes e plugins ativos', 'Uso',
+      'Uso e limites (somente leitura)', 'Por funcionária', 'data-usage-limit-row', 'data-usage-employee',
+      'não registrado', 'não configurado',
       'Envio real: desligado', 'Nenhum envio real acontece', 'Não configurado',
     ]) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
@@ -231,9 +329,22 @@ test('rota /office existente expõe companyConsole derivado sem nova rota, sem e
     assert.deepEqual(consoleView.packagesPlugins.activePlugins, ['ELUS360']);
     assert.equal(consoleView.usage.tokensLabel, '1.200 tokens');
     assert.equal(consoleView.usage.tasksLabel, '1 em aberto · 2 concluídos');
+    assert.equal(consoleView.usage.readOnly, true);
+    assert.equal(consoleView.usage.employees.length, 1);
+    assert.equal(consoleView.usage.employees[0].name, 'Ana');
+    assert.equal(consoleView.usage.employees[0].tokensRecordedLabel, '1.200 tokens');
+    assert.equal(consoleView.usage.employees[0].costRecordedLabel, 'US$ 0,50');
+    assert.equal(consoleView.usage.employees[0].monthlyLimitLabel, 'não registrado');
+    const limitRows = Object.fromEntries(consoleView.usage.limitRows.map((row) => [row.key, row]));
+    assert.equal(limitRows['recorded-tokens'].value, '1.200 tokens');
+    assert.equal(limitRows['recorded-cost'].value, 'US$ 0,50');
+    assert.equal(limitRows['recorded-tasks'].value, '1 em aberto · 2 concluídos');
+    assert.equal(limitRows['monthly-budget'].value, 'não configurado');
+    assert.equal(limitRows['usage-cap'].value, 'não configurado');
 
     assert.equal((await fetch(`${base}/internal/v1/platform/office`, { method: 'POST' })).status, 405);
     assert.equal((await fetch(`${base}/internal/v1/platform/company-console`)).status, 404);
+    assert.equal((await fetch(`${base}/internal/v1/platform/usage-limits`)).status, 404);
     assert.equal(await readFile(file, 'utf8'), payload);
 
     const noToken = await fetch(`${base}/internal/v1/platform/office`);
