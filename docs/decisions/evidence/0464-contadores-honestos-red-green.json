@@ -1,0 +1,93 @@
+{
+  "adr": "0464",
+  "base_sha": "0ea423a1e55f185b813d0cf856125baa8a38b968",
+  "host": "OpenBot (fora da VPS Wandora)",
+  "node": "v22.23.2",
+  "files": [
+    "apps/web/src/ownerDaySummary.ts",
+    "apps/web/src/components/OwnerDaySummaryCard.tsx",
+    "apps/web/src/components/OwnerFirstStepsCard.tsx",
+    "apps/web/src/ownerFirstSteps.ts",
+    "apps/web/src/pages/DashboardPage.tsx",
+    "apps/web/scripts/verify-owner-day-summary-v1.mjs",
+    "apps/web/scripts/verify-owner-first-steps-v1.mjs"
+  ],
+  "audit_findings": {
+    "recent_work_counter": "DashboardPage.tsx:214 mostrava recentWork.length (Core LIMIT 20) como numero exato, sem avisar leitura cortada",
+    "pending_approvals_counter": "DashboardPage.tsx:215,370 contava pendingApprovals do owner-console (LIMIT 20, work_items attention-required), nao a fila real de /approvals (propostas + aprovacoes de ferramenta, paperclipUnavailable)",
+    "duplication": "os dois contadores repetiam o cartao do dia com fonte e regra diferentes",
+    "first_steps_step7": "OwnerFirstStepsCard.tsx:82 usava pendingApprovals.length do owner-console",
+    "queue_defect": "ownerDaySummary.countPendingApprovals exigia source reconhecido, mas o Core devolve propostas sem source (human-send-proposal.ts:426-438); qualquer proposta real pendente virava leitura incompleta"
+  },
+  "red_before_fix": {
+    "day_summary_test": {
+      "command": "node apps/web/scripts/verify-owner-day-summary-v1.mjs",
+      "exit_code": 1,
+      "error": "TypeError: normalizeApprovalsQueue is not a function"
+    },
+    "first_steps_test": {
+      "command": "node apps/web/scripts/verify-owner-first-steps-v1.mjs",
+      "exit_code": 1,
+      "error": "Error: first_steps_partial_approvals_must_show_minimum"
+    },
+    "defect_direct": {
+      "proposal_without_source_on_base": "throws 'A leitura das aprovações veio incompleta.'"
+    },
+    "base_dashboard_lines": [
+      "value={String(recentWork.length)} label=\"trabalhos recentes\"",
+      "value={String(pendingApprovals.length)} label=\"aprovações pendentes\""
+    ]
+  },
+  "green_after_fix": {
+    "day_summary_test": {
+      "exit_code": 0,
+      "output": "WANDORA_WEB_OWNER_DAY_SUMMARY_V1_OK"
+    },
+    "first_steps_test": {
+      "exit_code": 0,
+      "output": "WANDORA_WEB_OWNER_FIRST_STEPS_V1_OK"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    "build": {
+      "command": "npm run build",
+      "exit_code": 0,
+      "verifiers_ok": 27,
+      "local_bundle": "dist/assets/index-BbwKCD9A.js",
+      "bundle_terms": {
+        "ELUS360 · ": 1,
+        "histórico de trabalhos": 1,
+        "Conferindo as aprovações pendentes na fila real": 1,
+        "O SEU DIA, EM RESUMO.": 1,
+        " ou mais": 2,
+        "Não confirmado agora": 2,
+        "provedor": 0,
+        "Paperclip": 0,
+        "Mastra": 0,
+        "LLM": 0,
+        "plugin": 0,
+        "modelo": 0
+      }
+    }
+  },
+  "scope": {
+    "new_routes": false,
+    "new_dependencies": false,
+    "reads_reused": [
+      "GET /api/v1/organizations/:id/owner-console",
+      "GET /api/v1/organizations/:id/approvals",
+      "GET /api/v1/organizations/:id/digital-employees"
+    ],
+    "write_or_send_changed": false,
+    "permission_changed": false,
+    "truncated_read_shown_as_partial": true,
+    "unconfirmed_never_zero": true,
+    "approvals_from_real_queue": true,
+    "elus360_prefix_untouched": true,
+    "super_admin_office_touched": false,
+    "vps_or_deploy_touched": false,
+    "merge_done": false
+  }
+}
