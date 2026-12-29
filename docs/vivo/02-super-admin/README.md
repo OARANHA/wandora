@@ -38,7 +38,8 @@ Para quem opera o Escritório e o console protegido. O objetivo é explicar o qu
 
 ## Em revisão
 
-- Nenhum PR de feature aberto nesta sequência: o #468 foi implantado em `office-v11-4a5e6fd7cd8b`; a reavaliação das três áreas pós-#464–#468 é somente de `docs/vivo`.
+- **Curadoria do catálogo Paperclip por nicho (ADR 0455, PR aberto sem merge e sem deploy)**: relação por empresa cliente (elétrica/serviços, loja/comércio, clínica) + plugin ELUS360 conferida no catálogo **ao vivo** em 29/12 (`v2026.1221.0`, commit `f5ed6c4`, 101 apps + 1 plugin = 102 entradas). Cada item registra se existe no catálogo ao vivo, risco de leitura/escrita, o que o Escritório pode ligar/desligar por empresa e o que depende do Aranha (custo, OAuth de terceiro, verificação de provedor). Itens ausentes entram como **PENDENTE/não encontrado** (`whatsapp` nos 3 nichos e `shopify-admin` na loja), nunca como disponível. Nada foi ativado e o catálogo, schema, migração 021, policy ELUS360, Stripe, VPS e Portainer ficaram intactos. Evidência em `docs/decisions/evidence/0455-catalog-live-verification.json`.
+- Nenhum outro PR de feature aberto nesta sequência: o #468 foi implantado em `office-v11-4a5e6fd7cd8b`; a reavaliação das três áreas pós-#464–#468 é somente de `docs/vivo`.
 - Itens 4, 5, 6 e 11 da inspeção do Aranha seguem pendentes de print/build do Aranha; sem causa raiz afirmada.
 - A reconciliação histórica do journal ELUS360 (ADR 0446, PR #451) foi mergeada e aplicada em 28/12 21:06 UTC (ver seção acima).
 - **Permissões de setores internos no Paperclip (parcial)**: Vendas e General ficaram sem criação de agentes e sem grant explícito de atribuição de tarefas; o Escritório mostra "Não pode criar outros agentes" e sinaliza que a atribuição de tarefas ainda é efetiva pela regra padrão do Paperclip (`simple_default`), pendente de patch upstream/decisão de vínculo. Ver ADR 0436.

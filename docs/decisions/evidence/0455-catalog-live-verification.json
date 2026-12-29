@@ -1,0 +1,264 @@
+{
+  "observedAt": "2026-12-29T04:36:44Z",
+  "instance": {
+    "container": "wandora-paperclip",
+    "image": "wandora/paperclip:v2026.1221.0-rebase-candidate"
+  },
+  "endpoint": "/api/companies/32784eba-1410-4c8e-b271-ab0f828797a1/tools/gallery",
+  "readMethod": "API do Paperclip lida de dentro da rede privada com a credencial de operador em custódia do Paperclip; token não copiado, impresso ou versionado. Documentação lida em guidanceMd, warnings e capabilityProfile do catálogo.",
+  "health": {
+    "version": "v2026.1221.0",
+    "serverVersion": "v2026.1221.0",
+    "commit": "f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7",
+    "deploymentMode": "authenticated",
+    "deploymentExposure": "private"
+  },
+  "counts": {
+    "appsArray": 102,
+    "pluginAppsArray": 1,
+    "builtInApps": 101,
+    "totalEntries": 102
+  },
+  "selected": {
+    "google-calendar": {
+      "name": "Google Calendar",
+      "methods": [
+        {
+          "key": "customer-read-oauth",
+          "riskTier": "S3",
+          "auth": "oauth",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "Google Workspace MCP servers are in Developer Preview."
+          ],
+          "capabilityProfile": {
+            "key": "read",
+            "label": "Read only",
+            "description": "Read calendars, events, and availability."
+          }
+        },
+        {
+          "key": "customer-write-oauth",
+          "riskTier": "S4",
+          "auth": "oauth",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "All event mutations require approval.",
+            "Google Workspace MCP servers are in Developer Preview."
+          ],
+          "capabilityProfile": {
+            "key": "write",
+            "label": "Read & manage",
+            "description": "Create, update, respond to, and delete events."
+          }
+        }
+      ]
+    },
+    "google-sheets": {
+      "name": "Google Sheets",
+      "methods": [
+        {
+          "key": "customer-read-oauth",
+          "riskTier": "S3",
+          "auth": "oauth",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "Google Workspace MCP servers are in Developer Preview."
+          ],
+          "capabilityProfile": {
+            "key": "read",
+            "label": "Read only",
+            "description": "Read spreadsheet values and structure."
+          }
+        },
+        {
+          "key": "customer-write-oauth",
+          "riskTier": "S4",
+          "auth": "oauth",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "Spreadsheet updates require approval.",
+            "Google Workspace MCP servers are in Developer Preview."
+          ],
+          "capabilityProfile": {
+            "key": "write",
+            "label": "Read & edit",
+            "description": "Read and update spreadsheet values, formulas, and dimensions."
+          }
+        },
+        {
+          "key": "local",
+          "riskTier": "S3",
+          "auth": "none",
+          "transport": "local_stdio",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [],
+          "capabilityProfile": {
+            "key": "robot",
+            "label": "Share selected sheets",
+            "description": "Share only named spreadsheets with the Paperclip robot account."
+          }
+        }
+      ]
+    },
+    "gmail": {
+      "name": "Gmail",
+      "methods": [
+        {
+          "key": "customer-read-oauth",
+          "riskTier": "S3",
+          "auth": "oauth",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "Google Workspace MCP servers are in Developer Preview."
+          ],
+          "capabilityProfile": {
+            "key": "read",
+            "label": "Read only",
+            "description": "Search and read messages, threads, drafts, and labels."
+          }
+        },
+        {
+          "key": "customer-draft-oauth",
+          "riskTier": "S4",
+          "auth": "oauth",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "Draft creation requires approval. Sending mail is not enabled.",
+            "Google Workspace MCP servers are in Developer Preview."
+          ],
+          "capabilityProfile": {
+            "key": "draft",
+            "label": "Read & create drafts",
+            "description": "Read Gmail and create drafts for review in Gmail."
+          }
+        },
+        {
+          "key": "customer-archive-oauth",
+          "riskTier": "S4",
+          "auth": "oauth",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "Archiving requires approval and only removes the Inbox label.",
+            "Google Workspace MCP servers are in Developer Preview."
+          ],
+          "capabilityProfile": {
+            "key": "archive",
+            "label": "Read & archive",
+            "description": "Read Gmail and archive threads by removing only the Inbox label."
+          }
+        }
+      ]
+    },
+    "shopify": {
+      "name": "Shopify",
+      "methods": [
+        {
+          "key": "ucp-commerce",
+          "riskTier": "S3",
+          "auth": "none",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "This is Shopify's shopper-facing UCP server, not Admin API access. It does not manage merchant products or customers.",
+            "The storefront must be public. A private or password-protected storefront returns HTTP 401 even when the merchant is signed in to Shopify Admin.",
+            "Paperclip currently uses Shopify's documented hosted agent-profile fixture while Paperclip's production UCP profile is being established."
+          ],
+          "capabilityProfile": null
+        },
+        {
+          "key": "storefront-mcp",
+          "riskTier": "S3",
+          "auth": "none",
+          "transport": "mcp_remote",
+          "ownershipModes": [
+            "customer"
+          ],
+          "warnings": [
+            "This is Shopify's Storefront MCP, not Admin API access. It does not manage merchant products, orders, or customers.",
+            "The storefront must be public. A private or password-protected storefront returns HTTP 401 even when the merchant is signed in to Shopify Admin."
+          ],
+          "capabilityProfile": null
+        }
+      ]
+    },
+    "plugin-77616e646f72612e656c75733336302d7631-elus360": {
+      "name": "ELUS360",
+      "methods": [
+        {
+          "key": "bridge",
+          "transport": "plugin"
+        }
+      ],
+      "reviewedTools": {
+        "reviewedAt": "2026-12-27",
+        "sourceUrl": "https://elus.wandora.com.br",
+        "read": [
+          "elus360_count_conversations",
+          "elus360_list_conversations",
+          "elus360_get_conversation",
+          "elus360_get_conversation_history",
+          "elus360_count_leads",
+          "elus360_list_leads",
+          "elus360_list_human_cases",
+          "elus360_get_human_case"
+        ],
+        "write": [
+          "elus360_assign_conversation",
+          "elus360_create_task",
+          "elus360_update_lead",
+          "elus360_move_lead_stage"
+        ],
+        "destructive": [],
+        "unlisted": "destructive",
+        "quarantineNewEntries": true
+      }
+    }
+  },
+  "absenceChecks": {
+    "whatsapp": "not-found",
+    "shopify-admin": "not-found"
+  },
+  "curatedAppsVisibleInLiveCatalog": [
+    "gmail",
+    "google-calendar",
+    "google-sheets",
+    "plugin-77616e646f72612e656c75733336302d7631-elus360",
+    "shopify"
+  ],
+  "oauthCallbackUrlPresent": true,
+  "credentialSources": {
+    "vercelConnect": {
+      "available": false,
+      "enabled": false,
+      "authentication": null,
+      "manageUrl": "https://vercel.com/connect",
+      "reason": "Vercel Connect setup is disabled on this Paperclip instance."
+    }
+  }
+}

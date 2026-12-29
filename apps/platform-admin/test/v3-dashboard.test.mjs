@@ -751,7 +751,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel do administrador', 'account-chip', 'max-width: none', '--ink-60: rgba(9, 9, 11, .78)', 'company-avatar', 'code-fold', 'Código interno', 'Pacotes e plugins', 'Status e alertas', 'Ligar conexão', 'MODO TESTE', 'Alertas reais', 'Empresas de teste', 'badge test', 'isTestActor', 'Empresas reais', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido', 'id="page-employee"', 'renderEmployeeDetail', 'openEmployee', 'data-company-tab', 'company-index', 'renderCompanyChannels', 'data-company-channels', 'Canais da empresa: e-mail e WhatsApp', 'Abrir ficha', 'Visão geral', 'Pessoas', 'Conectores e pacotes', 'Aprovações e histórico']) {
+    for (const marker of ['Painel do administrador', 'account-chip', 'max-width: none', '--ink-60: rgba(9, 9, 11, .78)', 'company-avatar', 'code-fold', 'Código interno', 'Pacotes e plugins', 'Status e alertas', 'Ligar conexão', 'MODO TESTE', 'Alertas reais', 'Empresas de teste', 'badge test', 'isTestActor', 'Empresas reais', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido', 'id="page-employee"', 'renderEmployeeDetail', 'openEmployee', 'data-company-tab', 'company-index', 'renderCompanyChannels', 'data-company-channels', 'Canais da empresa: e-mail e WhatsApp', 'Abrir ficha', 'Visão geral', 'Pessoas', 'Conectores e pacotes', 'Aprovações e histórico', 'Catálogo ao vivo:', 'PENDENTE · não encontrado', 'Decisão do Aranha:', 'Escritório por empresa:']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(page);
@@ -822,7 +822,12 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.ok(nicheForCompany.every((item) => item.layers.activation.supported === false));
     assert.ok(nicheForCompany.every((item) => item.layers.plan.ok === false && item.layers.ownerRules.ok === false && item.layers.usageCap.ok === false));
     assert.equal(office.catalogReference.totalEntries, 102);
+    assert.equal(office.catalogReference.observedAt, '2026-12-29');
+    assert.ok(office.catalogReference.readMethod.includes('sem expor o token'));
+    assert.equal(office.aranhaDecisionLabels.custo, 'custo');
     assert.equal(office.catalogReference.builtInApps + office.catalogReference.pluginApps, office.catalogReference.totalEntries);
+    assert.ok(office.packages.every((pkg) => pkg.pendingCatalog.some((item) => item.slug === 'whatsapp' && item.liveCatalog === 'not-found')));
+    assert.ok(nicheForCompany.every((item) => item.pendingCatalog.length >= 1 && item.pendingCatalog.every((pending) => pending.available === false && pending.liveCatalog === 'not-found')));
     assert.ok(office.packages.every((pkg) => pkg.apps.every((app) => app.icon && app.descriptionPt && app.descriptionPt.length > 30)));
     assert.ok(office.packages.some((pkg) => pkg.id === 'clinica' && pkg.apps.some((app) => app.slug === 'google-calendar')));
     assert.equal(office.stripeCheckoutEnabled, true);
@@ -1635,4 +1640,72 @@ test('pacotes de nicho v1 sao dado versionado fail-closed com isolamento entre e
   // Mesmo com todas as camadas preenchidas, ativação na execução não existe.
   assert.equal(withFutureLayers.effective, false);
   assert.equal(withFutureLayers.layers.activation.supported, false);
+});
+
+test('curadoria por nicho registra presenca ao vivo, risco, controle do Escritorio e decisoes do Aranha', async () => {
+  const { PACKAGES, CATALOG_REFERENCE, ARANHA_DECISIONS, ARANHA_DECISION_LABELS, ELUS360_SLUG } = await import('../src/packages.mjs');
+  const { NICHE_CATALOG_REFERENCE, evaluateCompanyNichePackages } = await import('../src/niche-packages.mjs');
+  assert.equal(CATALOG_REFERENCE.observedAt, '2026-12-29');
+  assert.equal(CATALOG_REFERENCE.paperclipVersion, 'v2026.1221.0');
+  assert.equal(CATALOG_REFERENCE.paperclipCommit, 'f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7');
+  assert.equal(CATALOG_REFERENCE.totalLiveEntries, 102);
+  assert.equal(CATALOG_REFERENCE.readMethod.includes('guidanceMd'), true);
+  assert.equal(NICHE_CATALOG_REFERENCE.revision, '2026-12-29.1');
+  assert.equal(NICHE_CATALOG_REFERENCE.basedOnToolsCatalog.observedAt, '2026-12-29');
+  assert.ok(NICHE_CATALOG_REFERENCE.basedOnToolsCatalog.readMethod.includes('sem expor o token'));
+  assert.deepEqual(Object.keys(ARANHA_DECISION_LABELS).sort(), Object.keys(ARANHA_DECISIONS).sort());
+  const decisionKeys = new Set(Object.keys(ARANHA_DECISIONS));
+  for (const pkg of PACKAGES) {
+    assert.ok(Array.isArray(pkg.pendingCatalog) && pkg.pendingCatalog.length >= 1);
+    assert.ok(pkg.excluded.every((item) => item.slug !== 'whatsapp'));
+    assert.ok(pkg.pendingCatalog.some((item) => item.slug === 'whatsapp'));
+    if (pkg.id === 'loja-comercio') assert.ok(pkg.pendingCatalog.some((item) => item.slug === 'shopify-admin'));
+    const appSlugs = new Set(pkg.apps.map((app) => app.slug));
+    for (const app of pkg.apps) {
+      assert.equal(app.liveCatalog, 'found');
+      assert.equal(app.risk.read, true);
+      assert.equal(app.risk.write, 'ask-first');
+      assert.ok(app.riskLabel.length > 20);
+      assert.equal(app.officeControl.canToggle, true);
+      assert.equal(app.officeControl.scope, 'por empresa');
+      assert.equal(app.officeControl.action, app.kind === 'plugin' ? 'company.plugin' : 'connector.enabled');
+      assert.ok(app.officeControl.summary.includes(app.kind === 'plugin' ? 'company.plugin' : 'connector.enabled'));
+      assert.ok(app.aranhaDecisions.length >= 1);
+      assert.ok(app.aranhaDecisions.every((key) => decisionKeys.has(key)));
+    }
+    for (const item of pkg.pendingCatalog) {
+      assert.equal(item.liveCatalog, 'not-found');
+      assert.equal(item.status, 'PENDENTE/não encontrado');
+      assert.equal(item.officeControl.canToggle, false);
+      assert.equal(item.officeControl.action, null);
+      assert.equal(item.risk, null);
+      assert.equal(item.reason.includes('PENDENTE/não encontrado'), true);
+      assert.equal(appSlugs.has(item.slug), false);
+    }
+  }
+  const elusPackages = PACKAGES.filter((pkg) => pkg.apps.some((app) => app.slug === ELUS360_SLUG));
+  assert.equal(elusPackages.length, 3);
+  for (const pkg of elusPackages) {
+    const elus = pkg.apps.find((app) => app.slug === ELUS360_SLUG);
+    assert.deepEqual(elus.aranhaDecisions, ['custo']);
+    assert.equal(elus.methodRiskTiers.bridge, 'S3');
+  }
+  const googleApps = PACKAGES.flatMap((pkg) => pkg.apps).filter((app) => ['google-calendar', 'google-sheets', 'gmail'].includes(app.slug));
+  assert.ok(googleApps.length >= 6);
+  for (const app of googleApps) {
+    assert.deepEqual(app.aranhaDecisions, ['oauth-terceiro', 'verificacao-provedor']);
+  }
+  const shopify = PACKAGES.find((pkg) => pkg.id === 'loja-comercio').apps.find((app) => app.slug === 'shopify');
+  assert.deepEqual(shopify.aranhaDecisions, ['verificacao-provedor']);
+  assert.equal(shopify.liveCatalog, 'found');
+  const capacity = evaluateCompanyNichePackages({ company: { id: 'c1', connectors: [] } });
+  const loja = capacity.find((item) => item.segment === 'loja-comercio');
+  assert.deepEqual(loja.pendingCatalog.map((item) => item.slug).sort(), ['shopify-admin', 'whatsapp']);
+  const clinica = capacity.find((item) => item.segment === 'clinica');
+  assert.deepEqual(clinica.pendingCatalog.map((item) => item.slug), ['whatsapp']);
+  for (const item of capacity.flatMap((entry) => entry.pendingCatalog)) {
+    assert.equal(item.liveCatalog, 'not-found');
+    assert.equal(item.available, false);
+    assert.equal(item.officeControl.canToggle, false);
+  }
 });

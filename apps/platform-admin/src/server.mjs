@@ -10,7 +10,7 @@ import { computeAlerts } from './health.mjs';
 import { createOfficeRefresher, readOperatorToken } from './refresh.mjs';
 import { ALLOWED_MODELS, ActionError, createActionService } from './actions.mjs';
 import { appendAudit, buildServiceAuditEntry, readAudit, readAuditStrict } from './audit.mjs';
-import { CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
+import { ARANHA_DECISION_LABELS, CATALOG_REFERENCE, PACKAGES } from './packages.mjs';
 import { buildCompanyConsole } from './company-console.mjs';
 import { buildCompanyChecklist } from './company-checklist.mjs';
 import { buildCompanyAuditHistory } from './company-audit-history.mjs';
@@ -480,7 +480,7 @@ const ADMIN_PAGE = `<!doctype html>
   };
   var state = {
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
-    plugins: [], packages: [], catalogReference: null, packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
+    plugins: [], packages: [], catalogReference: null, aranhaDecisionLabels: {}, packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
     nichePackages: [], nicheCatalogReference: null, nicheCapacities: {},
     allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null, companyTab: 'console', employeeId: null,
     query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
@@ -702,6 +702,7 @@ const ADMIN_PAGE = `<!doctype html>
       state.plugins = results[0].plugins || [];
       state.packages = results[0].packages || [];
       state.catalogReference = results[0].catalogReference || null;
+      state.aranhaDecisionLabels = results[0].aranhaDecisionLabels || {};
       state.packageAssignments = results[0].packageAssignments || {};
       state.nichePackages = results[0].nichePackages || [];
       state.nicheCatalogReference = results[0].nicheCatalogReference || null;
@@ -1875,6 +1876,22 @@ const ADMIN_PAGE = `<!doctype html>
     return row;
   }
 
+  function aranhaDecisionText(item) {
+    var keys = item && Array.isArray(item.aranhaDecisions) ? item.aranhaDecisions : [];
+    if (!keys.length) return 'nenhuma';
+    return keys.map(function (key) {
+      return state.aranhaDecisionLabels[key] || key;
+    }).join(' · ');
+  }
+
+  function liveCatalogText(item) {
+    if (item && item.liveCatalog === 'found') {
+      var version = state.catalogReference && state.catalogReference.paperclipVersion;
+      return 'encontrado no catálogo ao vivo' + (version ? ' (' + version + ')' : '');
+    }
+    return 'PENDENTE/não encontrado no catálogo ao vivo';
+  }
+
   function renderPluginCard(company, app, options) {
     options = options || {};
     var card = el('article', 'plugin-card');
@@ -1891,6 +1908,10 @@ const ADMIN_PAGE = `<!doctype html>
     card.appendChild(el('p', 'desc', app.descriptionPt || app.justification || ''));
     var meta = methodRiskText(app);
     if (meta) card.appendChild(el('div', 'meta', meta));
+    card.appendChild(el('div', 'meta', 'Catálogo ao vivo: ' + liveCatalogText(app)));
+    if (app.riskLabel) card.appendChild(el('div', 'meta', 'Risco: ' + app.riskLabel));
+    if (app.officeControl && app.officeControl.summary) card.appendChild(el('div', 'meta', 'Escritório por empresa: ' + app.officeControl.summary));
+    card.appendChild(el('div', 'meta', 'Decisão do Aranha: ' + aranhaDecisionText(app)));
     if (app.note) card.appendChild(el('div', 'meta', app.note));
     if (app.justification) card.appendChild(el('div', 'just', app.justification));
     var states = el('div', 'company-state-list');
@@ -1930,6 +1951,26 @@ const ADMIN_PAGE = `<!doctype html>
     return details;
   }
 
+  function renderPendingList(pending) {
+    if (!pending || !pending.length) return null;
+    var block = el('div', '');
+    block.setAttribute('data-pending-catalog', 'true');
+    block.style.marginTop = '12px';
+    block.appendChild(el('div', 'cell-main', 'Pendente / não encontrado no catálogo ao vivo (' + pending.length + ')'));
+    pending.forEach(function (item) {
+      var row = el('div', 'connector-row');
+      var info = el('div', '');
+      info.appendChild(el('div', 'cell-main', (item.name || item.slug) + ' · ' + item.slug));
+      info.appendChild(el('div', 'cell-sub', item.reason || 'PENDENTE/não encontrado no catálogo ao vivo.'));
+      info.appendChild(el('div', 'cell-sub', 'Risco: ' + (item.riskLabel || 'indisponível') + ' · Escritório por empresa: ' + ((item.officeControl && item.officeControl.summary) || 'nada a ligar/desligar')));
+      info.appendChild(el('div', 'cell-sub', 'Decisão do Aranha: ' + aranhaDecisionText(item)));
+      row.appendChild(info);
+      row.appendChild(el('span', 'badge yellow', 'PENDENTE · não encontrado'));
+      block.appendChild(row);
+    });
+    return block;
+  }
+
   function findNicheToolsPackage(pkg) {
     return (state.packages || []).find(function (p) {
       return p.id === pkg.compatibility.toolsPackageId;
@@ -1954,6 +1995,10 @@ const ADMIN_PAGE = `<!doctype html>
       var info = el('div', 'niche-tool-info');
       info.appendChild(el('div', 'cell-main', app.name));
       info.appendChild(riskBadges(app));
+      info.appendChild(el('div', 'meta', 'Catálogo ao vivo: ' + liveCatalogText(app)));
+      if (app.riskLabel) info.appendChild(el('div', 'meta', 'Risco: ' + app.riskLabel));
+      if (app.officeControl && app.officeControl.summary) info.appendChild(el('div', 'meta', 'Escritório por empresa: ' + app.officeControl.summary));
+      info.appendChild(el('div', 'meta', 'Decisão do Aranha: ' + aranhaDecisionText(app)));
       if (app.justification) info.appendChild(el('div', 'meta', app.justification));
       if (app.note) info.appendChild(el('div', 'meta', app.note));
       if (capTool) {
@@ -2102,6 +2147,8 @@ const ADMIN_PAGE = `<!doctype html>
     if (toolsPkg) {
       var excl = renderExcludedList(toolsPkg.excluded);
       if (excl) card.appendChild(excl);
+      var pendingTools = renderPendingList(toolsPkg.pendingCatalog);
+      if (pendingTools) card.appendChild(pendingTools);
     }
 
     var failBox = el('div', 'niche-fail');
@@ -2207,6 +2254,8 @@ const ADMIN_PAGE = `<!doctype html>
       panel.appendChild(grid);
       var excl = renderExcludedList(pkg.excluded);
       if (excl) panel.appendChild(excl);
+      var pending = renderPendingList(pkg.pendingCatalog);
+      if (pending) panel.appendChild(pending);
       root.appendChild(panel);
     });
   }
@@ -2373,6 +2422,8 @@ const ADMIN_PAGE = `<!doctype html>
     });
     var excl = renderExcludedList(pkg.excluded);
     if (excl) panel.appendChild(excl);
+    var pending = renderPendingList(pkg.pendingCatalog);
+    if (pending) panel.appendChild(pending);
     return panel;
   }
 
@@ -3492,6 +3543,7 @@ export function createPlatformAdminServer(config, options = {}) {
         plugins: data.plugins ?? [],
         packages: PACKAGES,
         catalogReference: CATALOG_REFERENCE,
+        aranhaDecisionLabels: ARANHA_DECISION_LABELS,
         nichePackages: NICHE_PACKAGES,
         nicheCatalogReference: NICHE_CATALOG_REFERENCE,
         nicheCapacities,
