@@ -6,6 +6,7 @@ import { ConversationsPage } from './pages/ConversationsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { OfficePage } from './pages/OfficePage';
+import { OwnerOnboardingPage } from './pages/OwnerOnboardingPage';
 import { InviteAcceptancePage } from './pages/InviteAcceptancePage';
 import { RecoveryAccessPage } from './pages/RecoveryAccessPage';
 import { TeamPage } from './pages/TeamPage';
@@ -87,6 +88,12 @@ const startRoute = createRoute({
   component: StartPage,
 });
 
+const onboardingRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/onboarding',
+  component: OwnerOnboardingPage,
+});
+
 const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     indexRoute,
@@ -97,6 +104,7 @@ const routeTree = rootRoute.addChildren([
     companyRoute,
     officeRoute,
     startRoute,
+    onboardingRoute,
   ]),
   loginRoute,
   inviteAcceptanceRoute,

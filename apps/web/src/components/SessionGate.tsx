@@ -1,4 +1,4 @@
-import { Navigate } from '@tanstack/react-router';
+import { Navigate, Outlet, useRouterState } from '@tanstack/react-router';
 import { AlertTriangle, LoaderCircle, LogOut, RefreshCw } from 'lucide-react';
 import { useAuth } from '../AuthProvider';
 import { AppShell } from './AppShell';
@@ -36,6 +36,7 @@ function StateCard({ title, description, action, actionLabel, secondary }: {
 
 export function SessionGate() {
   const { status, error, retryBootstrap, signOut } = useAuth();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   if (status === 'loading') {
     return (
@@ -64,6 +65,9 @@ export function SessionGate() {
       />
     );
   }
+
+  // O primeiro acesso guiado usa a página inteira, sem a barra lateral do painel.
+  if (pathname === '/onboarding') return <Outlet />;
 
   return <AppShell />;
 }

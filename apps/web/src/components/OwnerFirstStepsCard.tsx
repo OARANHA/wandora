@@ -107,10 +107,18 @@ export function OwnerFirstStepsCard() {
             O QUE JÁ ESTÁ PRONTO E O QUE FALTA.
           </h2>
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full border-2 border-[#09090b] bg-[#f8f4e8] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.08em]">
-          <ListChecks className="size-3.5" />
-          {loading ? 'Conferindo o que já está pronto' : result.summary}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-2 rounded-full border-2 border-[#09090b] bg-[#f8f4e8] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.08em]">
+            <ListChecks className="size-3.5" />
+            {loading ? 'Conferindo o que já está pronto' : result.summary}
+          </span>
+          <Link
+            to="/onboarding"
+            className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#09090b] bg-[#d2e823] px-3 py-1.5 text-xs font-black wandora-pop-sm wandora-press"
+          >
+            Começar pelo início <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
       </div>
 
       {loading ? (

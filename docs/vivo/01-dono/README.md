@@ -117,3 +117,7 @@ Cada página deve ter prints com dados sintéticos ou mascarados. Ver [prints/RE
 ## Fontes para conferir
 
 ADRs 0017–0027, 0063–0139, 0162–0200, 0264–0274, 0415–0416, 0438. Em caso de dúvida, vale o [CHANGELOG](../CHANGELOG.md) e a fonte oficial em `docs/decisions/`.
+
+### Onboarding guiado do dono — primeira fatia (29/12, Em revisão)
+
+O PR do ADR 0466 está **em revisão**, sem merge e sem deploy: abre a rota `/onboarding` em tela cheia, com os cinco passos visíveis e progresso, e entrega o passo 1 (**Conheça a Ana**) somente leitura. A tela mostra nome e estado da Ana, o que ela faz, o que não faz sem o dono, o bloco de **Plano escolhido** em estado honesto (o valor ainda não aparece no painel; fale com a equipe da Wandora) e os combinados de confiança: dados não vendidos (LGPD sem juridiquês), cancelar fácil, o número do WhatsApp continua do dono, conversas antigas não vêm junto e não há teste grátis. Tem **Fazer depois**, **Falar com gente** (site público da Wandora) e uma entrada **Começar pelo início** no cartão de primeiros passos. Nenhuma escrita, rota nova de API, migração, conexão real ou envio; o nome ELUS360 não aparece para o dono. Os passos 2 a 5 (empresa, WhatsApp obrigatório, catálogo/regras e primeira aprovação simulada) estão desenhados no ADR 0466 e entram em fatias seguintes; a próxima etapa ainda não está pronta e o botão **Continuar** fica desabilitado nesta fatia. O clique autenticado do Aranha segue **PENDENTE**.
