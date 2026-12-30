@@ -1,0 +1,47 @@
+{
+  "adr": "0470",
+  "date": "2026-12-30",
+  "baseMain": "c68d07e91475e5fcf1ade1b99f2395c2e4dc446d",
+  "branch": "feat/onboarding-catalogo-regras-aprovacao-v3",
+  "node": "v22.23.2",
+  "checks": {
+    "red_base_verify_owner_onboarding_v3": "exit 1 (ENOENT em OwnerOnboardingCatalogStep.tsx)",
+    "green_verify-owner-onboarding-v1.mjs": "verify-owner-onboarding-v1: OK",
+    "green_verify-owner-onboarding-v2.mjs": "verify-owner-onboarding-v2: OK",
+    "green_verify-owner-onboarding-v3.mjs": "verify-owner-onboarding-v3: OK",
+    "green_typecheck": "npm run typecheck exit 0",
+    "green_build": "npm run build exit 0 (tsc + 24 verificadores + vite build)",
+    "git_diff_check": "exit 0"
+  },
+  "bundle": {
+    "asset": "dist/assets/index-BFKqrGPq.js",
+    "sha256": "6aa4dd16f5d872be82650ae56c63c7ed6e0e610c632d41147c65589aaa50d154",
+    "bytes": 669547,
+    "copyCounts": {
+      "CATÁLOGO E REGRAS.": 1,
+      "PRIMEIRA APROVAÇÃO.": 1,
+      "Aprovar (simulado)": 1,
+      "Recusar (simulado)": 1,
+      "Nada foi enviado, gravado ou executado de verdade.": 1,
+      "O que você vende": 1,
+      "A Ana pode falar preços?": 1,
+      "Regras da casa": 2,
+      "primeiro acesso · passo 4 de 5": 1,
+      "primeiro acesso · passo 5 de 5": 1,
+      "ELUS360 · ": 1,
+      "provedor": 0,
+      "Paperclip": 0,
+      "Mastra": 0,
+      "LLM": 0,
+      "plugin": 0,
+      "modelo": 0
+    }
+  },
+  "limits": [
+    "sem merge e sem deploy",
+    "sem escrita em banco, Core, Paperclip ou Stripe",
+    "sem rota nova de API, sem migracao e sem nginx",
+    "sem catalogo real, sem proposta real, sem aprovacao real e sem envio",
+    "rascunho do passo 4 e decisao do passo 5 existem so na tela (sem storage local/sessao)"
+  ]
+}

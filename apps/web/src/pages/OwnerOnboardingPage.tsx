@@ -15,6 +15,8 @@ import { useAuth } from '../AuthProvider';
 import { OwnerOnboardingStepper } from '../components/OwnerOnboardingStepper';
 import { OwnerOnboardingCompanyStep } from '../components/OwnerOnboardingCompanyStep';
 import { OwnerOnboardingWhatsappStep } from '../components/OwnerOnboardingWhatsappStep';
+import { OwnerOnboardingCatalogStep } from '../components/OwnerOnboardingCatalogStep';
+import { OwnerOnboardingApprovalStep } from '../components/OwnerOnboardingApprovalStep';
 import { loadOwnerConsole } from '../ownerConsole';
 import {
   OWNER_ONBOARDING_TRUST_ITEMS,
@@ -139,7 +141,17 @@ export function OwnerOnboardingPage() {
               onContinue={() => advanceTo('whatsapp')}
             />
           ) : step === 'whatsapp' ? (
-            <OwnerOnboardingWhatsappStep onBack={() => setStep('empresa')} />
+            <OwnerOnboardingWhatsappStep
+              onBack={() => setStep('empresa')}
+              onContinue={() => advanceTo('catalogo-regras')}
+            />
+          ) : step === 'catalogo-regras' ? (
+            <OwnerOnboardingCatalogStep
+              onBack={() => setStep('whatsapp')}
+              onContinue={() => advanceTo('primeira-aprovacao')}
+            />
+          ) : step === 'primeira-aprovacao' ? (
+            <OwnerOnboardingApprovalStep onBack={() => setStep('catalogo-regras')} />
           ) : (
           <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-6 wandora-pop sm:p-8 lg:p-10">
             <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">primeiro acesso · passo 1 de 5</div>

@@ -30,8 +30,8 @@ export const OWNER_ONBOARDING_STEPS: readonly OwnerOnboardingStepDefinition[] = 
   { key: 'boas-vindas', label: 'Conheça a Ana', canSkip: true, built: true },
   { key: 'empresa', label: 'Sua empresa', canSkip: true, built: true },
   { key: 'whatsapp', label: 'WhatsApp', canSkip: false, built: true },
-  { key: 'catalogo-regras', label: 'Catálogo e regras', canSkip: true, built: false },
-  { key: 'primeira-aprovacao', label: 'Primeira aprovação', canSkip: true, built: false },
+  { key: 'catalogo-regras', label: 'Catálogo e regras', canSkip: true, built: true },
+  { key: 'primeira-aprovacao', label: 'Primeira aprovação', canSkip: true, built: true },
 ];
 
 export type OwnerOnboardingProgress = {
@@ -396,5 +396,149 @@ export function buildOwnerOnboardingWhatsappView(
     statusCopy: WHATSAPP_STATUS_COPY[state],
     options: OWNER_ONBOARDING_WHATSAPP_OPTIONS,
     prefill,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Passo 4 — Catálogo e regras (leitura real + rascunho local honesto)
+// ---------------------------------------------------------------------------
+
+export type OwnerOnboardingPricePolicy = '' | 'may-quote' | 'cannot-quote';
+
+export type OwnerOnboardingCatalogDraft = {
+  catalog: string;
+  pricePolicy: OwnerOnboardingPricePolicy;
+  hours: string;
+  rules: string;
+};
+
+export type OwnerOnboardingCatalogRuleItem = {
+  id: string;
+  content: string;
+};
+
+export type OwnerOnboardingPriceOption = {
+  id: 'may-quote' | 'cannot-quote';
+  label: string;
+  detail: string;
+};
+
+export const OWNER_ONBOARDING_PRICE_OPTIONS: readonly OwnerOnboardingPriceOption[] = [
+  {
+    id: 'may-quote',
+    label: 'Pode falar preços',
+    detail: 'A Ana pode dizer o preço dos itens do catálogo quando o cliente perguntar.',
+  },
+  {
+    id: 'cannot-quote',
+    label: 'Não pode falar preços',
+    detail: 'A Ana não informa preços; ela avisa que alguém da equipe vai confirmar.',
+  },
+];
+
+export function validateOwnerOnboardingCatalogDraft(draft: OwnerOnboardingCatalogDraft): string | null {
+  if (!draft.catalog.trim() || !draft.hours.trim() || !draft.rules.trim()) {
+    return 'Preencha o que você vende, o horário de atendimento e as regras da casa para continuar.';
+  }
+  if (draft.pricePolicy !== 'may-quote' && draft.pricePolicy !== 'cannot-quote') {
+    return 'Escolha se a Ana pode falar preços ou não.';
+  }
+  return null;
+}
+
+export function normalizeOwnerOnboardingRules(payload: unknown): OwnerOnboardingCatalogRuleItem[] {
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    throw new Error('A leitura das regras da casa veio incompleta.');
+  }
+  const rules: OwnerOnboardingCatalogRuleItem[] = [];
+  for (const raw of payload.items) {
+    if (!isRecord(raw)) throw new Error('A leitura das regras da casa veio incompleta.');
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const content = typeof raw.content === 'string' ? raw.content.trim() : '';
+    const type = raw.type;
+    const status = raw.status;
+    if (
+      !id
+      || !content
+      || content.length > 4000
+      || (type !== 'fact' && type !== 'rule')
+      || (status !== 'active' && status !== 'retired')
+    ) {
+      throw new Error('A leitura das regras da casa veio incompleta.');
+    }
+    if (status === 'active' && type === 'rule') {
+      rules.push({ id, content });
+    }
+  }
+  return rules;
+}
+
+export async function loadOwnerOnboardingRules(
+  authFetch: AuthFetch,
+  organizationId: string,
+): Promise<OwnerOnboardingCatalogRuleItem[]> {
+  const response = await authFetch(
+    '/api/v1/organizations/' + encodeURIComponent(organizationId) + '/grounding',
+    { method: 'GET' },
+  );
+  if (response.status === 403) throw new Error('Seu acesso a esta empresa não está ativo.');
+  if (!response.ok) throw new Error('Não foi possível carregar as regras da casa agora.');
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('A leitura das regras da casa veio incompleta.');
+  }
+  return normalizeOwnerOnboardingRules(payload);
+}
+
+// ---------------------------------------------------------------------------
+// Passo 5 — Primeira aprovação (teste 100% simulado na tela)
+// ---------------------------------------------------------------------------
+
+export type OwnerOnboardingTestApprovalDecision = 'approved' | 'rejected';
+
+export type OwnerOnboardingTestApprovalView = {
+  cycleSteps: readonly string[];
+  proposal: {
+    from: string;
+    request: string;
+    prepared: string;
+    detail: string;
+  };
+  simulationNote: string;
+  decision: OwnerOnboardingTestApprovalDecision | null;
+  decisionMessage: string | null;
+};
+
+export const OWNER_ONBOARDING_TEST_APPROVAL_CYCLE: readonly string[] = [
+  'A Ana lê o que o cliente escreveu e prepara uma proposta.',
+  'Ela espera a sua decisão: aprovar ou recusar.',
+  'Só depois da sua escolha ela responde ao cliente.',
+];
+
+export const OWNER_ONBOARDING_TEST_APPROVAL_NOTE =
+  'Esta é uma aprovação de teste simulada. Nada foi enviado, gravado ou executado de verdade.';
+
+export function buildOwnerOnboardingTestApproval(
+  decision: OwnerOnboardingTestApprovalDecision | null,
+): OwnerOnboardingTestApprovalView {
+  const decisionMessage = decision === 'approved'
+    ? 'Decisão simulada: aprovada. NADA FOI ENVIADO, GRAVADO OU EXECUTADO.'
+    : decision === 'rejected'
+      ? 'Decisão simulada: recusada. NADA FOI ENVIADO, GRAVADO OU EXECUTADO.'
+      : null;
+  return {
+    cycleSteps: OWNER_ONBOARDING_TEST_APPROVAL_CYCLE,
+    proposal: {
+      from: 'Cliente (exemplo)',
+      request: 'Perguntou se tem desconto para fechar o pedido hoje.',
+      prepared: 'A Ana preparou uma proposta: dar 10% de desconto para fechar o pedido.',
+      detail: 'Como envolve desconto, ela espera a sua decisão antes de responder ao cliente.',
+    },
+    simulationNote: OWNER_ONBOARDING_TEST_APPROVAL_NOTE,
+    decision,
+    decisionMessage,
   };
 }

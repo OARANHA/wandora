@@ -30,10 +30,11 @@ const {
   buildOwnerOnboardingWhatsappView,
 } = helper;
 
-// Passos 2 e 3 construídos; passos 4 e 5 seguem honestos como não construídos.
+// Passos 2 e 3 verificados aqui; os passos 4 e 5 foram construídos depois (ADR 0470)
+// e passam a ser exigidos como construídos também.
 assert(OWNER_ONBOARDING_STEPS.length === 5, 'v2_onboarding_five_steps');
 assert(OWNER_ONBOARDING_STEPS[0].built === true && OWNER_ONBOARDING_STEPS[1].built === true && OWNER_ONBOARDING_STEPS[2].built === true, 'v2_steps_1_to_3_must_be_built');
-assert(OWNER_ONBOARDING_STEPS[3].built === false && OWNER_ONBOARDING_STEPS[4].built === false, 'v2_steps_4_and_5_must_stay_unbuilt');
+assert(OWNER_ONBOARDING_STEPS[3].built === true && OWNER_ONBOARDING_STEPS[4].built === true, 'v2_steps_4_and_5_must_be_built');
 assert(OWNER_ONBOARDING_STEPS[2].canSkip === false, 'v2_whatsapp_must_be_mandatory');
 
 // Passo 2 — Sua empresa
