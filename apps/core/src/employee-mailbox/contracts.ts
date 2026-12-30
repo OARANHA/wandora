@@ -8,17 +8,22 @@
 
 export const EMPLOYEE_MAILBOX_PAYLOAD_VERSION = 'v1';
 export const EMPLOYEE_MAILBOX_SIMULATED_DOMAIN = 'simulado.wandora.invalid';
+/** Fixed declaration appended to every outbound message and frozen in the approved payload. */
+export const EMPLOYEE_MAILBOX_SUPERVISED_SIGNATURE = '—\nEsta mensagem foi escrita por uma funcionária digital supervisionada. O envio foi aprovado pelo responsável da empresa.';
+export const EMPLOYEE_MAILBOX_AGENTMAIL_PROVIDER = 'agentmail';
 export const EMPLOYEE_MAILBOX_DEFAULT_READ_LIMIT = 20;
 export const EMPLOYEE_MAILBOX_MAX_READ_LIMIT = 50;
 export const EMPLOYEE_MAILBOX_MAX_SUBJECT_LENGTH = 998;
 export const EMPLOYEE_MAILBOX_MAX_TEXT_LENGTH = 20_000;
 export const EMPLOYEE_MAILBOX_MAX_RECIPIENT_LENGTH = 254;
 export const EMPLOYEE_MAILBOX_MAX_PREVIEW_LENGTH = 280;
+export const EMPLOYEE_MAILBOX_MAX_DOMAIN_LENGTH = 253;
 
 export type EmployeeMailboxErrorCode =
   | 'provider-disabled'
   | 'provider-not-configured'
   | 'provider-operation-failed'
+  | 'provider-send-disabled'
   | 'invalid-scope'
   | 'mailbox-already-exists'
   | 'mailbox-not-found'
@@ -53,8 +58,8 @@ export type EmployeeMailboxView = {
   organizationId: string;
   employeeId: string;
   address: string;
-  /** Phase 1 only ever reports `simulated`. Real mailboxes are out of scope. */
-  status: 'simulated';
+  /** `simulated` is in-memory `.invalid`; `configured` was provisioned at a real provider behind disabled-by-default flags. */
+  status: 'simulated' | 'configured';
 };
 
 export type MailboxMessageView = {
@@ -111,9 +116,21 @@ export type SimulatedSendResult = {
   payloadHash: string;
   approvalId: string;
   approvedByRole: 'owner';
-  /** Always false in phase 1: no provider call leaves the process. */
+  /** Always false for the simulated provider: no provider call leaves the process. */
   realSend: false;
 };
+
+export type SentSendResult = {
+  status: 'sent';
+  intentionId: string;
+  payloadHash: string;
+  approvalId: string;
+  approvedByRole: 'owner';
+  /** True only after an owner-approved frozen payload was dispatched to a configured real provider. */
+  realSend: true;
+};
+
+export type EmployeeMailboxSendResult = SimulatedSendResult | SentSendResult;
 
 export type EmployeeMailboxAuditAction =
   | 'mailbox.provisioned'
@@ -123,7 +140,8 @@ export type EmployeeMailboxAuditAction =
   | 'mailbox.send-intention-created'
   | 'mailbox.send-intention-replayed'
   | 'mailbox.send-blocked'
-  | 'mailbox.send-simulated';
+  | 'mailbox.send-simulated'
+  | 'mailbox.send-sent';
 
 export type EmployeeMailboxAuditEvent = {
   action: EmployeeMailboxAuditAction;
@@ -141,6 +159,9 @@ export type MailboxProviderProvisionInput = {
   organizationId: string;
   employeeId: string;
   address: string;
+  localPart?: string;
+  domain?: string;
+  displayName?: string;
 };
 
 export type MailboxProviderProvisionResult = {
@@ -150,12 +171,15 @@ export type MailboxProviderProvisionResult = {
 };
 
 export type MailboxProviderReadInput = {
+  organizationId: string;
   providerMailboxRef: string;
+  inboxAddress: string;
   limit: number;
   cursor?: string;
 };
 
 export type MailboxProviderDeliverInput = {
+  organizationId: string;
   providerMailboxRef: string;
   to: string;
   subject: string;
