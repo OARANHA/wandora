@@ -20,6 +20,7 @@ import {
   type EmployeeMailboxView,
   type MailboxMessageView,
   type MailboxProviderDeliverInput,
+  type MailboxProviderLookupInput,
   type MailboxProviderProvisionInput,
   type MailboxProviderProvisionResult,
   type MailboxProviderReadInput,
@@ -30,6 +31,7 @@ import {
   type AgentMailCredentialResolver,
   type AgentMailTransport,
 } from './agentmail-provider.js';
+import { createEmployeeMailboxAgentMailCustodyFromEnv } from './agentmail-wiring.js';
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SAFE_LOCAL_PART = /^[a-z0-9][a-z0-9._-]{0,62}$/;
@@ -144,6 +146,15 @@ export function createSimulatedEmployeeMailboxProvider(
       return { providerMailboxRef, address: input.address };
     },
 
+    async findMailboxByAddress(input: MailboxProviderLookupInput): Promise<MailboxProviderProvisionResult | null> {
+      for (const [providerMailboxRef, mailbox] of mailboxes) {
+        if (mailbox.address.toLowerCase() === input.address.trim().toLowerCase()) {
+          return { providerMailboxRef, address: mailbox.address };
+        }
+      }
+      return null;
+    },
+
     async readMessages(input: MailboxProviderReadInput): Promise<{
       messages: MailboxMessageView[];
       nextCursor: string | null;
@@ -225,6 +236,15 @@ export type EmployeeMailboxAdapter = {
     domain?: string;
     displayName?: string;
   }): Promise<{ mailbox: EmployeeMailboxView; reused: boolean }>;
+  /**
+   * Binds an already existing provider inbox by exact address (for example
+   * Ana's previously created inbox) without creating or mutating anything.
+   */
+  bindExistingMailbox(input: {
+    organizationId: string;
+    employeeId: string;
+    address: string;
+  }): Promise<{ mailbox: EmployeeMailboxView; reused: boolean }>;
   getMailbox(input: {
     organizationId: string;
     employeeId: string;
@@ -256,6 +276,11 @@ export type EmployeeMailboxAdapter = {
    * identity sheet. Never exposes provider references, messages or credentials.
    */
   listSimulatedMailboxes(): EmployeeMailboxView[];
+  /**
+   * Read-only projection of real bound/provisioned mailbox identities (no
+   * provider reference or content) for later identity surfaces.
+   */
+  listConfiguredMailboxes(): EmployeeMailboxView[];
 };
 
 export function createEmployeeMailboxAdapter(options: EmployeeMailboxAdapterOptions): EmployeeMailboxAdapter {
@@ -572,6 +597,119 @@ export function createEmployeeMailboxAdapter(options: EmployeeMailboxAdapterOpti
       return { mailbox: toView(stored), reused: false };
     },
 
+    async bindExistingMailbox(input) {
+      assertScope(input.organizationId, input.employeeId);
+      const address = typeof input.address === 'string' ? input.address.trim().toLowerCase() : '';
+      if (
+        address.length < 3
+        || address.length > EMPLOYEE_MAILBOX_MAX_RECIPIENT_LENGTH
+        || !EMAIL_ADDRESS.test(address)
+        || address.endsWith('.invalid')
+      ) {
+        throw new EmployeeMailboxError('invalid-payload', 'Mailbox address is invalid.');
+      }
+
+      const activeProvider = await requireProvider('bind-existing', input.organizationId, input.employeeId, null);
+      if (activeProvider.name === 'simulated') {
+        throw new EmployeeMailboxError('unsupported-feature', 'Simulated provider only creates simulated mailboxes.');
+      }
+
+      const employeeKey = `${input.organizationId}:${input.employeeId}`;
+      const existingMailboxId = mailboxIdByEmployee.get(employeeKey);
+      if (existingMailboxId) {
+        const existing = mailboxById.get(existingMailboxId) as StoredMailbox;
+        if (existing.simulated || existing.address.toLowerCase() !== address) {
+          throw new EmployeeMailboxError('mailbox-already-exists', 'Employee already has a mailbox with another address.');
+        }
+        await emit({
+          action: 'mailbox.bind-reused',
+          outcome: 'allowed',
+          organizationId: input.organizationId,
+          employeeId: input.employeeId,
+          mailboxId: existing.mailboxId,
+          detail: { simulated: false, provider: activeProvider.name },
+        });
+        return { mailbox: toView(existing), reused: true };
+      }
+      if (mailboxIdByAddress.has(address)) {
+        throw new EmployeeMailboxError('mailbox-already-exists', 'Mailbox address is already in use.');
+      }
+
+      let found: MailboxProviderProvisionResult | null;
+      try {
+        found = await activeProvider.findMailboxByAddress({
+          organizationId: input.organizationId,
+          address,
+        });
+      } catch (error) {
+        if (error instanceof EmployeeMailboxError) {
+          if (
+            error.code === 'provider-not-configured'
+            || error.code === 'provider-disabled'
+            || error.code === 'provider-operation-failed'
+          ) {
+            await emit({
+              action: 'mailbox.access-denied',
+              outcome: 'denied',
+              organizationId: input.organizationId,
+              employeeId: input.employeeId,
+              mailboxId: null,
+              detail: { operation: 'bind-existing', reason: error.code },
+            });
+          }
+          throw error;
+        }
+        throw new EmployeeMailboxError('provider-operation-failed', 'Mailbox lookup failed.');
+      }
+      if (!found) {
+        await emit({
+          action: 'mailbox.access-denied',
+          outcome: 'denied',
+          organizationId: input.organizationId,
+          employeeId: input.employeeId,
+          mailboxId: null,
+          detail: { operation: 'bind-existing', reason: 'mailbox-not-found' },
+        });
+        throw new EmployeeMailboxError('mailbox-not-found', 'Mailbox was not found at the provider.');
+      }
+      const canonicalAddress = typeof found.address === 'string' ? found.address.trim().toLowerCase() : '';
+      if (
+        typeof found.providerMailboxRef !== 'string'
+        || found.providerMailboxRef.length < 1
+        || found.providerMailboxRef.length > 320
+        || canonicalAddress !== address
+        || !EMAIL_ADDRESS.test(canonicalAddress)
+        || canonicalAddress.endsWith('.invalid')
+      ) {
+        throw new EmployeeMailboxError('provider-operation-failed', 'Mailbox provider returned an invalid binding.');
+      }
+      if (mailboxIdByAddress.has(canonicalAddress)) {
+        throw new EmployeeMailboxError('mailbox-already-exists', 'Mailbox address is already in use.');
+      }
+
+      const mailboxId = `mbx-${generateId()}`;
+      const stored: StoredMailbox = {
+        mailboxId,
+        organizationId: input.organizationId,
+        employeeId: input.employeeId,
+        address: canonicalAddress,
+        providerMailboxRef: found.providerMailboxRef,
+        simulated: false,
+      };
+      mailboxById.set(mailboxId, stored);
+      mailboxIdByEmployee.set(employeeKey, mailboxId);
+      mailboxIdByAddress.set(canonicalAddress, mailboxId);
+      await emit({
+        action: 'mailbox.bound',
+        outcome: 'allowed',
+        organizationId: input.organizationId,
+        employeeId: input.employeeId,
+        mailboxId,
+        detail: { simulated: false, provider: activeProvider.name },
+      });
+      return { mailbox: toView(stored), reused: false };
+    },
+
     async getMailbox(input) {
       assertScope(input.organizationId, input.employeeId);
       await requireProvider('get-state', input.organizationId, input.employeeId, null);
@@ -867,14 +1005,19 @@ export function createEmployeeMailboxAdapter(options: EmployeeMailboxAdapterOpti
         });
         providerMessageId = String(delivered.providerMessageId);
       } catch (error) {
-        if (error instanceof EmployeeMailboxError && error.code === 'provider-send-disabled') {
+        if (error instanceof EmployeeMailboxError && (
+          error.code === 'provider-send-disabled'
+          || error.code === 'provider-not-configured'
+          || error.code === 'invalid-payload'
+          || error.code === 'invalid-scope'
+        )) {
           await emit({
             action: 'mailbox.send-blocked',
             outcome: 'denied',
             organizationId: input.organizationId,
             employeeId: input.employeeId,
             mailboxId: intention.mailboxId,
-            detail: { intentionId, reason: 'provider-send-disabled' },
+            detail: { intentionId, reason: error.code },
           });
           throw error;
         }
@@ -957,6 +1100,20 @@ export function createEmployeeMailboxAdapter(options: EmployeeMailboxAdapterOpti
         ))
         .map((mailbox) => toView(mailbox));
     },
+
+    listConfiguredMailboxes() {
+      if (!provider) return [];
+      return [...mailboxById.values()]
+        .filter((mailbox) => (
+          !mailbox.simulated
+          && typeof mailbox.organizationId === 'string'
+          && typeof mailbox.employeeId === 'string'
+          && typeof mailbox.address === 'string'
+          && EMAIL_ADDRESS.test(mailbox.address)
+          && !mailbox.address.toLowerCase().endsWith('.invalid')
+        ))
+        .map((mailbox) => toView(mailbox));
+    },
   };
 }
 
@@ -983,13 +1140,15 @@ export function createEmployeeMailboxAdapterFromEnv(
     return createEmployeeMailboxAdapter({ audit: options.audit, provider: null, unavailable: 'provider-not-configured' });
   }
   if (config.provider === 'agentmail') {
-    if (!options.resolveAgentMailCredential) {
+    const resolveCredential = options.resolveAgentMailCredential
+      ?? createEmployeeMailboxAgentMailCustodyFromEnv(env);
+    if (!resolveCredential) {
       return createEmployeeMailboxAdapter({ audit: options.audit, provider: null, unavailable: 'provider-not-configured' });
     }
     return createEmployeeMailboxAdapter({
       audit: options.audit,
       provider: createAgentMailEmployeeMailboxProvider({
-        resolveCredential: options.resolveAgentMailCredential,
+        resolveCredential,
         sendEnabled: config.sendEnabled,
         ...(options.agentMailTransport ? { transport: options.agentMailTransport } : {}),
         ...(options.now ? { now: options.now } : {}),

@@ -115,6 +115,32 @@ docker compose \
 
 This does not authorize a production promotion by itself. The host secret must be provisioned through the normal Vigia customer/API-key flow, and the final production composition must preserve the already-active Core overlays.
 
+## Employee mailbox AgentMail wiring (disabled send by default)
+
+`compose.employee-mailbox-agentmail.yaml` is an opt-in overlay for the AgentMail provider behind the employee mailbox adapter (ADR 0469). The base Core stack stays disabled.
+
+The overlay:
+
+- sets `WANDORA_EMPLOYEE_MAILBOX_ENABLED=true`, `WANDORA_EMPLOYEE_MAILBOX_PROVIDER=agentmail` and `WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_ENABLED=true`;
+- keeps `WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SEND_ENABLED=false` unless explicitly overridden to `true`;
+- names only the custody file (`WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE=/run/secrets/wandora/agentmail.api-key`) and mounts the operator-controlled host file read-only;
+- never places the AgentMail API key value in Git, Compose or Core environment variables.
+
+Example render-only composition:
+
+```bash
+export WANDORA_CORE_DB_PASSWORD_FILE=/opt/wandora/secrets/core-db-password
+export WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE_HOST=/opt/wandora/stacks/core/secrets/agentmail-api-key
+
+docker compose \
+  -f infra/stacks/core/compose.yaml \
+  -f infra/stacks/core/compose.database.yaml \
+  -f infra/stacks/core/compose.employee-mailbox-agentmail.yaml \
+  config
+```
+
+Before the host secret file exists (or when it is empty/invalid), the Core provider fails closed with `provider-not-configured` on any provider operation, audits the denial and makes zero network calls. The file is read at call time with `O_NOFOLLOW`; pasting the key into `/opt/wandora/stacks/core/secrets/agentmail-api-key` (mode `0600`) makes it available without rebuilding. This wiring does not authorize deployment or real send.
+
 ## Current non-goals
 
 Private Runtime V1 does not by itself:

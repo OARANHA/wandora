@@ -1,0 +1,86 @@
+{
+  "schema": "wandora.employee-mailbox-agentmail-wiring-evidence/v1",
+  "capturedAt": "2026-12-30T12:45:00Z",
+  "baseMain": "1974cdc3b6a9f74ae55abd53bbde863175a3eaae",
+  "branch": "feat/employee-mailbox-agentmail-wiring-v1",
+  "executionEnvironment": {
+    "host": "OpenBot VPS (Ubuntu 24.04.5, Linux 6.8, x86_64)",
+    "requestedBuildPath": "E:\\laboratorios (computador do Aranha)",
+    "actualPath": "work/round-agentmail-wiring/repo",
+    "reason": "Computer Use/ambiente do computador do Aranha nao esta disponivel nesta tarefa vinda de outro agente; executado apenas trabalho leve na VPS",
+    "node": "v22.23.2",
+    "diskRoot": "15G total, 3.3G livres (78% usado) apos npm ci de apps/core",
+    "roundDirSize": "186M (170M de node_modules de apps/core)"
+  },
+  "wiring": {
+    "secretFileEnv": "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE",
+    "secretFileHostEnv": "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE_HOST",
+    "secretFileHostPath": "/opt/wandora/stacks/core/secrets/agentmail-api-key",
+    "secretFileContainerPath": "/run/secrets/wandora/agentmail.api-key",
+    "paperclipSecretRefKey": "wandora.employee-mailbox.agentmail-api-key",
+    "secretValueInRepo": false,
+    "realSendAuthorized": false,
+    "sendEnabledDefault": false,
+    "identities": {
+      "ana": "ana-wandora@agentmail.to",
+      "onboardingTestUser": "teste-onboarding@agentmail.to",
+      "inviteSent": false
+    }
+  },
+  "delivered": {
+    "newFiles": [
+      "apps/core/src/employee-mailbox/agentmail-wiring.ts",
+      "apps/core/test/employee-mailbox-agentmail-wiring.test.ts",
+      "apps/core/config/agentmail-wiring-v1.json",
+      "integrations/agentmail/wiring-v1/README.md",
+      "infra/stacks/core/compose.employee-mailbox-agentmail.yaml",
+      "docs/decisions/0469-employee-mailbox-agentmail-wiring-v1.md",
+      "docs/decisions/evidence/0469-employee-mailbox-agentmail-wiring-red-green.json"
+    ],
+    "modifiedFiles": [
+      "apps/core/src/employee-mailbox/contracts.ts",
+      "apps/core/src/employee-mailbox/agentmail-provider.ts",
+      "apps/core/src/employee-mailbox/adapter.ts",
+      "apps/core/test/employee-mailbox-adapter.test.ts",
+      ".github/workflows/core-ci.yml",
+      "infra/stacks/core/README.md",
+      "docs/vivo/CHANGELOG.md",
+      "docs/vivo/03-ana/README.md"
+    ],
+    "failClosedProofs": [
+      "config present by name with missing/empty/invalid secret file: provider-not-configured, audited, zero transport and zero global fetch calls",
+      "getMailbox returns null and listConfiguredMailboxes empty without key",
+      "confirmSend with send switch off blocks provider-send-disabled before any provider send call",
+      "confirmSend with send switch on and key file removed blocks provider-not-configured without marking delivery-uncertain",
+      "provider lookup fails closed on deactivated, ambiguous or invalid search responses"
+    ],
+    "remainingPasteStep": {
+      "actor": "Aranha",
+      "where": "server host file /opt/wandora/stacks/core/secrets/agentmail-api-key (mode 0600), mounted read-only at /run/secrets/wandora/agentmail.api-key",
+      "how": "write the same AgentMail key from the vault into the host file and set WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE_HOST before applying compose.employee-mailbox-agentmail.yaml; never in chat/Git/env value/repo"
+    }
+  },
+  "localVerification": {
+    "redBaseExit": 1,
+    "redReason": "new agentmail-wiring module missing on base 1974cdc3",
+    "typecheckExit": 0,
+    "buildExit": 0,
+    "focusedTests": {
+      "passed": 28,
+      "failed": 0
+    },
+    "unitSuite": {
+      "files": 52,
+      "passed": 230,
+      "failed": 0
+    },
+    "newWiringTests": {
+      "passed": 5,
+      "failed": 0
+    },
+    "integrationTestsWithDatabase": "not run locally (no local PostgreSQL); executed by Core CI with database",
+    "globalFetchCalls": 0,
+    "gitDiffCheck": "clean",
+    "jsonYamlValidation": "ok"
+  }
+}
