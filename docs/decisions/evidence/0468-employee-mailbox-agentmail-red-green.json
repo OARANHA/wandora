@@ -1,0 +1,84 @@
+{
+  "schema": "wandora.employee-mailbox-agentmail-phase2-evidence/v1",
+  "capturedAt": "2026-12-30T07:16:58Z",
+  "baseMain": "3077b69d7e1efd6e46975ff221dd7f522ecb5338",
+  "branch": "feat/employee-mailbox-agentmail-provider-v1",
+  "executionEnvironment": {
+    "host": "OpenBot VPS (Ubuntu 24.04.5, Linux 6.8, x86_64)",
+    "requestedBuildPath": "E:\\laboratorios (computador do Aranha)",
+    "actualPath": "work/round-agentmail/repo",
+    "reason": "Computer Use/ambiente do computador do Aranha nao esta disponivel nesta tarefa vinda de outro agente; executado apenas trabalho leve na VPS",
+    "node": "v22.23.2",
+    "diskRoot": "15G total, 3.3G livres (78% usado) apos npm ci de apps/core",
+    "roundDirSize": "186M (170M de node_modules de apps/core)"
+  },
+  "inventory": {
+    "phase1Files": [
+      "apps/core/src/employee-mailbox/contracts.ts",
+      "apps/core/src/employee-mailbox/adapter.ts",
+      "apps/core/test/employee-mailbox-adapter.test.ts",
+      "docs/decisions/0437-employee-mailbox-agentmail-phase1-v1.md"
+    ],
+    "phase1Provider": "simulated (in-memory, .invalid domain, no network, no credential)",
+    "phase1TestCount": 8,
+    "ciJob": "Ana Core verifier (apps/core/scripts/verify-ana-v1.sh) runs all non-integration test/*.test.ts"
+  },
+  "agentmailDocumentationChecked": {
+    "index": "https://docs.agentmail.to/llms.txt",
+    "pages": [
+      "https://docs.agentmail.to/quickstart.md",
+      "https://docs.agentmail.to/api-reference/inboxes/create.md",
+      "https://docs.agentmail.to/api-reference/inboxes/get.md",
+      "https://docs.agentmail.to/api-reference/inboxes/messages/list.md",
+      "https://docs.agentmail.to/api-reference/inboxes/messages/send.md",
+      "https://docs.agentmail.to/openapi.json"
+    ],
+    "apiBase": "https://api.agentmail.to",
+    "apiVersion": "v0",
+    "auth": "Authorization: Bearer <token>",
+    "sendEndpointHasIdempotencyKey": false,
+    "inboxCreateClientId": true,
+    "inboxSignatureAvoidsDuplicateWhenBodyContainsIt": true
+  },
+  "configuration": {
+    "default": "disabled",
+    "flags": {
+      "WANDORA_EMPLOYEE_MAILBOX_ENABLED": "false by default",
+      "WANDORA_EMPLOYEE_MAILBOX_PROVIDER": "simulated|agentmail; agentmail requires next flag",
+      "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_ENABLED": "false by default; false => provider-not-configured (agentmail-disabled)",
+      "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SEND_ENABLED": "false by default; false => provider-send-disabled before any provider call"
+    },
+    "credentialCustody": "injected resolveAgentMailCredential({organizationId}) resolver; never Core env; AGENTMAIL_* or WANDORA_EMPLOYEE_MAILBOX_* secret env vars rejected",
+    "keyAvailableInApprovedRoute": false,
+    "realProviderCallsMade": 0,
+    "realSendMade": false,
+    "spending": false
+  },
+  "delivered": {
+    "newFiles": [
+      "apps/core/src/employee-mailbox/agentmail-provider.ts",
+      "apps/core/test/employee-mailbox-agentmail.test.ts",
+      "docs/decisions/0468-employee-mailbox-agentmail-phase2-provider-v1.md",
+      "docs/decisions/evidence/0468-employee-mailbox-agentmail-red-green.json"
+    ],
+    "modifiedFiles": [
+      "apps/core/src/employee-mailbox/contracts.ts",
+      "apps/core/src/employee-mailbox/adapter.ts",
+      "apps/core/test/employee-mailbox-adapter.test.ts"
+    ],
+    "signature": "fixed supervised digital employee signature appended before frozen intention hash and set as AgentMail inbox signature; provider rejects unsigned body",
+    "audit": "no body/subject/full recipient/provider ref/token/provider message id; recipient masked as x***@***",
+    "retryPolicy": "uncertain delivery blocks any retry; no automatic retry"
+  },
+  "localVerification": {
+    "redBaseExit": 1,
+    "redReason": "new agentmail provider module missing on base 3077b69d",
+    "typecheckExit": 0,
+    "buildExit": 0,
+    "focusedTests": { "passed": 19, "failed": 0 },
+    "unitSuite": { "files": 51, "passed": 225, "failed": 0 },
+    "integrationTestsWithDatabase": "not run locally (no local PostgreSQL); executed by Core CI with database",
+    "globalFetchCalls": 0,
+    "gitDiffCheck": "clean"
+  }
+}
