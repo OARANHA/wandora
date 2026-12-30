@@ -65,8 +65,10 @@ jobs:
           WANDORA_ORGANIZATION_ADAPTER_SECRET_DIR_HOST: /tmp/ci-organization-adapter-secrets
           WANDORA_PAPERCLIP_EXECUTION_BRIDGE_SECRET_FILE_HOST: /tmp/ci-paperclip-execution-bridge-secret
           WANDORA_PAPERCLIP_APPROVALS_AUTH_HOST_FILE: /tmp/ci-paperclip-operator-auth.json
+          WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE_HOST: /tmp/ci-agentmail-api-key
         run: |
           echo '{"credentials":{"http://wandora-paperclip:3100":{"token":"ci-placeholder-token"}}}' > /tmp/ci-paperclip-operator-auth.json
+          printf 'ci-placeholder-not-a-secret\n' > /tmp/ci-agentmail-api-key
           effective="$(docker compose \
             -f infra/stacks/core/compose.yaml \
             -f infra/stacks/core/compose.database.yaml \
@@ -147,3 +149,18 @@ jobs:
           grep -q 'target: /run/secrets/paperclip_operator_auth.json' <<<"$approvals_effective"
           grep -q 'read_only: true' <<<"$approvals_effective"
           ! grep -q 'WANDORA_PAPERCLIP_APPROVALS_AUTH_FILE_HOST' <<<"$approvals_effective"
+
+          agentmail_effective="$(docker compose \
+            -f infra/stacks/core/compose.yaml \
+            -f infra/stacks/core/compose.database.yaml \
+            -f infra/stacks/core/compose.employee-mailbox-agentmail.yaml \
+            config)"
+          grep -q 'WANDORA_EMPLOYEE_MAILBOX_ENABLED: "true"' <<<"$agentmail_effective"
+          grep -q 'WANDORA_EMPLOYEE_MAILBOX_PROVIDER: agentmail' <<<"$agentmail_effective"
+          grep -q 'WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_ENABLED: "true"' <<<"$agentmail_effective"
+          grep -q 'WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SEND_ENABLED: "false"' <<<"$agentmail_effective"
+          grep -q 'WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE: /run/secrets/wandora/agentmail.api-key' <<<"$agentmail_effective"
+          grep -q 'source: /tmp/ci-agentmail-api-key' <<<"$agentmail_effective"
+          grep -q 'target: /run/secrets/wandora/agentmail.api-key' <<<"$agentmail_effective"
+          grep -q 'read_only: true' <<<"$agentmail_effective"
+          ! grep -q 'ci-placeholder-not-a-secret' <<<"$agentmail_effective"

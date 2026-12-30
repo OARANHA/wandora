@@ -1,0 +1,41 @@
+{
+  "schema": "wandora.agentmail-wiring/v1",
+  "provider": "agentmail",
+  "apiBaseUrl": "https://api.agentmail.to",
+  "custody": {
+    "secretRefKey": "wandora.employee-mailbox.agentmail-api-key",
+    "secretRefType": "secret_ref",
+    "coreSecretFileEnv": "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE",
+    "coreSecretFileHostEnv": "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE_HOST",
+    "coreSecretFileHostPath": "/opt/wandora/stacks/core/secrets/agentmail-api-key",
+    "coreSecretFileContainerPath": "/run/secrets/wandora/agentmail.api-key",
+    "valuePresent": false
+  },
+  "flags": {
+    "WANDORA_EMPLOYEE_MAILBOX_ENABLED": "true",
+    "WANDORA_EMPLOYEE_MAILBOX_PROVIDER": "agentmail",
+    "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_ENABLED": "true",
+    "WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SEND_ENABLED": "false"
+  },
+  "identities": {
+    "ana": {
+      "address": "ana-wandora@agentmail.to",
+      "role": "employee-mailbox-identity"
+    },
+    "onboardingTestUser": {
+      "address": "teste-onboarding@agentmail.to",
+      "role": "onboarding-invite-recipient",
+      "inviteSent": false
+    }
+  },
+  "activation": {
+    "deployAuthorized": false,
+    "realSendAuthorized": false,
+    "awaitingOwnerPaste": {
+      "where": "server host file",
+      "hostFilePath": "/opt/wandora/stacks/core/secrets/agentmail-api-key",
+      "mode": "0600",
+      "mountedAt": "/run/secrets/wandora/agentmail.api-key"
+    }
+  }
+}

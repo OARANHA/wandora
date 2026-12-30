@@ -6,6 +6,7 @@ import {
   type EmployeeMailboxProvider,
   type MailboxMessageView,
   type MailboxProviderDeliverInput,
+  type MailboxProviderLookupInput,
   type MailboxProviderProvisionInput,
   type MailboxProviderProvisionResult,
   type MailboxProviderReadInput,
@@ -212,6 +213,59 @@ export function createAgentMailEmployeeMailboxProvider(
         throw new EmployeeMailboxError('provider-operation-failed', 'AgentMail returned an invalid inbox address.');
       }
       return { providerMailboxRef: inboxRef, address: record.email };
+    },
+
+    async findMailboxByAddress(input: MailboxProviderLookupInput): Promise<MailboxProviderProvisionResult | null> {
+      const organizationId = assertScope(input.organizationId);
+      if (
+        typeof input.address !== 'string'
+        || input.address.trim().length < 3
+        || input.address.trim().length > 254
+        || !EMAIL_ADDRESS.test(input.address.trim())
+      ) {
+        throw new EmployeeMailboxError('invalid-payload', 'AgentMail inbox address is invalid.');
+      }
+      const normalized = input.address.trim().toLowerCase();
+      const params = new URLSearchParams({ q: normalized, limit: '10' });
+      const data = await request(
+        organizationId,
+        'operation',
+        'GET',
+        `/inboxes/search?${params.toString()}`,
+      );
+      if (!data || typeof data !== 'object') {
+        throw new EmployeeMailboxError('provider-operation-failed', 'AgentMail returned an invalid inbox search.');
+      }
+      const record = data as Record<string, unknown>;
+      if (!Array.isArray(record.inboxes)) {
+        throw new EmployeeMailboxError('provider-operation-failed', 'AgentMail returned an invalid inbox search.');
+      }
+      const matches: Array<{ providerMailboxRef: string; address: string; status: string | null }> = [];
+      for (const raw of record.inboxes) {
+        if (!raw || typeof raw !== 'object') {
+          throw new EmployeeMailboxError('provider-operation-failed', 'AgentMail returned an invalid inbox.');
+        }
+        const item = raw as Record<string, unknown>;
+        if (typeof item.email !== 'string' || !EMAIL_ADDRESS.test(item.email)) {
+          throw new EmployeeMailboxError('provider-operation-failed', 'AgentMail returned an invalid inbox address.');
+        }
+        if (item.email.trim().toLowerCase() !== normalized) continue;
+        matches.push({
+          providerMailboxRef: safeProviderRef(item.inbox_id),
+          address: item.email.trim().toLowerCase(),
+          status: typeof item.status === 'string' ? item.status : null,
+        });
+      }
+      if (matches.length === 0) return null;
+      if (matches.length > 1) {
+        throw new EmployeeMailboxError('provider-operation-failed', 'AgentMail returned an ambiguous inbox match.');
+      }
+      const match = matches[0];
+      if (!match) return null;
+      if (match.status === 'deactivated') {
+        throw new EmployeeMailboxError('provider-operation-failed', 'AgentMail inbox is deactivated.');
+      }
+      return { providerMailboxRef: match.providerMailboxRef, address: match.address };
     },
 
     async readMessages(input: MailboxProviderReadInput): Promise<{

@@ -252,6 +252,9 @@ test('reading forwards limits to a replaceable provider, caps results, audits an
     async provisionMailbox(input) {
       return { providerMailboxRef: `custom-${input.address}`, address: input.address };
     },
+    async findMailboxByAddress() {
+      return null;
+    },
     async readMessages(input) {
       readCalls += 1;
       lastCursor = input.cursor;
@@ -324,6 +327,9 @@ test('send intention is frozen and never leaves without owner approval matching 
     name: 'custom-provider',
     async provisionMailbox(input) {
       return { providerMailboxRef: 'custom-ref-0001', address: input.address };
+    },
+    async findMailboxByAddress() {
+      return null;
     },
     async readMessages() {
       return { messages: [], nextCursor: null };

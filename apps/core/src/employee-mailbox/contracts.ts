@@ -135,6 +135,8 @@ export type EmployeeMailboxSendResult = SimulatedSendResult | SentSendResult;
 export type EmployeeMailboxAuditAction =
   | 'mailbox.provisioned'
   | 'mailbox.provision-reused'
+  | 'mailbox.bound'
+  | 'mailbox.bind-reused'
   | 'mailbox.read'
   | 'mailbox.access-denied'
   | 'mailbox.send-intention-created'
@@ -170,6 +172,11 @@ export type MailboxProviderProvisionResult = {
   address: string;
 };
 
+export type MailboxProviderLookupInput = {
+  organizationId: string;
+  address: string;
+};
+
 export type MailboxProviderReadInput = {
   organizationId: string;
   providerMailboxRef: string;
@@ -196,6 +203,7 @@ export type MailboxProviderDeliverInput = {
 export interface EmployeeMailboxProvider {
   readonly name: string;
   provisionMailbox(input: MailboxProviderProvisionInput): Promise<MailboxProviderProvisionResult>;
+  findMailboxByAddress(input: MailboxProviderLookupInput): Promise<MailboxProviderProvisionResult | null>;
   readMessages(input: MailboxProviderReadInput): Promise<{
     messages: MailboxMessageView[];
     nextCursor: string | null;

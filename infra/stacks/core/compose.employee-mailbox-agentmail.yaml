@@ -1,0 +1,10 @@
+services:
+  core:
+    environment:
+      WANDORA_EMPLOYEE_MAILBOX_ENABLED: "true"
+      WANDORA_EMPLOYEE_MAILBOX_PROVIDER: agentmail
+      WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_ENABLED: "true"
+      WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SEND_ENABLED: "${WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SEND_ENABLED:-false}"
+      WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE: "/run/secrets/wandora/agentmail.api-key"
+    volumes:
+      - "${WANDORA_EMPLOYEE_MAILBOX_AGENTMAIL_SECRET_FILE_HOST:?set the operator-controlled AgentMail API key file}:/run/secrets/wandora/agentmail.api-key:ro"
