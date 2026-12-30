@@ -9,6 +9,9 @@
  * grava, envia, conecta ou aprova.
  */
 
+import type { CompanyProfileRead } from './ownerScreenReads';
+import type { OfficeConnectionsData } from './officeConnections';
+
 export type OwnerOnboardingStepKey =
   | 'boas-vindas'
   | 'empresa'
@@ -25,8 +28,8 @@ export type OwnerOnboardingStepDefinition = {
 
 export const OWNER_ONBOARDING_STEPS: readonly OwnerOnboardingStepDefinition[] = [
   { key: 'boas-vindas', label: 'Conheça a Ana', canSkip: true, built: true },
-  { key: 'empresa', label: 'Sua empresa', canSkip: true, built: false },
-  { key: 'whatsapp', label: 'WhatsApp', canSkip: false, built: false },
+  { key: 'empresa', label: 'Sua empresa', canSkip: true, built: true },
+  { key: 'whatsapp', label: 'WhatsApp', canSkip: false, built: true },
   { key: 'catalogo-regras', label: 'Catálogo e regras', canSkip: true, built: false },
   { key: 'primeira-aprovacao', label: 'Primeira aprovação', canSkip: true, built: false },
 ];
@@ -165,5 +168,233 @@ export function buildOwnerOnboardingWelcome(consoleData: OwnerOnboardingConsoleI
     planLabel: 'Ainda não informado neste painel',
     planValueNote: PLAN_VALUE_NOTE,
     trialNote: TRIAL_NOTE,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Passo 2 — Sua empresa (leitura real + rascunho local honesto)
+// ---------------------------------------------------------------------------
+
+export type OwnerOnboardingCompanyDraft = {
+  name: string;
+  segment: string;
+  sells: string;
+  hours: string;
+};
+
+export type OwnerOnboardingCompanyView = {
+  status: 'ready' | 'missing' | 'forbidden' | 'unavailable';
+  fields: OwnerOnboardingCompanyDraft;
+  message: string | null;
+};
+
+export function buildOwnerOnboardingCompany(profileRead: CompanyProfileRead | null): OwnerOnboardingCompanyView {
+  const empty: OwnerOnboardingCompanyDraft = { name: '', segment: '', sells: '', hours: '' };
+  if (!profileRead) {
+    return {
+      status: 'unavailable',
+      fields: empty,
+      message: 'Não foi possível confirmar os dados da empresa agora. Você pode preencher só para testar o fluxo; nada será salvo.',
+    };
+  }
+  if (profileRead.kind === 'ready') {
+    return {
+      status: 'ready',
+      fields: {
+        name: profileRead.profile.organizationDisplayName,
+        segment: profileRead.profile.businessSegment ?? '',
+        sells: '',
+        hours: '',
+      },
+      message: null,
+    };
+  }
+  if (profileRead.kind === 'missing') {
+    return {
+      status: 'missing',
+      fields: empty,
+      message: 'Os dados cadastrais desta empresa ainda não foram concluídos. Você pode preencher só para testar o fluxo; nada será salvo.',
+    };
+  }
+  return {
+    status: 'forbidden',
+    fields: empty,
+    message: 'Seu acesso permite consultar, mas não alterar os dados cadastrais. Você pode preencher só para testar o fluxo; nada será salvo.',
+  };
+}
+
+export function validateOwnerOnboardingCompanyDraft(draft: OwnerOnboardingCompanyDraft): string | null {
+  if (!draft.name.trim() || !draft.segment.trim() || !draft.sells.trim() || !draft.hours.trim()) {
+    return 'Preencha nome da empresa, ramo, o que vende e expediente para continuar.';
+  }
+  return null;
+}
+
+export type OwnerOnboardingCompanyFact = {
+  id: string;
+  content: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function normalizeOwnerOnboardingGrounding(payload: unknown): OwnerOnboardingCompanyFact[] {
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    throw new Error('A leitura das informações da empresa veio incompleta.');
+  }
+  const facts: OwnerOnboardingCompanyFact[] = [];
+  for (const raw of payload.items) {
+    if (!isRecord(raw)) throw new Error('A leitura das informações da empresa veio incompleta.');
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const content = typeof raw.content === 'string' ? raw.content.trim() : '';
+    const type = raw.type;
+    const status = raw.status;
+    if (
+      !id
+      || !content
+      || content.length > 4000
+      || (type !== 'fact' && type !== 'rule')
+      || (status !== 'active' && status !== 'retired')
+    ) {
+      throw new Error('A leitura das informações da empresa veio incompleta.');
+    }
+    if (status === 'active' && type === 'fact') {
+      facts.push({ id, content });
+    }
+  }
+  return facts;
+}
+
+type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export async function loadOwnerOnboardingGrounding(
+  authFetch: AuthFetch,
+  organizationId: string,
+): Promise<OwnerOnboardingCompanyFact[]> {
+  const response = await authFetch(
+    '/api/v1/organizations/' + encodeURIComponent(organizationId) + '/grounding',
+    { method: 'GET' },
+  );
+  if (response.status === 403) throw new Error('Seu acesso a esta empresa não está ativo.');
+  if (!response.ok) throw new Error('Não foi possível carregar as informações já registradas agora.');
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('A leitura das informações da empresa veio incompleta.');
+  }
+  return normalizeOwnerOnboardingGrounding(payload);
+}
+
+// ---------------------------------------------------------------------------
+// Passo 3 — Conectar WhatsApp (dois caminhos, estado honesto/simulado)
+// ---------------------------------------------------------------------------
+
+export type OwnerOnboardingWhatsappState = 'connected' | 'simulated' | 'not-configured' | 'unavailable';
+
+export type OwnerOnboardingWhatsappOptionId = 'qr' | 'meta';
+
+export type OwnerOnboardingWhatsappOption = {
+  id: OwnerOnboardingWhatsappOptionId;
+  eyebrow: string;
+  title: string;
+  badge: string;
+  summary: string;
+  details: readonly string[];
+  risk: string | null;
+};
+
+export type OwnerOnboardingWhatsappPrefill = {
+  available: boolean;
+  message: string | null;
+  companyName: string | null;
+  segment: string | null;
+  phone: string | null;
+  email: string | null;
+};
+
+export type OwnerOnboardingWhatsappView = {
+  state: OwnerOnboardingWhatsappState;
+  stateLabel: string;
+  statusCopy: string;
+  options: readonly OwnerOnboardingWhatsappOption[];
+  prefill: OwnerOnboardingWhatsappPrefill;
+};
+
+export const OWNER_ONBOARDING_WHATSAPP_OPTIONS: readonly OwnerOnboardingWhatsappOption[] = [
+  {
+    id: 'qr',
+    eyebrow: 'Opção 1 · QR Code',
+    title: 'QR CODE',
+    badge: 'Rápido · não oficial',
+    summary: 'Você escaneia um código com o WhatsApp do número da empresa. É rápido, mas não é o caminho oficial do WhatsApp.',
+    details: [
+      'Não exige cadastro na Meta.',
+      'O número continua sendo da sua empresa.',
+    ],
+    risk: 'Risco de bloqueio: por não ser o caminho oficial, o WhatsApp pode bloquear ou restringir o seu número. Use só se você aceitar esse risco.',
+  },
+  {
+    id: 'meta',
+    eyebrow: 'Opção 2 · Caminho oficial',
+    title: 'WHATSAPP OFICIAL',
+    badge: 'Oficial · Meta',
+    summary: 'Conecta pelo cadastro oficial da Meta, aqui dentro, com os formulários já preenchidos com os dados da sua empresa.',
+    details: [
+      'Cadastro incorporado: você não precisa copiar dados para outro site.',
+      'Formulários pré-preenchidos com os dados da empresa.',
+      'Caminho oficial do WhatsApp Business.',
+    ],
+    risk: null,
+  },
+];
+
+const WHATSAPP_STATE_LABEL: Record<OwnerOnboardingWhatsappState, string> = {
+  connected: 'Conectado',
+  simulated: 'Simulado',
+  'not-configured': 'Não configurado',
+  unavailable: 'Não confirmado agora',
+};
+
+const WHATSAPP_STATUS_COPY: Record<OwnerOnboardingWhatsappState, string> = {
+  connected: 'O sistema informa que o WhatsApp está conectado. Nenhuma mensagem é enviada por esta tela.',
+  simulated: 'Modo simulado: o fluxo de vínculo existe só para teste. Nenhum número real está vinculado e nenhuma mensagem é enviada de verdade.',
+  'not-configured': 'Ainda não configurado: nenhum número real está vinculado e nenhuma mensagem é enviada de verdade. O canal do dono ainda não foi ligado neste ambiente.',
+  unavailable: 'Não foi possível confirmar o estado do WhatsApp agora. Nada foi presumido.',
+};
+
+export function buildOwnerOnboardingWhatsappView(
+  connections: OfficeConnectionsData | null,
+  profileRead: CompanyProfileRead | null,
+): OwnerOnboardingWhatsappView {
+  const state: OwnerOnboardingWhatsappState = connections ? connections.whatsapp.state : 'unavailable';
+
+  let prefill: OwnerOnboardingWhatsappPrefill;
+  if (profileRead?.kind === 'ready') {
+    prefill = {
+      available: true,
+      message: null,
+      companyName: profileRead.profile.organizationDisplayName,
+      segment: profileRead.profile.businessSegment,
+      phone: profileRead.profile.phone,
+      email: profileRead.profile.contactEmail,
+    };
+  } else {
+    const message = profileRead?.kind === 'missing'
+      ? 'Os dados cadastrais ainda não foram concluídos. Para ver o formulário pré-preenchido, complete seus dados em Empresa.'
+      : profileRead?.kind === 'forbidden'
+        ? 'Seu acesso não permite conferir os dados cadastrais. O formulário fica sem pré-preenchimento.'
+        : 'Não foi possível confirmar os dados da empresa agora. O formulário fica sem pré-preenchimento.';
+    prefill = { available: false, message, companyName: null, segment: null, phone: null, email: null };
+  }
+
+  return {
+    state,
+    stateLabel: WHATSAPP_STATE_LABEL[state],
+    statusCopy: WHATSAPP_STATUS_COPY[state],
+    options: OWNER_ONBOARDING_WHATSAPP_OPTIONS,
+    prefill,
   };
 }
