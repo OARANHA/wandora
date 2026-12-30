@@ -8,6 +8,7 @@ import {
 } from '../src/employee-mailbox/adapter.js';
 import {
   EMPLOYEE_MAILBOX_MAX_PREVIEW_LENGTH,
+  EMPLOYEE_MAILBOX_SUPERVISED_SIGNATURE,
   EmployeeMailboxError,
   type EmployeeMailboxAuditEvent,
   type EmployeeMailboxProvider,
@@ -72,7 +73,7 @@ test('phase 1 config is opt-in, rejects credentials in Core env and fails closed
       WANDORA_EMPLOYEE_MAILBOX_ENABLED: 'true',
       WANDORA_EMPLOYEE_MAILBOX_PROVIDER: 'agentmail',
     }),
-    { state: 'provider-not-configured', reason: 'provider-unsupported-in-phase-1' },
+    { state: 'provider-not-configured', reason: 'agentmail-disabled' },
   );
   assert.throws(
     () => resolveEmployeeMailboxConfig({ WANDORA_EMPLOYEE_MAILBOX_ENABLED: 'yes' }),
@@ -332,7 +333,10 @@ test('send intention is frozen and never leaves without owner approval matching 
       deliveredIdempotencyKey = input.idempotencyKey;
       assert.equal(input.to, 'cliente@example.invalid');
       assert.equal(input.subject, 'Proposta revisada');
-      assert.equal(input.text, 'Texto exato que o dono aprovou.');
+      assert.equal(
+        input.text,
+        `Texto exato que o dono aprovou.\n\n${EMPLOYEE_MAILBOX_SUPERVISED_SIGNATURE}`,
+      );
       return { providerMessageId: 'provider-msg-0001' };
     },
   };
@@ -362,6 +366,11 @@ test('send intention is frozen and never leaves without owner approval matching 
     });
     assert.equal(intention.state, 'awaiting-owner-approval');
     assert.equal(intention.version, 'v1');
+    assert.equal(
+      intention.text,
+      `Texto exato que o dono aprovou.\n\n${EMPLOYEE_MAILBOX_SUPERVISED_SIGNATURE}`,
+    );
+    assert.equal(intention.text.split(EMPLOYEE_MAILBOX_SUPERVISED_SIGNATURE).length - 1, 1);
     assert.match(intention.payloadHash, /^[0-9a-f]{64}$/);
     assert.equal(deliverCalls, 0);
 
@@ -449,7 +458,7 @@ test('send intention is frozen and never leaves without owner approval matching 
 
     const created = audit.find((event) => event.action === 'mailbox.send-intention-created');
     assert.equal(created?.detail?.payloadHash, intention.payloadHash);
-    assert.equal(created?.detail?.recipientMasked, 'c***@example.invalid');
+    assert.equal(created?.detail?.recipientMasked, 'c***@***');
     const simulated = audit.find((event) => event.action === 'mailbox.send-simulated');
     assert.equal(simulated?.outcome, 'simulated');
     assert.equal(simulated?.detail?.realSend, false);
@@ -626,7 +635,10 @@ test('simulated provider keeps outbound state in memory and never exposes provid
   assert.equal(read.messages.length, 1);
   assert.equal(read.messages[0]?.direction, 'outbound');
   assert.equal(read.messages[0]?.subject, 'Teste simulado');
-  assert.equal(read.messages[0]?.previewText, 'Nada sai de verdade.');
+  assert.equal(
+    read.messages[0]?.previewText,
+    `Nada sai de verdade.\n\n${EMPLOYEE_MAILBOX_SUPERVISED_SIGNATURE}`,
+  );
   assert.equal(JSON.stringify(read).includes('providerMailboxRef'), false);
   assert.ok(audit.some((event) => event.action === 'mailbox.send-simulated'));
 });

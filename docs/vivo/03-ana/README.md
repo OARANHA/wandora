@@ -31,7 +31,7 @@ Para quem ensina a Ana e mantém o conteúdo que ela usa para atender, qualifica
 - Pipeline RAG vetorial, embeddings, chunking ou retrieval automático.
 - Leitura automática do conteúdo dos arquivos anexados pelo runtime. Hoje o arquivo é evidência; o fato/regra associado é o que entra no grounding.
 - Memória Mastra canônica como fonte de verdade.
-- Caixa de e-mail própria da Ana: existe apenas o desenho e o esqueleto simulado do adapter no Core, sem provedor real, sem caixa e sem envio (ADR 0437). A ficha do Escritório mostra esse estado como **não configurado** (ADR 0440, em revisão). Áudio/STT e Telegram seguem fora.
+- Caixa de e-mail própria da Ana: existe o desenho e o esqueleto simulado do adapter no Core (ADR 0437), sem provedor real ativo, sem caixa e sem envio. A primeira fatia do provedor AgentMail atrás do adapter está **em revisão** em PR (ADR 0468), atrás de configuração desligada por padrão, sem chave, sem chamada real e sem envio. A ficha do Escritório mostra esse estado como **não configurado** (ADR 0440, em revisão). Áudio/STT e Telegram seguem fora.
 - Catálogo de vendas separado da base oficial da empresa.
 
 ## Como manter a base de vendas
