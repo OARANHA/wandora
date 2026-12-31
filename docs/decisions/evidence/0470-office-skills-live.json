@@ -1,0 +1,109 @@
+{
+  "observedAt": "2026-12-31",
+  "paperclip": {
+    "version": "v2026.1221.0",
+    "commit": "f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7"
+  },
+  "builtInCatalog": {
+    "entries": 17,
+    "hasOfficeSkills": false
+  },
+  "beforeCompanySkillsTotal": 57,
+  "beforeWandoraSkills": 12,
+  "target": {
+    "companyId": "b98e1128-54df-42ce-ac38-823162af3741",
+    "companyName": "Wandora",
+    "agentId": "96aa56f8-2b85-4585-92ce-540d5e890daf",
+    "agentName": "Ana",
+    "agentRole": "ceo",
+    "agentStatus": "idle",
+    "adapterType": "wandora_mastra"
+  },
+  "created": [
+    {
+      "slug": "conversa-whatsapp",
+      "id": "ddb7dc26-2485-40f6-ad66-7797e4f3627a",
+      "key": "company/b98e1128-54df-42ce-ac38-823162af3741/conversa-whatsapp"
+    },
+    {
+      "slug": "calculadora-falta-clinica",
+      "id": "a5cab5ca-4832-4fb6-9589-293af5527a3c",
+      "key": "company/b98e1128-54df-42ce-ac38-823162af3741/calculadora-falta-clinica"
+    },
+    {
+      "slug": "rascunho-abordagem-venda",
+      "id": "9fee05e6-d87e-4aaa-8699-a05d2e7c5a9d",
+      "key": "company/b98e1128-54df-42ce-ac38-823162af3741/rascunho-abordagem-venda"
+    }
+  ],
+  "afterCompanySkillsTotal": 60,
+  "afterWandoraSkills": 15,
+  "contentReadback": [
+    {
+      "slug": "calculadora-falta-clinica",
+      "status": 200,
+      "sha256": "56c04cd3310389d79f161179df41976b400f968daa631ddc8404ad1252a0758a",
+      "bytes": 5415,
+      "path": "SKILL.md",
+      "matchesLocal": true
+    },
+    {
+      "slug": "conversa-whatsapp",
+      "status": 200,
+      "sha256": "63efdbfd7709a681cbda7a342f7661734aecbbddef20fb57f2e6b2628046351c",
+      "bytes": 5273,
+      "path": "SKILL.md",
+      "matchesLocal": true
+    },
+    {
+      "slug": "rascunho-abordagem-venda",
+      "status": 200,
+      "sha256": "6c648703877e45ed028031af5d1914714ed5b39993364a520173a866b5315621",
+      "bytes": 4666,
+      "path": "SKILL.md",
+      "matchesLocal": true
+    }
+  ],
+  "agentSkills": {
+    "supported": false,
+    "mode": "unsupported",
+    "desiredSkills": [
+      "company/b98e1128-54df-42ce-ac38-823162af3741/conversa-whatsapp",
+      "company/b98e1128-54df-42ce-ac38-823162af3741/calculadora-falta-clinica",
+      "company/b98e1128-54df-42ce-ac38-823162af3741/rascunho-abordagem-venda"
+    ],
+    "entries": 0,
+    "warnings": [
+      "This adapter does not implement skill sync yet."
+    ]
+  },
+  "integrity": {
+    "issues": 23,
+    "heartbeatRuns": 60,
+    "approvals": 0,
+    "toolActionRequests": 0,
+    "agents": 8,
+    "activityLast2h": [
+      {
+        "action": "agent.skills_synced",
+        "entity_type": "agent",
+        "n": 1,
+        "last_at": "2026-12-31T20:09:12.447Z"
+      },
+      {
+        "action": "company.skill_created",
+        "entity_type": "company_skill",
+        "n": 3,
+        "last_at": "2026-12-31T20:09:12.048Z"
+      }
+    ],
+    "latestRunAt": "2026-12-27T11:40:59.175Z"
+  },
+  "limits": {
+    "noRunStarted": true,
+    "noSend": true,
+    "noSpend": true,
+    "runtimeSkillMaterialization": false,
+    "reason": "adapter wandora_mastra v0.8.0 nao implementa skill sync; atribuicao fica persistida no controle do Paperclip (desiredSkills) com supported=false."
+  }
+}

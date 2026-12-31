@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-31",
+  "node": "v22.23.2",
+  "command": "cd apps/platform-admin && npm run verify",
+  "exitCode": 0,
+  "tests": 102,
+  "pass": 102,
+  "fail": 0,
+  "skipped": 0,
+  "newTestFile": "apps/platform-admin/test/office-skills.test.mjs",
+  "newTests": 7,
+  "checks": [
+    "node --check src/*.mjs scripts/*.mjs test/*.test.mjs",
+    "npm test"
+  ],
+  "notes": "Executado no host OpenBot (Linux), fora da VPS Wandora; sem deploy."
+}

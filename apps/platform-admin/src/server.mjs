@@ -17,6 +17,7 @@ import { buildCompanyChecklist } from './company-checklist.mjs';
 import { buildCompanyAuditHistory } from './company-audit-history.mjs';
 import { buildCompanySummary } from './company-summary.mjs';
 import { NICHE_CATALOG_REFERENCE, NICHE_PACKAGES, evaluateCompanyNichePackages } from './niche-packages.mjs';
+import { OFFICE_SKILLS, SKILL_CATALOG_REFERENCE } from './skills-catalog.mjs';
 import { readPackageAssignments } from './package-store.mjs';
 
 const BRANDS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'brands', 'apps');
@@ -493,7 +494,7 @@ const ADMIN_PAGE = `<!doctype html>
   var state = {
     office: null, clients: null, billing: null, alerts: [], disk: null, refresh: null, audit: [],
     plugins: [], packages: [], catalogReference: null, aranhaDecisionLabels: {}, packageAssignments: {}, stripeCheckoutEnabled: false, pluginSegment: null,
-    nichePackages: [], nicheCatalogReference: null, nicheCapacities: {},
+    nichePackages: [], nicheCatalogReference: null, nicheCapacities: {}, officeSkills: [], officeSkillsCatalogReference: null,
     allowedModels: [], actionsEnabled: false, page: 'overview', companyId: null, companyTab: 'console', employeeId: null,
     query: '', healthFilter: 'all', packageFilter: 'all', statusFilter: 'all', sort: 'name', view: 'table',
     busy: false, accessToken: null, operatorEmail: null, pollTimer: null
@@ -719,6 +720,8 @@ const ADMIN_PAGE = `<!doctype html>
       state.nichePackages = results[0].nichePackages || [];
       state.nicheCatalogReference = results[0].nicheCatalogReference || null;
       state.nicheCapacities = results[0].nicheCapacities || {};
+      state.officeSkills = results[0].officeSkills || [];
+      state.officeSkillsCatalogReference = results[0].officeSkillsCatalogReference || null;
       state.stripeCheckoutEnabled = results[0].stripeCheckoutEnabled === true;
       state.audit = results[2].entries || [];
       if (!silent) {
@@ -2112,6 +2115,14 @@ const ADMIN_PAGE = `<!doctype html>
     card.appendChild(badges);
     card.appendChild(el('p', 'desc', pkg.summary));
 
+    var outcomesBox = el('div', 'niche-block');
+    outcomesBox.appendChild(el('h4', '', 'O que o cliente vê (resultados)'));
+    var outcomesList = el('ul', '');
+    (pkg.outcomes || []).forEach(function (outcome) { outcomesList.appendChild(el('li', '', outcome)); });
+    outcomesBox.appendChild(outcomesList);
+    outcomesBox.appendChild(el('div', 'small muted', 'Bastidor interno: o cliente vê apenas o resultado, nunca o nome ou o conteúdo da skill.'));
+    card.appendChild(outcomesBox);
+
     var promptBox = el('div', 'niche-block');
     promptBox.appendChild(el('h4', '', 'O que a equipe interna pode fazer'));
     promptBox.appendChild(el('div', '', pkg.prompt.objective));
@@ -2233,6 +2244,33 @@ const ADMIN_PAGE = `<!doctype html>
       nichePanel.appendChild(nicheGrid);
     }
     root.appendChild(nichePanel);
+    var skillsPanel = el('section', 'panel');
+    var sh = el('div', 'panel-head');
+    var st = el('div');
+    st.appendChild(el('h2', '', 'Bastidor interno das skills'));
+    st.appendChild(el('p', '', 'Catálogo interno registrado no Paperclip como company skills. O cliente vê apenas os resultados dos pacotes; nunca o nome, o texto ou o arquivo da skill.'));
+    sh.appendChild(st);
+    var officeSkillList = state.officeSkills || [];
+    sh.appendChild(el('span', 'badge outline', officeSkillList.length + ' skills internas'));
+    skillsPanel.appendChild(sh);
+    var skillsRef = state.officeSkillsCatalogReference || null;
+    if (skillsRef) {
+      skillsPanel.appendChild(el('div', 'small muted', 'Paperclip conferido ao vivo em ' + skillsRef.observedAt + ' · ' + skillsRef.paperclipVersion + ' · catálogo embutido com ' + skillsRef.builtInCatalogEntries + ' entradas, nenhuma destas três.'));
+    }
+    if (!officeSkillList.length) skillsPanel.appendChild(el('div', 'empty', 'Catálogo interno de skills indisponível nesta leitura.'));
+    officeSkillList.forEach(function (skill) {
+      var box = el('div', 'niche-block');
+      box.setAttribute('data-office-skill', skill.slug);
+      box.appendChild(el('b', '', skill.name));
+      box.appendChild(el('div', 'small muted', 'Resultado para o cliente: ' + skill.resultLabel));
+      box.appendChild(el('div', '', skill.description));
+      var guards = el('ul', '');
+      (skill.guardrails || []).forEach(function (item) { guards.appendChild(el('li', '', item)); });
+      box.appendChild(guards);
+      if (skill.origin) box.appendChild(el('div', 'small muted', 'Origem MIT (adaptação com redação própria): ' + skill.origin.path));
+      skillsPanel.appendChild(box);
+    });
+    root.appendChild(skillsPanel);
     var instPanel = el('section', 'panel');
     var ih = el('div', 'panel-head');
     var it = el('div'); it.appendChild(el('h2', '', 'Plugins instalados no sistema')); it.appendChild(el('p', '', 'Registro do sistema. Plugins internos da Wandora não entram no pacote do cliente.'));
@@ -3579,6 +3617,16 @@ export function createPlatformAdminServer(config, options = {}) {
         aranhaDecisionLabels: ARANHA_DECISION_LABELS,
         nichePackages: NICHE_PACKAGES,
         nicheCatalogReference: NICHE_CATALOG_REFERENCE,
+        officeSkills: OFFICE_SKILLS.map((skill) => ({
+          slug: skill.slug,
+          name: skill.name,
+          resultLabel: skill.resultLabel,
+          description: skill.description,
+          guardrails: skill.guardrails,
+          clientVisible: skill.clientVisible,
+          origin: { path: skill.origin.path, license: skill.origin.license },
+        })),
+        officeSkillsCatalogReference: SKILL_CATALOG_REFERENCE,
         nicheCapacities,
         packageAssignments,
         billing,

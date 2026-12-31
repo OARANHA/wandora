@@ -5,6 +5,7 @@ import {
   allowedConnectionMethods,
   findPackage,
 } from './packages.mjs';
+import { packageOutcomes } from './skills-catalog.mjs';
 
 // Pacotes de nicho v1 (camada 2 do desenho de três camadas).
 // É dado versionado no repositório, não plugin e não alma de agente:
@@ -33,6 +34,8 @@ export const NICHE_PACKAGES = Object.freeze([
     version: '1.0.0',
     label: 'Pacote de nicho · Elétrica e Serviços',
     summary: 'Apoio interno para entender o pedido, pedir fotos e medidas e montar um resumo de orçamento dentro da tabela aprovada pelo dono.',
+    // Resultados que o cliente pode ver. Nunca inclui nome ou markdown de skill.
+    outcomes: Object.freeze(packageOutcomes('eletrica-servicos')),
     prompt: Object.freeze({
       objective: 'Ajuda a Ana a qualificar o serviço, coletar fotos e medidas e organizar o resumo para orçamento humano ou pela tabela aprovada.',
       vocabulary: Object.freeze(['visita técnica', 'quadro de distribuição', 'tomada', 'disjuntor', 'metro quadrado', 'mão de obra']),
@@ -84,6 +87,8 @@ export const NICHE_PACKAGES = Object.freeze([
     version: '1.0.0',
     label: 'Pacote de nicho · Loja e Comércio',
     summary: 'Apoio interno para consultar o catálogo aprovado, disponibilidade e status do pedido, sem alterar pedido nem inventar preço.',
+    // Resultados que o cliente pode ver. Nunca inclui nome ou markdown de skill.
+    outcomes: Object.freeze(packageOutcomes('loja-comercio')),
     prompt: Object.freeze({
       objective: 'Ajuda a Ana a responder dúvidas sobre itens do catálogo aprovado, sugerir alternativas do próprio catálogo e explicar o status do pedido.',
       vocabulary: Object.freeze(['catálogo', 'disponibilidade', 'carrinho', 'troca', 'devolução', 'frete']),
@@ -135,6 +140,8 @@ export const NICHE_PACKAGES = Object.freeze([
     version: '1.0.0',
     label: 'Pacote de nicho · Clínica',
     summary: 'Apoio interno para front office e relacionamento comercial, com prontuários e dados clínicos completamente fora do CRM e dos agentes.',
+    // Resultados que o cliente pode ver. Nunca inclui nome ou markdown de skill.
+    outcomes: Object.freeze(packageOutcomes('clinica')),
     prompt: Object.freeze({
       objective: 'Ajuda a Ana a qualificar o contato comercial, entender o serviço procurado e organizar horário conforme a agenda aprovada, sem tocar em dados clínicos.',
       vocabulary: Object.freeze(['consulta', 'avaliação', 'horário', 'convênio', 'particular', 'remarcar']),
@@ -210,6 +217,11 @@ function assertValidNicheCatalog() {
     seenSegments.add(pkg.segment);
     if (typeof pkg.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(pkg.version)) throw new Error('Niche package version is invalid.');
     if (!pkg.label || !pkg.summary) throw new Error('Niche package label or summary is missing.');
+    if (!Array.isArray(pkg.outcomes) || !pkg.outcomes.length) throw new Error('Niche package must declare client-visible outcomes.');
+    if (pkg.outcomes.some((item) => typeof item !== 'string' || !item.trim() || /skill/i.test(item))) {
+      throw new Error('Niche package outcomes must be non-empty and never mention a skill.');
+    }
+    if (Object.prototype.hasOwnProperty.call(pkg, 'skills')) throw new Error('Niche package must not expose skill internals.');
     if (!pkg.prompt || !pkg.prompt.objective || !Array.isArray(pkg.prompt.qualifyingQuestions) || !pkg.prompt.qualifyingQuestions.length
       || !Array.isArray(pkg.prompt.neverDoes) || !pkg.prompt.neverDoes.length) {
       throw new Error('Niche package prompt is incomplete.');
