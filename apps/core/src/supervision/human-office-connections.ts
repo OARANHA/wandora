@@ -4,7 +4,7 @@ import {
   type HumanSupervisionReadService,
 } from './human-read.js';
 
-export type OfficeConnectionState = 'connected' | 'not-configured' | 'simulated';
+export type OfficeConnectionState = 'connected' | 'not-configured' | 'simulated' | 'unavailable';
 
 export type OwnerOfficeConnection = {
   state: OfficeConnectionState;
@@ -41,6 +41,7 @@ export class HumanOfficeConnectionsReadService {
     private readonly pool: Pool,
     private readonly humanRead: HumanSupervisionReadService,
     private readonly ownerWhatsappSimulated = false,
+    private readonly whatsappStateProvider?: (organizationId: string) => Promise<OfficeConnectionState | null>,
   ) {}
 
   async getOfficeConnections(
@@ -73,13 +74,24 @@ export class HumanOfficeConnectionsReadService {
       }
 
       await client.query('COMMIT');
+      let whatsappState: OfficeConnectionState = this.ownerWhatsappSimulated
+        ? 'simulated'
+        : 'not-configured';
+      if (this.whatsappStateProvider) {
+        try {
+          const confirmed = await this.whatsappStateProvider(organizationId);
+          if (confirmed) whatsappState = confirmed;
+        } catch {
+          whatsappState = 'unavailable';
+        }
+      }
       return {
         company: {
           id: membership.id,
           name: membership.name,
           role,
         },
-        whatsapp: { state: this.ownerWhatsappSimulated ? 'simulated' : 'not-configured' },
+        whatsapp: { state: whatsappState },
         email: { state: 'not-configured' },
         personalAssistant: { state: 'not-configured' },
         otherApps: { state: 'not-configured' },

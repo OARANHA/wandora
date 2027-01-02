@@ -28,6 +28,7 @@ import {
   isHumanDigitalEmployeeHirePath,
   isHumanDigitalEmployeeWorkPath,
   isHumanGroundingMutationPath,
+  isHumanOfficeWhatsappMutationPath,
   isHumanSendProposalPath,
   isHumanSupervisionPath,
   type HumanSupervisionRequest,
@@ -216,6 +217,7 @@ export function createRuntimeServer(deps: RuntimeServerDeps): Server {
             || isHumanDigitalEmployeeWorkPath(url.pathname)
             || isHumanDigitalEmployeeDevelopmentMutationPath(url.pathname)
             || isHumanGroundingMutationPath(url.pathname)
+            || isHumanOfficeWhatsappMutationPath(url.pathname, request.method)
           )
         ) || isHumanCompanyProfileMutationPath(url.pathname, request.method);
         const rawBody = humanMutationBody ? await readBody(request, 8_192) : undefined;

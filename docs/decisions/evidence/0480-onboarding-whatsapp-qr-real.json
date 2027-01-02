@@ -1,0 +1,58 @@
+{
+  "adr": "0480",
+  "date": "2027-01-02",
+  "baseMain": "355e07322aa1f8f454f1281f0d582c217c21a64f",
+  "branch": "feat/onboarding-whatsapp-qr-real-20270102",
+  "node": "v22.23.2",
+  "checks": {
+    "core_typecheck": "npm run typecheck exit 0",
+    "core_build": "npm run build exit 0",
+    "core_targeted_tests": "25/25 pass (human-office-whatsapp, elus360-whatsapp-provider, human-office-whatsapp-route, human-office-connections, human-office-connections-route, elus360-whatsapp-runtime-config)",
+    "web_build": "npm run build exit 0 (tsc + 26 verificadores + vite build)",
+    "web_verifiers": [
+      "verify-owner-onboarding-v2.mjs: OK",
+      "verify-owner-onboarding-v3.mjs: OK",
+      "verify-owner-onboarding-v5.mjs: OK",
+      "verify-office-connections-v1.mjs: OK"
+    ],
+    "git_diff_check": "exit 0",
+    "core_postgres_integration": "PENDENTE neste host (sem Docker/PostgreSQL); roda no CI via verify-organization-adapter-service-v1.sh com a migracao 022 aplicada duas vezes e human-office-whatsapp.integration.test.ts"
+  },
+  "elus360RealState": {
+    "version": "08c7ebe87114c180eb1a6c25a5482baa3e77e92f",
+    "liveProbes": {
+      "GET https://elus.wandora.com.br/api/v1/health": "200 healthy; supabase=ok, redis=ok, waha=ok",
+      "GET https://elus.wandora.com.br/api/v1/channel-sessions": "401 unauthenticated",
+      "GET https://elus.wandora.com.br/api/v1/onboarding/whatsapp/session": "401",
+      "GET https://elus.wandora.com.br/api/v1/channel-sessions/x/qr": "401"
+    },
+    "exposedStatusOnly": [
+      "GET /api/v1/channel-sessions (Bearer dsk_ mcp:read viewer)",
+      "GET /api/v1/channel-sessions/[id] live WAHA health (Bearer dsk_ mcp:read viewer)",
+      "MCP crm_get_channel_status (role agent + mcp:read)"
+    ],
+    "missingForMachineOnboarding": [
+      "POST /api/v1/onboarding/whatsapp/session and GET .../qr require browser session cookie + admin + MFA + support write and are not token-port routes",
+      "POST /api/v1/channel-sessions, GET .../[id]/qr, POST .../[id]/reconnect and DELETE .../[id] require browser session + admin + MFA (token port covers GETs only)",
+      "qr-risk-acceptance requires actor_user_id in api_audit_log; service token has no actor_user_id"
+    ]
+  },
+  "paperclipCatalog": {
+    "liveProbe": "GET https://control.wandora.com.br/api/health -> 302 Cloudflare Access; no service-token credential available in this task",
+    "lastVersionedLiveVerification": "docs/decisions/evidence/0455-catalog-live-verification.json (2026-12-29T04:36:44Z, Paperclip v2026.1221.0): 102 apps, absenceChecks.whatsapp=not-found",
+    "readyWhatsappConnector": false
+  },
+  "blockersRequiringAranha": [
+    "Decide/approve the ELUS360 machine-authenticated scoped contract (integration:wandora) for QR session start/status/image/disconnect and how service-token risk acceptance is audited; implement it in ELUS360.",
+    "Provision mounted per-company ELUS360 token files in WANDORA_ELUS360_WHATSAPP_TOKEN_DIR and enable WANDORA_ELUS360_WHATSAPP_ENABLED=true in Core deploy (default remains false; no token created/read here).",
+    "Provide an authorized test WhatsApp number to scan the QR and prove the live connection end to end (WAHA healthy in ELUS360, no number used here).",
+    "Authorize merge/deploy of this PR and the ELUS360 endpoint/config separately."
+  ],
+  "limits": [
+    "sem merge e sem deploy",
+    "sem alteracao em producao, ELUS360, Paperclip, Stripe, preco ou governanca de IA",
+    "sem token/chave em chat, Git ou arquivo versionado; nenhum segredo real lido",
+    "sem numero real, sem QR real escaneado e sem mensagem enviada",
+    "rota oficial Meta permanece apenas documentada como em breve, sem botao falso"
+  ]
+}

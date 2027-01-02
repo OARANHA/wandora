@@ -52,7 +52,7 @@ export type FirstStepsInput = {
   profile: FirstStepsProfileState;
   officeConnections: {
     state: 'ready' | 'unavailable';
-    whatsapp?: 'connected' | 'not-configured' | 'simulated';
+    whatsapp?: 'connected' | 'not-configured' | 'simulated' | 'unavailable';
   };
   talkToAna: {
     state: 'ready' | 'unavailable';
@@ -353,6 +353,15 @@ export function buildOwnerFirstSteps(input: FirstStepsInput): FirstStepsResult {
       title: 'WhatsApp do dono',
       status: 'pendente',
       detail: 'Modo de teste: nenhum número real está vinculado ainda.',
+      actionLabel: 'Abrir Meu Escritório',
+      actionTo: '/office',
+    });
+  } else if (input.officeConnections.whatsapp === 'unavailable') {
+    steps.push({
+      key: 'owner-whatsapp',
+      title: 'WhatsApp do dono',
+      status: 'indisponivel',
+      detail: 'Não foi possível confirmar o WhatsApp do dono agora.',
       actionLabel: 'Abrir Meu Escritório',
       actionTo: '/office',
     });

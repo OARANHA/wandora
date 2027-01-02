@@ -91,6 +91,12 @@ export type RuntimeOfficeIdentityProjectionConfig = {
   token: string;
 };
 
+export type RuntimeElus360WhatsappConfig = {
+  tokenDirectory: string;
+  baseUrl: 'https://elus.wandora.com.br';
+  timeoutMs: number;
+};
+
 export type RuntimeVigiaTelemetryConfig = {
   baseUrl: string;
   projectSlug: string;
@@ -115,6 +121,7 @@ export type RuntimeConfig = {
   paperclipExecutionBridge?: RuntimePaperclipExecutionBridgeConfig;
   paperclipApprovals?: RuntimePaperclipApprovalsConfig;
   officeIdentityProjection?: RuntimeOfficeIdentityProjectionConfig;
+  elus360Whatsapp?: RuntimeElus360WhatsappConfig;
   vigiaTelemetry?: RuntimeVigiaTelemetryConfig;
 };
 
@@ -393,6 +400,10 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     env.WANDORA_OFFICE_IDENTITY_PROJECTION_ENABLED,
     'WANDORA_OFFICE_IDENTITY_PROJECTION_ENABLED',
   );
+  const elus360WhatsappEnabled = parseEnabled(
+    env.WANDORA_ELUS360_WHATSAPP_ENABLED,
+    'WANDORA_ELUS360_WHATSAPP_ENABLED',
+  );
   const agentRuntimeMode = parseAgentRuntimeMode(env.WANDORA_AGENT_RUNTIME_MODE);
 
   if (mode === 'standby') {
@@ -434,6 +445,9 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     }
     if (officeIdentityProjectionEnabled) {
       throw new Error('Office identity projection cannot be enabled while Wandora Core is in standby mode.');
+    }
+    if (elus360WhatsappEnabled) {
+      throw new Error('ELUS360 WhatsApp connection cannot be enabled while Wandora Core is in standby mode.');
     }
     if (agentRuntimeMode !== 'disabled') {
       throw new Error('Agent Runtime cannot be enabled while Wandora Core is in standby mode.');
@@ -732,6 +746,32 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     officeIdentityProjection = { token };
   }
 
+  let elus360Whatsapp: RuntimeElus360WhatsappConfig | undefined;
+  if (elus360WhatsappEnabled) {
+    if (mode !== 'database') {
+      throw new Error('ELUS360 WhatsApp connection requires database mode.');
+    }
+    const tokenDirectory = required(env, 'WANDORA_ELUS360_WHATSAPP_TOKEN_DIR');
+    if (!isAbsolute(tokenDirectory)) {
+      throw new Error('WANDORA_ELUS360_WHATSAPP_TOKEN_DIR must be an absolute mounted directory.');
+    }
+    const tokenDirectoryStat = await stat(tokenDirectory).catch(() => null);
+    if (!tokenDirectoryStat?.isDirectory()) {
+      throw new Error('WANDORA_ELUS360_WHATSAPP_TOKEN_DIR must be a mounted directory.');
+    }
+    elus360Whatsapp = {
+      tokenDirectory,
+      baseUrl: 'https://elus.wandora.com.br',
+      timeoutMs: parseBoundedInteger(
+        env.WANDORA_ELUS360_WHATSAPP_TIMEOUT_MS,
+        8_000,
+        500,
+        15_000,
+        'WANDORA_ELUS360_WHATSAPP_TIMEOUT_MS',
+      ),
+    };
+  }
+
   let vigiaTelemetry: RuntimeVigiaTelemetryConfig | undefined;
   if (vigiaTelemetryEnabled) {
     const apiKeyFile = required(env, 'WANDORA_VIGIA_API_KEY_FILE');
@@ -816,6 +856,7 @@ export async function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): P
     ...(paperclipExecutionBridge ? { paperclipExecutionBridge } : {}),
     ...(paperclipApprovals ? { paperclipApprovals } : {}),
     ...(officeIdentityProjection ? { officeIdentityProjection } : {}),
+    ...(elus360Whatsapp ? { elus360Whatsapp } : {}),
     ...(vigiaTelemetry ? { vigiaTelemetry } : {}),
     ...(humanDigitalEmployeeHireEnabled
       ? { humanDigitalEmployeeHire: { enabled: true as const } }
