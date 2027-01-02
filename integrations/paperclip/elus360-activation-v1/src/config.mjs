@@ -78,6 +78,19 @@ export async function loadActivationConfig(env = process.env, { readFileImpl = r
     throw new Error('ACTIVATION_STATE_FILE is invalid.');
   }
 
+  const modelSourceKeyFile = env.WANDORA_MODEL_SOURCE_KEY_FILE?.trim();
+  let modelSourceKey;
+  if (modelSourceKeyFile) {
+    if (!modelSourceKeyFile.startsWith('/') || modelSourceKeyFile.includes('\0') || modelSourceKeyFile.length > 512) {
+      throw new Error('WANDORA_MODEL_SOURCE_KEY_FILE is invalid.');
+    }
+    const value = await readSecret(readFileImpl, modelSourceKeyFile, undefined, 'WANDORA_MODEL_SOURCE_KEY');
+    if (value.length < 16 || value.length > 4_096 || /[\r\n\0]/.test(value)) {
+      throw new Error('WANDORA_MODEL_SOURCE_KEY is invalid.');
+    }
+    modelSourceKey = value;
+  }
+
   const provisioningUrlRaw = env.WANDORA_CORE_PROVISIONING_URL?.trim();
   const provisioningSecretFile = env.WANDORA_ELUS360_PROVISIONING_SECRET_FILE?.trim();
   let provisioning;
@@ -112,5 +125,6 @@ export async function loadActivationConfig(env = process.env, { readFileImpl = r
     invite: { authUrl: authUrl.toString().replace(/\/+$/, ''), secretKey: supabaseSecretKey, redirectTo: redirect.toString() },
     stateFile,
     ...(provisioning ? { provisioning } : {}),
+    ...(modelSourceKey ? { modelSourceKey } : {}),
   };
 }

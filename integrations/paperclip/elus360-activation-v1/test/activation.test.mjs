@@ -106,6 +106,8 @@ function makeFakeApi({
   config = null,
   profileBindings = [{ targetType: 'agent', targetId: AGENT }],
   agentPatchFailures = 0,
+  secretCreateError = null,
+  hideCreatedSecretOnReadback = false,
   agents = [
     { id: AGENT, role: 'ceo', status: 'idle' },
     { id: OTHER_AGENT, role: 'general', status: 'paused' },
@@ -115,9 +117,10 @@ function makeFakeApi({
   let remainingPatchFailures = agentPatchFailures;
   const state = {
     connections: [...connections], config, catalogEntries, secrets: [...secrets], orgConfig: null,
-    agents,
+    agents, hideCreatedSecretOnReadback,
     profileBindings: profileBindings.map((binding) => ({ ...binding })),
   };
+  let createdSecretSequence = 0;
   const api = {
     async get(path) {
       calls.push({ method: 'GET', path });
@@ -138,7 +141,11 @@ function makeFakeApi({
           }],
         };
       }
-      if (path === `/api/companies/${COMPANY}/secrets`) return state.secrets;
+      if (path === `/api/companies/${COMPANY}/secrets`) {
+        return state.hideCreatedSecretOnReadback
+          ? state.secrets.filter((secret) => !secret.createdInTest)
+          : state.secrets;
+      }
       if (path === `/api/companies/${COMPANY}/agents`) return agents;
       const agentMatch = path.match(/^\/api\/agents\/([^/]+)$/);
       if (agentMatch) {
@@ -170,6 +177,13 @@ function makeFakeApi({
         return { id: 'cfg1', configJson: body.configJson };
       }
       if (path === `/api/companies/${COMPANY}/secrets`) {
+        if (secretCreateError) throw secretCreateError;
+        if (body.key === MODEL_CREDENTIAL_SECRET_KEY) {
+          createdSecretSequence += 1;
+          const secretId = guid(780 + createdSecretSequence);
+          state.secrets.push({ id: secretId, key: body.key, status: 'active', createdInTest: true });
+          return { secret: { id: secretId, key: body.key, status: 'active' } };
+        }
         state.secrets.push({ id: ORG_SECRET_ID, key: body.key, status: 'active' });
         return { secret: { id: ORG_SECRET_ID, key: body.key, status: 'active' } };
       }
@@ -1261,6 +1275,34 @@ test('config de ativacao exige arquivos de segredo e modo teste', async () => {
     /must target \/internal\/v1\/provisioning\/elus360/,
   );
 
+  const modelSource = join(dir, 'model-source');
+  await writeFile(modelSource, 'synthetic-controlled-model-source-key-0123456789\n', { mode: 0o600 });
+  const withModelSource = await loadActivationConfig({
+    PORT: '8787', HOST: '0.0.0.0', STRIPE_WEBHOOK_SECRET_FILE: webhook,
+    PAPERCLIP_API_BASE_URL: 'http://wandora-paperclip:3100', PAPERCLIP_API_TOKEN: 'operator-token-placeholder',
+    SUPABASE_SECRET_KEY_FILE: supabaseKey, ACTIVATION_STATE_FILE: join(dir, 'state.json'),
+    WANDORA_MODEL_SOURCE_KEY_FILE: modelSource,
+  });
+  assert.equal(withModelSource.modelSourceKey, 'synthetic-controlled-model-source-key-0123456789');
+  await assert.rejects(
+    loadActivationConfig({
+      PORT: '8787', STRIPE_WEBHOOK_SECRET_FILE: webhook,
+      PAPERCLIP_API_BASE_URL: 'http://wandora-paperclip:3100', PAPERCLIP_API_TOKEN: 'operator-token-placeholder',
+      SUPABASE_SECRET_KEY_FILE: supabaseKey, WANDORA_MODEL_SOURCE_KEY_FILE: join(dir, 'missing'),
+    }),
+    /WANDORA_MODEL_SOURCE_KEY file could not be read/,
+  );
+  const shortSource = join(dir, 'short-source');
+  await writeFile(shortSource, 'short\n', { mode: 0o600 });
+  await assert.rejects(
+    loadActivationConfig({
+      PORT: '8787', STRIPE_WEBHOOK_SECRET_FILE: webhook,
+      PAPERCLIP_API_BASE_URL: 'http://wandora-paperclip:3100', PAPERCLIP_API_TOKEN: 'operator-token-placeholder',
+      SUPABASE_SECRET_KEY_FILE: supabaseKey, WANDORA_MODEL_SOURCE_KEY_FILE: shortSource,
+    }),
+    /WANDORA_MODEL_SOURCE_KEY is invalid/,
+  );
+
   await assert.rejects(
     loadActivationConfig({ STRIPE_MODE: 'production' }),
     /STRIPE_MODE must be test/,
@@ -1298,6 +1340,153 @@ test('empresa sem credencial de modelo falha fechado antes de preparar ou ativar
   const failed = state.provisioning[`elus360:provision:${COMPANY}`];
   assert.equal(failed.status, 'failed');
   assert.equal(failed.errorCode, 'model-credential-missing');
+});
+
+test('provisionamento com fonte controlada copia a credencial de modelo para o cofre da empresa antes de ativar', async () => {
+  const SOURCE_KEY = 'synthetic-controlled-model-source-key-0123456789';
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({
+    agents,
+    secrets: [{ id: SECRET_ID, key: 'wandora.elus360.bridge-token', status: 'active' }],
+  });
+  let copiedSecretId = null;
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+    onActivate: () => {
+      const ana = agents.find((agent) => agent.id === ANA_AGENT);
+      copiedSecretId = ana.adapterConfig.env.WANDORA_MODEL_API_KEY.secretId;
+      assert.notEqual(copiedSecretId, MODEL_SECRET_ID);
+      assert.equal(ana.adapterConfig.env.WANDORA_MODEL_API_KEY.type, 'secret_ref');
+      assert.equal(ana.adapterConfig.env.WANDORA_MODEL_API_KEY.version, 'latest');
+    },
+  });
+  const store = createMemoryStateStore();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    modelSourceKey: SOURCE_KEY,
+    nowSeconds: () => NOW,
+  });
+  const result = await service.handleRawEvent(signed(provisioningEvent('evt_test_controlled_model_copy')));
+  assert.equal(result.status, 'processed');
+  assert.equal(result.provisioning.status, 'completed');
+  assert.ok(copiedSecretId);
+  const modelCreate = fake.calls.find((call) => call.method === 'POST'
+    && call.path === `/api/companies/${COMPANY}/secrets`
+    && call.body?.key === MODEL_CREDENTIAL_SECRET_KEY);
+  assert.ok(modelCreate);
+  assert.equal(modelCreate.body.value, SOURCE_KEY);
+  assert.equal(modelCreate.body.provider, 'local_encrypted');
+  assert.equal(modelCreate.body.managedMode, 'paperclip_managed');
+  const state = await store.load();
+  assert.equal(JSON.stringify(state).includes(SOURCE_KEY), false);
+  assert.equal(JSON.stringify(result).includes(SOURCE_KEY), false);
+  assert.equal(JSON.stringify(state).includes(copiedSecretId), false);
+  assert.equal(JSON.stringify(result).includes(copiedSecretId), false);
+});
+
+test('provisionamento não duplica credencial de modelo quando a empresa já tem uma ativa', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({ agents });
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+    onActivate: () => {
+      const ana = agents.find((agent) => agent.id === ANA_AGENT);
+      assert.equal(ana.adapterConfig.env.WANDORA_MODEL_API_KEY.secretId, MODEL_SECRET_ID);
+    },
+  });
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: createMemoryStateStore(),
+    provisioningClient: client,
+    modelSourceKey: 'synthetic-controlled-model-source-key-should-not-be-used',
+    nowSeconds: () => NOW,
+  });
+  const result = await service.handleRawEvent(signed(provisioningEvent('evt_test_existing_model_no_copy')));
+  assert.equal(result.status, 'processed');
+  assert.equal(fake.calls.some((call) => call.method === 'POST'
+    && call.path === `/api/companies/${COMPANY}/secrets`
+    && call.body?.key === MODEL_CREDENTIAL_SECRET_KEY), false);
+});
+
+test('falha ao copiar ou confirmar a credencial de modelo bloqueia a ativação e não vaza o valor', async () => {
+  const SOURCE_KEY = 'synthetic-controlled-model-source-key-0123456789';
+  for (const scenario of ['create-failure', 'readback-missing']) {
+    const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+    const fake = makeFakeApi({
+      agents,
+      secrets: [{ id: SECRET_ID, key: 'wandora.elus360.bridge-token', status: 'active' }],
+      ...(scenario === 'create-failure'
+        ? { secretCreateError: new Error(`paperclip rejected ${SOURCE_KEY}`) }
+        : { hideCreatedSecretOnReadback: true }),
+    });
+    const client = makeFakeProvisioningClient({
+      onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+    });
+    const store = createMemoryStateStore();
+    const service = createStripeActivationService({
+      api: fake.api,
+      webhookSecret: WEBHOOK_SECRET,
+      inviteClient: { async invite() { return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+      stateStore: store,
+      provisioningClient: client,
+      modelSourceKey: SOURCE_KEY,
+      nowSeconds: () => NOW,
+    });
+    const eventId = `evt_test_model_copy_${scenario}`;
+    let caught = null;
+    try {
+      await service.handleRawEvent(signed(provisioningEvent(eventId)));
+    } catch (error) {
+      caught = error;
+    }
+    assert.ok(caught instanceof ActivationError);
+    assert.equal(caught.code, 'provisioning-failed');
+    assert.equal(String(caught.message).includes(SOURCE_KEY), false);
+    assert.equal(client.prepareCalls.length, 0);
+    assert.equal(client.calls.length, 0);
+    assert.equal(agents.some((agent) => agent.id === ANA_AGENT), false);
+    const state = await store.load();
+    const failed = state.provisioning[`elus360:provision:${COMPANY}`];
+    assert.equal(failed.status, 'failed');
+    assert.equal(
+      failed.errorCode,
+      scenario === 'create-failure' ? 'model-credential-copy-failed' : 'model-credential-copy-unconfirmed',
+    );
+    assert.equal(JSON.stringify(state).includes(SOURCE_KEY), false);
+  }
+});
+
+test('fonte controlada inválida falha fechado antes de criar ou ativar a Ana', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({
+    agents,
+    secrets: [{ id: SECRET_ID, key: 'wandora.elus360.bridge-token', status: 'active' }],
+  });
+  const client = makeFakeProvisioningClient();
+  const store = createMemoryStateStore();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    modelSourceKey: 'short',
+    nowSeconds: () => NOW,
+  });
+  await assert.rejects(
+    service.handleRawEvent(signed(provisioningEvent('evt_test_invalid_model_source'))),
+    (error) => error instanceof ActivationError && error.code === 'provisioning-failed' && error.status === 503,
+  );
+  assert.equal(client.prepareCalls.length, 0);
+  assert.equal(fake.calls.some((call) => call.method === 'POST' && call.path.endsWith('/secrets')), false);
+  const failed = (await store.load()).provisioning[`elus360:provision:${COMPANY}`];
+  assert.equal(failed.errorCode, 'model-credential-source-invalid');
 });
 
 test('provisionamento vincula secret_ref de modelo na Ana antes de ativar e não persiste secretId no estado', async () => {

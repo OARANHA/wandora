@@ -5,9 +5,9 @@ import {
   ActivationError,
   activateElus360ForCompany,
   bindManagedAgentModelCredential,
+  ensureModelCredentialSecret,
   ensureOrganizationAdapterConfig,
   resolveManagedCatalogAgentId,
-  resolveModelCredentialSecret,
 } from './paperclip.mjs';
 import { createMemoryStateStore } from './state.mjs';
 import {
@@ -96,6 +96,7 @@ export function createStripeActivationService({
   agentId,
   managedAgentLinkAttempts = 8,
   managedAgentLinkDelayMs = 250,
+  modelSourceKey = null,
   sleep = (delayMs) => new Promise((resolve) => { setTimeout(resolve, delayMs); }),
 }) {
   if (!api) throw new Error('Paperclip API client is required');
@@ -300,7 +301,7 @@ export function createStripeActivationService({
         } else {
           let modelSecret;
           try {
-            modelSecret = await resolveModelCredentialSecret(api, { companyId });
+            modelSecret = await ensureModelCredentialSecret(api, { companyId, sourceKey: modelSourceKey });
           } catch (error) {
             const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'model-credential-missing';
             state.provisioning[requestKey] = {

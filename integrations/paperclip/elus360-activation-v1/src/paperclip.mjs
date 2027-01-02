@@ -448,14 +448,25 @@ export async function ensureOrganizationAdapterConfig(api, { companyId, secret }
   return { pluginId: plugin.id, secretId: companySecret.id };
 }
 
-export async function resolveModelCredentialSecret(api, { companyId }) {
-  requireUuid(companyId, 'companyId');
-  const secrets = asArray(await api.get(`/api/companies/${companyId}/secrets`), 'secrets');
-  const active = secrets.filter((candidate) => candidate
+function activeModelCredentialSecrets(secrets) {
+  return asArray(secrets, 'secrets').filter((candidate) => candidate
     && candidate.key === MODEL_CREDENTIAL_SECRET_KEY
     && candidate.status === 'active'
     && typeof candidate.id === 'string'
     && candidate.id.trim().length > 0);
+}
+
+function isValidModelSourceKey(value) {
+  return typeof value === 'string'
+    && value.length >= 16
+    && value.length <= 4_096
+    && !/[\r\n\0]/.test(value);
+}
+
+export async function resolveModelCredentialSecret(api, { companyId }) {
+  requireUuid(companyId, 'companyId');
+  const secrets = await api.get(`/api/companies/${companyId}/secrets`);
+  const active = activeModelCredentialSecrets(secrets);
   if (active.length === 0) {
     throw new ActivationError(
       'model-credential-missing',
@@ -471,6 +482,94 @@ export async function resolveModelCredentialSecret(api, { companyId }) {
     );
   }
   return { secretId: active[0].id.trim() };
+}
+
+/**
+ * Resolve a credencial de modelo da empresa; quando ela ainda não existe e há
+ * uma fonte controlada configurada, copia o valor para o cofre da empresa.
+ * O valor nunca é incluído em resultado, estado, erro ou log.
+ */
+export async function ensureModelCredentialSecret(api, { companyId, sourceKey = null }) {
+  requireUuid(companyId, 'companyId');
+  let secrets;
+  try {
+    secrets = await api.get(`/api/companies/${companyId}/secrets`);
+  } catch {
+    throw new ActivationError(
+      'model-credential-list-failed',
+      'Não foi possível consultar a credencial de modelo na custódia do Paperclip.',
+      502,
+    );
+  }
+  const active = activeModelCredentialSecrets(secrets);
+  if (active.length > 1) {
+    throw new ActivationError(
+      'model-credential-ambiguous',
+      'Mais de uma credencial de modelo ativa foi encontrada na custódia do Paperclip.',
+      409,
+    );
+  }
+  if (active.length === 1) return { secretId: active[0].id.trim(), created: false };
+  if (!sourceKey) {
+    throw new ActivationError(
+      'model-credential-missing',
+      'A empresa não tem credencial de modelo ativa na custódia do Paperclip; a Ana não pode ser ativada sem ela.',
+      409,
+    );
+  }
+  if (!isValidModelSourceKey(sourceKey)) {
+    throw new ActivationError(
+      'model-credential-source-invalid',
+      'A fonte controlada da credencial de modelo é inválida; a Ana não pode receber a credencial.',
+      503,
+    );
+  }
+  let created;
+  try {
+    created = await api.post(`/api/companies/${companyId}/secrets`, {
+      name: 'DeepInfra API Key — Ana',
+      key: MODEL_CREDENTIAL_SECRET_KEY,
+      provider: 'local_encrypted',
+      managedMode: 'paperclip_managed',
+      value: sourceKey,
+      description: 'Credencial de modelo da Ana custodiada para a empresa',
+    });
+  } catch {
+    throw new ActivationError(
+      'model-credential-copy-failed',
+      'Não foi possível custodiar a credencial de modelo da empresa no Paperclip.',
+      502,
+    );
+  }
+  const secretId = typeof created?.secret?.id === 'string'
+    ? created.secret.id.trim()
+    : (typeof created?.id === 'string' ? created.id.trim() : '');
+  if (!secretId) {
+    throw new ActivationError(
+      'model-credential-copy-failed',
+      'O Paperclip não confirmou a criação da credencial de modelo da empresa.',
+      502,
+    );
+  }
+  let readback;
+  try {
+    readback = await api.get(`/api/companies/${companyId}/secrets`);
+  } catch {
+    throw new ActivationError(
+      'model-credential-copy-unconfirmed',
+      'Não foi possível confirmar a credencial de modelo da empresa no Paperclip.',
+      502,
+    );
+  }
+  const confirmed = activeModelCredentialSecrets(readback);
+  if (confirmed.length !== 1 || confirmed[0].id.trim() !== secretId) {
+    throw new ActivationError(
+      'model-credential-copy-unconfirmed',
+      'A credencial de modelo da empresa não foi confirmada na custódia do Paperclip.',
+      502,
+    );
+  }
+  return { secretId, created: true };
 }
 
 export async function bindManagedAgentModelCredential(api, { companyId, agentId, secretId }) {

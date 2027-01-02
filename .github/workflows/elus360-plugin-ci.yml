@@ -120,12 +120,14 @@ jobs:
           WANDORA_PAPERCLIP_AUTH_HOST_FILE: /tmp/elus-paperclip-auth.json
           WANDORA_SUPABASE_SECRET_KEY_HOST_FILE: /tmp/elus-supabase-secret-key
           WANDORA_ELUS360_PROVISIONING_SECRET_HOST_FILE: /tmp/elus-provisioning-secret
+          WANDORA_MODEL_SOURCE_KEY_HOST_FILE: /tmp/elus-model-source-key
         run: |
           mkdir -p /tmp/elus-activation-data
           echo 'whsec_ci_placeholder' > /tmp/elus-stripe-webhook-secret
           echo '{"credentials":{"http://wandora-paperclip:3100":{"token":"ci-placeholder"}}}' > /tmp/elus-paperclip-auth.json
           echo 'sb_secret_ci_placeholder' > /tmp/elus-supabase-secret-key
           echo 'synthetic-elus360-provisioning-secret-0123456789abcdef' > /tmp/elus-provisioning-secret
+          echo 'synthetic-controlled-model-source-key-0123456789' > /tmp/elus-model-source-key
           rendered="$(docker compose -f infra/stacks/elus360-activation/compose.yaml config)"
           ! grep -q '^ *ports:' <<<"$rendered"
           grep -q 'read_only: true' <<<"$rendered"
@@ -148,5 +150,12 @@ jobs:
           grep -q 'target: /run/secrets/elus360_provisioning_secret' <<<"$provisioning"
           grep -q 'read_only: true' <<<"$provisioning"
           ! grep -q '^ *ports:' <<<"$provisioning"
+          modelcopy="$(docker compose -f infra/stacks/elus360-activation/compose.yaml -f infra/stacks/elus360-activation/compose.provisioning.yaml -f infra/stacks/elus360-activation/compose.model-credential-source.yaml config)"
+          grep -q 'WANDORA_MODEL_SOURCE_KEY_FILE: /run/secrets/wandora_model_source_key' <<<"$modelcopy"
+          grep -q 'source: /tmp/elus-model-source-key' <<<"$modelcopy"
+          grep -q 'target: /run/secrets/wandora_model_source_key' <<<"$modelcopy"
+          grep -q 'read_only: true' <<<"$modelcopy"
+          grep -q 'source: /tmp/elus-model-source-key' <<<"$modelcopy"
+          ! grep -q 'synthetic-controlled-model-source-key' <<<"$modelcopy"
           grep -q 'WANDORA_ELUS360_PROVISIONING_ENABLED: "true"' infra/stacks/core/compose.elus360-provisioning.yaml
           grep -q 'WANDORA_ELUS360_PROVISIONING_SECRET_FILE: /run/secrets/wandora/elus360-provisioning.hmac' infra/stacks/core/compose.elus360-provisioning.yaml
