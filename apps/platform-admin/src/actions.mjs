@@ -1,8 +1,10 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { appendAudit, buildAuditEntry, normalizeAuditActor } from './audit.mjs';
 import { Elus360JournalError, prepareElus360JournalEvent } from './elus360-journal.mjs';
 import { allowedConnectionMethods, ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
-import { createElus360CheckoutSession, createElus360PaymentLink, StripeSourceError } from './stripe.mjs';
+import { createElus360CheckoutSession, createElus360PaymentLink, loadElus360TestPriceContext, StripeSourceError } from './stripe.mjs';
 import {
   actionFields,
   parseActionAuditEvents,
@@ -19,6 +21,15 @@ export const ALLOWED_MODELS = [
 
 const MODEL_ALLOWLIST = new Set(ALLOWED_MODELS.map((model) => `${model.providerId}/${model.modelId}`));
 const IDENTITY = /^[A-Za-z0-9._-]{1,80}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HIRE_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const HIRE_CONTROL = /[\u0000-\u001f\u007f]/;
+const cleanHireText = (value, min, max) => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed.length < min || trimmed.length > max || HIRE_CONTROL.test(trimmed)) return null;
+  return trimmed;
+};
 const FINANCIAL_PATTERN = /stripe|pagamento|payment|invoice|fatura|charge|cobran|refund|reembol|billing|finance|pre[cç]o|price|subscription|assinatura|transfer|pix|cart[aã]o|bank/i;
 
 export class ActionError extends Error {
@@ -372,7 +383,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     }
   };
 
-  return {
+  const service = {
     async setCompanyStatus({ actor, companyId, status }) {
       const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
@@ -964,11 +975,17 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       }
     },
 
-    async createElus360PaymentLink({ actor, companyId, customerEmail = null, companyProfile = null }) {
+    async createElus360PaymentLink({ actor, companyId, customerEmail = null, companyProfile = null, pricePlan = 'elus360' }) {
       const operator = requireOperatorActor(actor);
       if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
-      if (!stripe?.secretKey || !stripe?.elus360PriceId) {
-        throw new ActionError('stripe-checkout-unavailable', 503, 'Checkout de teste do ELUS360 não configurado.');
+      if (!['elus360', 'funcionario'].includes(pricePlan)) throw new ActionError('invalid-request', 400, 'Plano inválido.');
+      const priceId = pricePlan === 'funcionario' ? stripe?.funcionarioPriceId : stripe?.elus360PriceId;
+      if (!stripe?.secretKey || !priceId) {
+        throw new ActionError(
+          'stripe-checkout-unavailable',
+          503,
+          pricePlan === 'funcionario' ? 'Preço de teste do plano Funcionário Digital não configurado.' : 'Checkout de teste do ELUS360 não configurado.',
+        );
       }
       const auditBase = {
         actor: operator, action: 'company.payment-link.elus360', target: { type: 'company', id: companyId },
@@ -985,10 +1002,13 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
           paymentLink = await createElus360PaymentLink({
             secretKey: stripe.secretKey,
             apiBase: stripe.apiBase,
-            priceId: stripe.elus360PriceId,
+            priceId,
             companyId,
             customerEmail,
             provisioningProfile: companyProfile,
+            ...(pricePlan === 'funcionario'
+              ? { expectedAmountCents: 29700, expectedInterval: 'month', productPattern: /funcion[aá]rio\s+digital|elus\s*360/i }
+              : {}),
             fetchImpl,
           });
         } catch (error) {
@@ -997,12 +1017,14 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
               ? 400
               : error.code === 'stripe-price-missing' || error.code === 'stripe-unavailable'
                 ? 503
-                : error.code === 'stripe-live-data-rejected' || error.code === 'stripe-product-mismatch' || error.code === 'stripe-price-inactive' || error.code === 'stripe-price-not-recurring'
+                : error.code === 'stripe-live-data-rejected' || error.code === 'stripe-product-mismatch' || error.code === 'stripe-price-inactive' || error.code === 'stripe-price-not-recurring' || error.code === 'stripe-price-amount-mismatch' || error.code === 'stripe-price-interval-mismatch'
                   ? 409
                   : 502;
             const message = error.code === 'stripe-profile-invalid'
               ? 'Perfil da empresa inválido para o checkout.'
-              : 'Link ELUS360 recusado pela salvaguarda de teste.';
+              : error.code === 'stripe-price-amount-mismatch' || error.code === 'stripe-price-interval-mismatch'
+                ? 'Preço de teste diferente do plano exibido.'
+                : 'Link ELUS360 recusado pela salvaguarda de teste.';
             throw new ActionError(error.code, status, message);
           }
           throw error;
@@ -1020,6 +1042,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
             livemode: false,
             provisioningProfile: Boolean(companyProfile),
             testMode: true,
+            ...(pricePlan === 'funcionario' ? { plan: 'funcionario' } : {}),
           },
         });
         return {
@@ -1075,4 +1098,157 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       }
     },
   };
+
+  const hireLedgerPath = () => join(dataDir, 'hire-intake.json');
+  const readHireLedger = async () => {
+    if (!dataDir) throw new ActionError('hire-intake-unavailable', 503, 'Cadastro guiado indisponível.');
+    try {
+      const raw = await readFile(hireLedgerPath(), 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.version !== 1
+        || !parsed.requests || typeof parsed.requests !== 'object' || Array.isArray(parsed.requests)) {
+        throw new Error('invalid-hire-ledger');
+      }
+      return parsed;
+    } catch (error) {
+      if (error?.code === 'ENOENT') return { version: 1, requests: {} };
+      throw new ActionError('hire-intake-ledger-unavailable', 503, 'Registro do cadastro guiado indisponível.');
+    }
+  };
+  const writeHireLedger = async (ledger) => {
+    if (!dataDir) throw new ActionError('hire-intake-unavailable', 503, 'Cadastro guiado indisponível.');
+    try {
+      await mkdir(dataDir, { recursive: true });
+      const file = hireLedgerPath();
+      const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+      await writeFile(temp, `${JSON.stringify(ledger, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+      await rename(temp, file);
+    } catch {
+      throw new ActionError('hire-intake-ledger-unavailable', 503, 'Registro do cadastro guiado indisponível.');
+    }
+  };
+
+  service.createElus360Hire = async ({ actor, requestKey, name, companyName, email, website = '' }) => {
+    const operator = requireOperatorActor(actor);
+    if (!dataDir) throw new ActionError('hire-intake-unavailable', 503, 'Cadastro guiado indisponível.');
+    if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{16,80}$/.test(requestKey)) {
+      throw new ActionError('invalid-request', 400, 'Requisição inválida.');
+    }
+    const cleanName = cleanHireText(name, 2, 120);
+    const cleanCompany = cleanHireText(companyName, 2, 160);
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!cleanName || !cleanCompany || cleanEmail.length > 254 || HIRE_CONTROL.test(cleanEmail) || !HIRE_EMAIL_RE.test(cleanEmail)) {
+      throw new ActionError('invalid-request', 400, 'Dados do cadastro inválidos.');
+    }
+    if (typeof website === 'string' && website.trim() !== '') {
+      throw new ActionError('invalid-request', 400, 'Dados do cadastro inválidos.');
+    }
+    if (!stripe?.secretKey || !stripe?.funcionarioPriceId) {
+      throw new ActionError('stripe-hire-unavailable', 503, 'Link de pagamento do plano não configurado.');
+    }
+    try {
+      await loadElus360TestPriceContext({
+        secretKey: stripe.secretKey,
+        apiBase: stripe.apiBase,
+        priceId: stripe.funcionarioPriceId,
+        fetchImpl,
+        expectedAmountCents: 29700,
+        expectedInterval: 'month',
+        productPattern: /funcion[aá]rio\s+digital|elus\s*360/i,
+      });
+    } catch (error) {
+      if (error instanceof StripeSourceError) {
+        const status = error.code === 'stripe-price-missing' || error.code === 'stripe-unavailable'
+          ? 503
+          : error.code === 'stripe-live-data-rejected' || error.code === 'stripe-product-mismatch' || error.code === 'stripe-price-inactive' || error.code === 'stripe-price-not-recurring' || error.code === 'stripe-price-amount-mismatch' || error.code === 'stripe-price-interval-mismatch'
+            ? 409
+            : 502;
+        const message = error.code === 'stripe-price-amount-mismatch' || error.code === 'stripe-price-interval-mismatch'
+          ? 'Preço de teste diferente do plano exibido.'
+          : 'Link ELUS360 recusado pela salvaguarda de teste.';
+        throw new ActionError(error.code, status, message);
+      }
+      throw error;
+    }
+    const auditBase = {
+      actor: operator,
+      action: 'company.hire.elus360',
+      target: { type: 'hire-intake', id: requestKey },
+      summary: 'Cadastro guiado da Ana (Stripe modo teste)',
+    };
+    const ledger = await readHireLedger();
+    const existing = ledger.requests[requestKey];
+    if (existing?.status === 'completed' && existing.result) {
+      return { result: existing.result, audit: null, replayed: true };
+    }
+    if (existing && existing.status !== 'company-created' && existing.status !== 'failed') {
+      const error = new ActionError('hire-intake-in-progress', 409, 'Cadastro em andamento. Tente novamente em instantes.');
+      throw error;
+    }
+    let companyId = existing?.status === 'company-created' && typeof existing.companyId === 'string' && UUID_RE.test(existing.companyId)
+      ? existing.companyId
+      : null;
+    let createdAt = existing?.createdAt ?? now().toISOString();
+    if (!companyId) {
+      ledger.requests[requestKey] = { status: 'creating', startedAt: now().toISOString() };
+      await writeHireLedger(ledger);
+      let created;
+      try {
+        created = await request('POST', '/api/companies', { name: cleanCompany });
+      } catch (error) {
+        const definite = error instanceof ActionError && error.status < 500 && error.code !== 'paperclip-auth-failed';
+        if (definite) {
+          delete ledger.requests[requestKey];
+          await writeHireLedger(ledger).catch(() => undefined);
+        }
+        await failAudit(auditBase, error);
+        throw error;
+      }
+      companyId = created && typeof created === 'object' ? (created.id ?? created.company?.id ?? null) : null;
+      if (typeof companyId !== 'string' || !UUID_RE.test(companyId)) {
+        const error = new ActionError('paperclip-invalid-response', 502, 'Resposta inválida do Paperclip ao criar a empresa.');
+        await failAudit(auditBase, error);
+        throw error;
+      }
+      createdAt = now().toISOString();
+      ledger.requests[requestKey] = {
+        status: 'company-created',
+        companyId,
+        createdAt,
+        updatedAt: now().toISOString(),
+      };
+      await writeHireLedger(ledger);
+      await writeAudit({
+        ...auditBase,
+        target: { type: 'company', id: companyId },
+        summary: 'Criar empresa pelo cadastro guiado da Ana (Stripe modo teste)',
+        before: null,
+        after: { companyId, plan: 'funcionario', testMode: true },
+      });
+    }
+    let linkOutcome;
+    try {
+      linkOutcome = await service.createElus360PaymentLink({
+        actor: operator,
+        companyId,
+        customerEmail: cleanEmail,
+        pricePlan: 'funcionario',
+      });
+    } catch (error) {
+      throw error;
+    }
+    const paymentLink = linkOutcome.result.paymentLink;
+    const result = { company: { id: companyId }, paymentLink };
+    ledger.requests[requestKey] = {
+      status: 'completed',
+      companyId,
+      createdAt,
+      completedAt: now().toISOString(),
+      result,
+    };
+    await writeHireLedger(ledger);
+    return { result, audit: linkOutcome.audit, replayed: false };
+  };
+
+  return service;
 }

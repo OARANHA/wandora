@@ -108,6 +108,8 @@ export async function loadConfig(env = process.env) {
   const stripeKeyFile = optionalFile(env, 'WANDORA_STRIPE_TEST_SECRET_KEY_FILE');
   const stripeApiBase = optionalString(env, 'WANDORA_STRIPE_API_BASE', /^https?:\/\/\S+$/, 512);
   const elusPriceId = optionalString(env, 'WANDORA_STRIPE_ELUS360_PRICE_ID', /^price_[A-Za-z0-9]{8,}$/, 120);
+  const funcionarioPriceId = optionalString(env, 'WANDORA_STRIPE_FUNCIONARIO_PRICE_ID', /^price_[A-Za-z0-9]{8,}$/, 120);
+  const hireIntakeTokenFile = optionalFile(env, 'WANDORA_HIRE_INTAKE_TOKEN_FILE');
   const checkoutSuccessUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL', /^https?:\/\/\S+$/, 1024);
   const checkoutCancelUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL', /^https?:\/\/\S+$/, 1024);
   const coreIdentityServicesUrl = optionalString(env, 'WANDORA_CORE_IDENTITY_SERVICES_URL', /^https?:\/\/\S+$/, 512);
@@ -164,6 +166,7 @@ export async function loadConfig(env = process.env) {
       secretKey: stripeKey,
       apiBase: stripeApiBase ? safeUrl(stripeApiBase, 'WANDORA_STRIPE_API_BASE') : 'https://api.stripe.com',
       ...(elusPriceId ? { elus360PriceId: elusPriceId } : {}),
+      ...(funcionarioPriceId ? { funcionarioPriceId } : {}),
       successUrl: checkoutSuccessUrl ? safeUrl(checkoutSuccessUrl, 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL') : 'https://control.wandora.com.br/escritorio/?checkout=sucesso',
       cancelUrl: checkoutCancelUrl ? safeUrl(checkoutCancelUrl, 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL') : 'https://control.wandora.com.br/escritorio/?checkout=cancelado',
     };
@@ -206,11 +209,28 @@ export async function loadConfig(env = process.env) {
   }
 
   const cloudflareAccess = parseCloudflareAccess(env);
+  let hireIntake;
+  if (hireIntakeTokenFile) {
+    if (!hireIntakeTokenFile.startsWith('/')) {
+      throw new Error('WANDORA_HIRE_INTAKE_TOKEN_FILE must be an absolute mounted file.');
+    }
+    let token;
+    try {
+      token = (await readFile(hireIntakeTokenFile, 'utf8')).trim();
+    } catch {
+      throw new Error('Hire intake token file could not be read.');
+    }
+    if (!/^[A-Za-z0-9._~-]{24,4096}$/.test(token)) {
+      throw new Error('Hire intake token is invalid.');
+    }
+    hireIntake = { token };
+  }
   return {
     port: port(env.PORT),
     ...(clientsFile ? { clientsFile } : {}),
     ...extras,
     ...(cloudflareAccess ? { cloudflareAccess } : {}),
+    ...(hireIntake ? { hireIntake } : {}),
     auth: {
       jwksUrl,
       issuer,

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,17 @@ for (const pkg of PACKAGES) {
     if (typeof app.icon === 'string' && /^[a-z0-9-]+\.svg$/.test(app.icon)) BRAND_ICON_FILES.add(app.icon);
   }
 }
+
+const HIRE_INTAKE_ACTOR = Object.freeze({ subject: 'wandora-site-intake', email: 'site-intake@wandora.local' });
+
+const verifyHireIntakeToken = (header, expected) => {
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
+  const provided = header.slice(7).trim();
+  if (!provided || typeof expected !== 'string' || !expected) return false;
+  const left = createHash('sha256').update(provided).digest();
+  const right = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(left, right);
+};
 
 const json = (response, status, body) => {
   const payload = JSON.stringify(body);
@@ -3829,6 +3841,48 @@ export function createPlatformAdminServer(config, options = {}) {
       }
       const result = await refresher.refresh();
       json(response, result.ok ? 200 : 502, result);
+      return;
+    }
+
+    if (url.pathname === '/internal/v1/platform/intake/elus360-hire') {
+      if (!verifier || !config.hireIntake?.token || !actionService) {
+        json(response, 404, { error: 'not-found' });
+        return;
+      }
+      if (request.method !== 'POST') {
+        json(response, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      if (!verifyHireIntakeToken(request.headers.authorization, config.hireIntake.token)) {
+        json(response, 401, { error: 'unauthorized' });
+        return;
+      }
+      const body = await readJsonBody(request, response);
+      if (!body) return;
+      const headerKey = typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'].trim() : '';
+      const bodyKey = typeof body.requestKey === 'string' ? body.requestKey.trim() : '';
+      if (headerKey && bodyKey && headerKey !== bodyKey) {
+        json(response, 400, { error: 'invalid-request' });
+        return;
+      }
+      const requestKey = headerKey || bodyKey;
+      try {
+        const outcome = await actionService.createElus360Hire({
+          actor: HIRE_INTAKE_ACTOR,
+          requestKey,
+          name: body.name,
+          companyName: body.companyName,
+          email: body.email,
+          website: typeof body.website === 'string' ? body.website : '',
+        });
+        json(response, 200, { ok: true, result: outcome.result, replayed: outcome.replayed === true });
+      } catch (error) {
+        if (error instanceof ActionError) {
+          json(response, error.status, { error: error.code, message: error.message });
+          return;
+        }
+        json(response, 500, { error: 'internal-error' });
+      }
       return;
     }
 
