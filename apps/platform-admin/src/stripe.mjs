@@ -181,7 +181,15 @@ function provisioningMetadata(profile, email) {
   return { entries, contactEmail };
 }
 
-async function loadElus360TestPriceContext({ secretKey, apiBase, priceId, fetchImpl }) {
+export async function loadElus360TestPriceContext({
+  secretKey,
+  apiBase,
+  priceId,
+  fetchImpl,
+  expectedAmountCents = null,
+  expectedInterval = null,
+  productPattern = /elus\s*360|elus360/i,
+}) {
   const key = assertStripeTestKey(secretKey);
   if (typeof priceId !== 'string' || !/^price_[A-Za-z0-9]{8,}$/.test(priceId)) {
     throw new StripeSourceError('stripe-price-missing', 'Preço de teste do ELUS360 não configurado.');
@@ -196,8 +204,14 @@ async function loadElus360TestPriceContext({ secretKey, apiBase, priceId, fetchI
   if (!price.recurring || typeof price.recurring !== 'object') {
     throw new StripeSourceError('stripe-price-not-recurring', 'Preço do ELUS360 precisa ser recorrente.');
   }
+  if (expectedInterval && price.recurring.interval !== expectedInterval) {
+    throw new StripeSourceError('stripe-price-interval-mismatch', 'Ciclo do preço de teste diferente do plano exibido.');
+  }
   if (!Number.isInteger(price.unit_amount) || price.unit_amount <= 0) {
     throw new StripeSourceError('stripe-price-invalid', 'Valor do preço de teste inválido.');
+  }
+  if (expectedAmountCents !== null && price.unit_amount !== expectedAmountCents) {
+    throw new StripeSourceError('stripe-price-amount-mismatch', 'Valor do preço de teste diferente do plano exibido.');
   }
   let product = price.product;
   if (typeof product === 'string') {
@@ -206,7 +220,7 @@ async function loadElus360TestPriceContext({ secretKey, apiBase, priceId, fetchI
   if (!product || typeof product !== 'object' || product.livemode !== false) {
     throw new StripeSourceError('stripe-live-data-rejected', 'Produto fora do modo teste.');
   }
-  if (typeof product.name !== 'string' || !/elus\s*360|elus360/i.test(product.name)) {
+  if (typeof product.name !== 'string' || !productPattern.test(product.name)) {
     throw new StripeSourceError('stripe-product-mismatch', 'O preço configurado não pertence ao produto ELUS360.');
   }
   return { base, authorization, price, product };
@@ -303,6 +317,9 @@ export async function createElus360PaymentLink({
   companyId,
   customerEmail = null,
   provisioningProfile = null,
+  expectedAmountCents = null,
+  expectedInterval = null,
+  productPattern = null,
   fetchImpl = fetch,
 }) {
   if (typeof companyId !== 'string' || !UUID_RE.test(companyId)) {
@@ -316,7 +333,13 @@ export async function createElus360PaymentLink({
   }
   const provisioning = provisioningMetadata(provisioningProfile, email);
   const { base, authorization, price, product } = await loadElus360TestPriceContext({
-    secretKey, apiBase, priceId, fetchImpl,
+    secretKey,
+    apiBase,
+    priceId,
+    fetchImpl,
+    expectedAmountCents,
+    expectedInterval,
+    ...(productPattern ? { productPattern } : {}),
   });
 
   const params = new URLSearchParams();

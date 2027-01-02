@@ -1,0 +1,16 @@
+# Overlay opcional para o cadastro guiado da Ana (sem deploy nesta fatia).
+# Exige rede privada compartilhada com o site e o token de intake em arquivo 0600.
+services:
+  platform-admin:
+    environment:
+      WANDORA_STRIPE_FUNCIONARIO_PRICE_ID: ${WANDORA_STRIPE_FUNCIONARIO_PRICE_ID:-}
+      WANDORA_HIRE_INTAKE_TOKEN_FILE: /run/secrets/site_hire_intake_token
+    volumes:
+      - ${WANDORA_HIRE_INTAKE_TOKEN_HOST_FILE:?set WANDORA_HIRE_INTAKE_TOKEN_HOST_FILE}:/run/secrets/site_hire_intake_token:ro
+    networks:
+      - wandora-hire
+
+networks:
+  wandora-hire:
+    name: wandora-hire
+    external: true

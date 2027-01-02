@@ -1,0 +1,32 @@
+{
+  "captured_at": "2027-01-02",
+  "base_sha": "16d2c4a4edd463a6bf79c6d63dc384619dd5f07f",
+  "stacked_on_pr": 490,
+  "node": "v22.23.2",
+  "local_only": true,
+  "platform_admin": {
+    "command": "npm run verify (apps/platform-admin)",
+    "tests": 99,
+    "pass": 99,
+    "fail": 0,
+    "new_tests": [
+      "cadastro guiado da Ana cria empresa, gera link R$ 297/mes amarrado e replay e idempotente sem PII",
+      "intake recusa token ausente/errado, payload invalido, honeypot, preco divergente e ledger ambiguo sem efeito",
+      "config aceita preco do Funcionario Digital e token de intake apenas por arquivo valido"
+    ],
+    "asserts": [
+      "POST /api/companies chamado uma vez com {name}",
+      "Stripe /v1/payment_links usa price do Funcionario Digital (29700 centavos, mensal, livemode=false) e mantem metadata product=elus360 + paperclip_company_id",
+      "URL devolvida carrega ?client_reference_id=<companyId>",
+      "replay com mesmo Idempotency-Key nao cria outra empresa nem outro link",
+      "token, segredo Stripe, nome, empresa e e-mail fora de resposta, auditoria e erros",
+      "token errado/ausente, honeypot, payload invalido, preco divergente e ledger ambiguo sem efeito (falha fechado)",
+      "auditoria company.hire.elus360 + company.payment-link.elus360 com ator wandora-site-intake"
+    ]
+  },
+  "not_run": [
+    "Stripe test real (sem deploy/configuracao do preco R$ 297 e token de intake)",
+    "Paperclip real (mock local)",
+    "merge/deploy (exigem autorizacao exata do Aranha)"
+  ]
+}
