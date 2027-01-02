@@ -19,6 +19,8 @@ services:
     environment:
       GOTRUE_JWT_KEYS: ${JWT_KEYS:-[]}
       GOTRUE_SMTP_PASS: !reset null
+      GOTRUE_MAILER_SUBJECTS_INVITE: "Seu acesso à Wandora"
+      GOTRUE_MAILER_TEMPLATES_INVITE: https://app.wandora.com.br/email/invite.html
     command:
       - /bin/sh
       - -ec

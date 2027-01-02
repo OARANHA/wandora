@@ -13,7 +13,9 @@ export function LoginPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (status === 'authenticated') void navigate({ to: '/work', replace: true });
+    // Conta convidada que ainda não tem empresa entra no cadastro da empresa
+    // pelo SessionGate em /work, sem exibir erro de vínculo no login.
+    if (status === 'authenticated' || status === 'unlinked') void navigate({ to: '/work', replace: true });
   }, [navigate, status]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -35,7 +37,7 @@ export function LoginPage() {
     }
   }
 
-  const visibleError = formError ?? ((status === 'unlinked' || status === 'error') ? authError : null);
+  const visibleError = formError ?? (status === 'error' ? authError : null);
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] px-5 py-8 sm:py-14">

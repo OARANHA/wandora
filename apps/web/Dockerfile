@@ -6,6 +6,7 @@ RUN npm install --ignore-scripts --no-audit --no-fund
 COPY tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts index.html ./
 COPY nginx.conf ./nginx.conf
 COPY scripts ./scripts
+COPY public ./public
 COPY src ./src
 # This key is browser-public Supabase configuration, not a server credential.
 # Keep a deterministic production default so reviewed CI artifacts are login-capable;

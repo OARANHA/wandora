@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [gate, page, validation, nginx, company] = await Promise.all([
+const [gate, page, validation, nginx, company, login] = await Promise.all([
   readFile(new URL('../src/components/SessionGate.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/pages/CompanyOnboardingPage.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/companyProfileValidation.ts', import.meta.url), 'utf8'),
   readFile(new URL('../nginx.conf', import.meta.url), 'utf8'),
   readFile(new URL('../src/pages/CompanyPage.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/pages/LoginPage.tsx', import.meta.url), 'utf8'),
 ]);
 
 assert(gate.includes("return <CompanyOnboardingPage />"), 'unlinked_onboarding_surface_missing');
+assert(
+  login.includes("if (status === 'authenticated' || status === 'unlinked') void navigate({ to: '/work', replace: true });"),
+  'unlinked_login_must_route_to_company_onboarding',
+);
+assert(
+  login.includes("const visibleError = formError ?? (status === 'error' ? authError : null);"),
+  'unlinked_login_must_not_show_company_link_error',
+);
 assert(page.includes('/api/v1/onboarding/company'), 'onboarding_create_bridge_missing');
 assert(page.includes('/api/v1/onboarding/lookup/cep/'), 'cep_lookup_missing');
 assert(page.includes('/api/v1/onboarding/lookup/cnpj/'), 'cnpj_lookup_missing');

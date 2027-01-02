@@ -30,6 +30,7 @@ const ACTION_LABELS = Object.freeze({
   'company.plugin': 'Ativou ou desativou um plugin',
   'company.package': 'Aplicou um pacote em modo teste',
   'company.checkout.elus360': 'Gerou um checkout ELUS360 em modo teste',
+  'company.payment-link.elus360': 'Gerou um link de pagamento ELUS360 em modo teste',
   'elus360.journal.reconcile': 'Reconciliou o registro do ELUS360',
   'approval.approve': 'Aprovou uma escrita pendente',
   'approval.reject': 'Recusou uma escrita pendente',

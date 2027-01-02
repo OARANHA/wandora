@@ -2,7 +2,7 @@ import { appendAudit, buildAuditEntry, normalizeAuditActor } from './audit.mjs';
 import { Elus360JournalError, prepareElus360JournalEvent } from './elus360-journal.mjs';
 import { allowedConnectionMethods, ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
-import { createElus360CheckoutSession, StripeSourceError } from './stripe.mjs';
+import { createElus360CheckoutSession, createElus360PaymentLink, StripeSourceError } from './stripe.mjs';
 import {
   actionFields,
   parseActionAuditEvents,
@@ -953,6 +953,86 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
               amountCents: checkout.amountCents,
               currency: checkout.currency,
               billingCycle: checkout.billingCycle,
+              testMode: true,
+            },
+          },
+          audit: record,
+        };
+      } catch (error) {
+        await failAudit(auditBase, error);
+        throw error;
+      }
+    },
+
+    async createElus360PaymentLink({ actor, companyId, customerEmail = null, companyProfile = null }) {
+      const operator = requireOperatorActor(actor);
+      if (!IDENTITY.test(companyId ?? '')) throw new ActionError('invalid-request', 400, 'Empresa inválida.');
+      if (!stripe?.secretKey || !stripe?.elus360PriceId) {
+        throw new ActionError('stripe-checkout-unavailable', 503, 'Checkout de teste do ELUS360 não configurado.');
+      }
+      const auditBase = {
+        actor: operator, action: 'company.payment-link.elus360', target: { type: 'company', id: companyId },
+        summary: 'Gerar link de pagamento ELUS360 (Stripe modo teste)',
+      };
+      try {
+        const current = await request('GET', `/api/companies/${companyId}`);
+        if (!current || typeof current !== 'object') throw new ActionError('not-found', 404, 'Empresa não encontrada.');
+        if (current.status === 'archived') {
+          throw new ActionError('company-archived', 409, 'Empresa arquivada não pode receber checkout.');
+        }
+        let paymentLink;
+        try {
+          paymentLink = await createElus360PaymentLink({
+            secretKey: stripe.secretKey,
+            apiBase: stripe.apiBase,
+            priceId: stripe.elus360PriceId,
+            companyId,
+            customerEmail,
+            provisioningProfile: companyProfile,
+            fetchImpl,
+          });
+        } catch (error) {
+          if (error instanceof StripeSourceError) {
+            const status = error.code === 'stripe-email-invalid' || error.code === 'stripe-company-invalid' || error.code === 'stripe-profile-invalid'
+              ? 400
+              : error.code === 'stripe-price-missing' || error.code === 'stripe-unavailable'
+                ? 503
+                : error.code === 'stripe-live-data-rejected' || error.code === 'stripe-product-mismatch' || error.code === 'stripe-price-inactive' || error.code === 'stripe-price-not-recurring'
+                  ? 409
+                  : 502;
+            const message = error.code === 'stripe-profile-invalid'
+              ? 'Perfil da empresa inválido para o checkout.'
+              : 'Link ELUS360 recusado pela salvaguarda de teste.';
+            throw new ActionError(error.code, status, message);
+          }
+          throw error;
+        }
+        const record = await writeAudit({
+          ...auditBase,
+          before: { status: current.status ?? null },
+          after: {
+            paymentLinkId: paymentLink.paymentLinkId,
+            priceId: paymentLink.priceId,
+            productName: paymentLink.productName,
+            amountCents: paymentLink.amountCents,
+            currency: paymentLink.currency,
+            billingCycle: paymentLink.billingCycle,
+            livemode: false,
+            provisioningProfile: Boolean(companyProfile),
+            testMode: true,
+          },
+        });
+        return {
+          result: {
+            companyId,
+            paymentLink: {
+              id: paymentLink.paymentLinkId,
+              url: paymentLink.url,
+              priceId: paymentLink.priceId,
+              productName: paymentLink.productName,
+              amountCents: paymentLink.amountCents,
+              currency: paymentLink.currency,
+              billingCycle: paymentLink.billingCycle,
               testMode: true,
             },
           },

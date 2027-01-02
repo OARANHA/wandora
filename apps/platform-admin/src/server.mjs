@@ -2345,6 +2345,9 @@ const ADMIN_PAGE = `<!doctype html>
           var go = el('button', 'btn acid small', 'Gerar checkout (teste)');
           go.type = 'button';
           cRight.appendChild(go);
+          var goLink = el('button', 'btn small', 'Gerar link de pagamento (teste)');
+          goLink.type = 'button';
+          cRight.appendChild(goLink);
           profileBox = el('div', '');
           profileBox.style.cssText = 'width:100%;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:12px 14px;margin:0 0 10px;';
           var toggleLabel = el('label', '');
@@ -2409,7 +2412,8 @@ const ADMIN_PAGE = `<!doctype html>
             email.disabled = toggle.checked;
             email.style.opacity = toggle.checked ? '.45' : '';
           };
-          go.onclick = function () { createCheckout(company, email, profileBox, resultBox); };
+          go.onclick = function () { createCheckout(company, email, profileBox, resultBox, 'checkout'); };
+          goLink.onclick = function () { createCheckout(company, email, profileBox, resultBox, 'payment-link'); };
           resultBox.style.marginTop = '8px';
           profileBox.appendChild(resultBox);
         } else {
@@ -2450,8 +2454,9 @@ const ADMIN_PAGE = `<!doctype html>
     return profile;
   }
 
-  async function createCheckout(company, emailInput, profileBox, resultBox) {
+  async function createCheckout(company, emailInput, profileBox, resultBox, mode) {
     if (state.busy) return;
+    var isPaymentLink = mode === 'payment-link';
     var companyProfile;
     try {
       companyProfile = readCheckoutProfile(profileBox);
@@ -2466,17 +2471,19 @@ const ADMIN_PAGE = `<!doctype html>
     }
     state.busy = true;
     resultBox.innerHTML = '';
-    resultBox.appendChild(el('span', 'small muted', 'Gerando checkout de teste...'));
+    resultBox.appendChild(el('span', 'small muted', isPaymentLink ? 'Gerando link de pagamento de teste...' : 'Gerando checkout de teste...'));
     try {
       var checkoutBody = { companyId: company.id };
       if (companyProfile) checkoutBody.companyProfile = companyProfile;
       else checkoutBody.customerEmail = emailInput && emailInput.value.trim() ? emailInput.value.trim() : null;
-      var res = await apiFetch('internal/v1/platform/actions/elus360-checkout', {
+      var res = await apiFetch(isPaymentLink
+        ? 'internal/v1/platform/actions/elus360-payment-link'
+        : 'internal/v1/platform/actions/elus360-checkout', {
         method: 'POST',
         body: checkoutBody
       });
       resultBox.innerHTML = '';
-      var checkout = res.result && res.result.checkout;
+      var checkout = isPaymentLink ? (res.result && res.result.paymentLink) : (res.result && res.result.checkout);
       if (checkout && checkout.url) {
         var line = el('div', '');
         line.appendChild(el('span', 'badge acid', 'Stripe modo teste'));
@@ -2484,20 +2491,26 @@ const ADMIN_PAGE = `<!doctype html>
         link.href = checkout.url;
         link.target = '_blank';
         link.rel = 'noopener';
-        link.textContent = ' Abrir checkout de teste';
+        link.textContent = isPaymentLink ? ' Abrir link de pagamento (teste)' : ' Abrir checkout de teste';
         line.appendChild(link);
         resultBox.appendChild(line);
-        resultBox.appendChild(el('div', 'small muted', (checkout.productName || 'ELUS360') + ' · ' + money(checkout.amountCents, checkout.currency) + (checkout.billingCycle === 'annual' ? ' /ano' : ' /mês') + ' · sessão ' + checkout.sessionId));
-        resultBox.appendChild(el('div', 'small muted', companyProfile
-          ? 'Perfil de provisionamento incluído (dados fora da auditoria). Use o cartão de teste 4242 4242 4242 4242; o webhook provisiona organização, perfil e Ana no Core.'
-          : 'Use o cartão de teste 4242 4242 4242 4242. O webhook real de teste ativa o plugin e envia o convite de acesso.'));
+        resultBox.appendChild(el('div', 'small muted', (checkout.productName || 'ELUS360') + ' · ' + money(checkout.amountCents, checkout.currency) + (checkout.billingCycle === 'annual' ? ' /ano' : ' /mês') + ' · ' + (isPaymentLink ? 'link ' : 'sessão ') + (isPaymentLink ? checkout.id : checkout.sessionId)));
+        if (isPaymentLink) {
+          resultBox.appendChild(el('div', 'small muted', companyProfile
+            ? 'Link reutilizável com a referência desta empresa e o perfil nos metadados. O cliente deve pagar com o e-mail de contato do perfil para o provisionamento no Core criar organização, perfil e Ana.'
+            : 'Link reutilizável com a referência desta empresa. O webhook real de teste ativa o plugin e envia o convite de acesso; para provisionar organização, perfil e Ana no Core, inclua o perfil da empresa.'));
+        } else {
+          resultBox.appendChild(el('div', 'small muted', companyProfile
+            ? 'Perfil de provisionamento incluído (dados fora da auditoria). Use o cartão de teste 4242 4242 4242 4242; o webhook provisiona organização, perfil e Ana no Core.'
+            : 'Use o cartão de teste 4242 4242 4242 4242. O webhook real de teste ativa o plugin e envia o convite de acesso.'));
+        }
       }
-      toast('Checkout de teste gerado e auditado.', 'ok');
+      toast(isPaymentLink ? 'Link de pagamento de teste gerado e auditado.' : 'Checkout de teste gerado e auditado.', 'ok');
       await loadData(true);
     } catch (error) {
       resultBox.innerHTML = '';
       resultBox.appendChild(el('span', 'small', 'Erro: ' + (error && error.message ? error.message : 'falha')));
-      toast(error && error.message ? error.message : 'Falha ao gerar checkout.', 'error');
+      toast(error && error.message ? error.message : (isPaymentLink ? 'Falha ao gerar link de pagamento.' : 'Falha ao gerar checkout.'), 'error');
     } finally {
       state.busy = false;
     }
@@ -3605,6 +3618,15 @@ export function createPlatformAdminServer(config, options = {}) {
             ? body.companyProfile
             : null,
         });
+      } else if (actionName === 'elus360-payment-link') {
+        outcome = await actionService.createElus360PaymentLink({
+          actor,
+          companyId: body.companyId,
+          customerEmail: typeof body.customerEmail === 'string' && body.customerEmail.trim() ? body.customerEmail : null,
+          companyProfile: body.companyProfile && typeof body.companyProfile === 'object' && !Array.isArray(body.companyProfile)
+            ? body.companyProfile
+            : null,
+        });
       } else if (actionName === 'company-package') {
         outcome = await actionService.setCompanyPackage({ actor, companyId: body.companyId, segment: body.segment });
       } else if (actionName === 'company-plugin') {
@@ -3822,7 +3844,7 @@ export function createPlatformAdminServer(config, options = {}) {
       const actor = await authorize(request, response, servicePrincipal, { action: 'service-token.write.denied', path: url.pathname });
       if (!actor) return;
       const actionName = url.pathname.slice('/internal/v1/platform/actions/'.length);
-      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'approval-reject', 'elus360-checkout', 'company-package', 'company-plugin'].includes(actionName)) {
+      if (!['company-status', 'agent-model', 'connector-enabled', 'approval-approve', 'approval-reject', 'elus360-checkout', 'elus360-payment-link', 'company-package', 'company-plugin'].includes(actionName)) {
         json(response, 404, { error: 'not-found' });
         return;
       }

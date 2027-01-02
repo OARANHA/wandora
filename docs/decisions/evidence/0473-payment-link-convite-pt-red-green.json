@@ -1,0 +1,81 @@
+{
+  "captured_at": "2027-01-02",
+  "base_sha": "c68d07e91475e5fcf1ade1b99f2395c2e4dc446d",
+  "node": "v22.23.2",
+  "local_only": true,
+  "platform_admin": {
+    "command": "npm run verify (apps/platform-admin)",
+    "tests": 96,
+    "pass": 96,
+    "fail": 0,
+    "covers": [
+      "createElus360PaymentLink test mode, price/product guards, metadata and subscription_data.metadata",
+      "payment link URL carries client_reference_id",
+      "elus360-payment-link HTTP action, audit without PII, invalid profile 400",
+      "dashboard UI marker for payment link button"
+    ]
+  },
+  "activation_module": {
+    "command": "node --test integrations/paperclip/elus360-activation-v1/test/*.test.mjs",
+    "tests": 28,
+    "pass": 28,
+    "fail": 0,
+    "covers": [
+      "activation, invite once, HMAC",
+      "core provisioning and managed Ana binding",
+      "idempotent replay"
+    ]
+  },
+  "web": {
+    "commands": [
+      "npm run typecheck",
+      "npm run build"
+    ],
+    "typecheck_exit": 0,
+    "build_exit": 0,
+    "verifiers": [
+      "verify-invite-email-template.mjs",
+      "verify-company-profile-onboarding-v1.mjs"
+    ],
+    "dist_invite_template": "dist/email/invite.html"
+  },
+  "stripe_test_real": {
+    "payment_link_id": "plink_1UtIB3KeXjNxm2fwH1hhojvz",
+    "livemode": false,
+    "amount_cents": 21900,
+    "currency": "brl",
+    "billing_cycle": "monthly",
+    "client_reference_id_in_url": true,
+    "metadata_keys": [
+      "paperclip_company_id",
+      "product",
+      "prov_city",
+      "prov_district",
+      "prov_email",
+      "prov_entity",
+      "prov_legal",
+      "prov_line1",
+      "prov_number",
+      "prov_org",
+      "prov_phone",
+      "prov_postal",
+      "prov_resp",
+      "prov_segment",
+      "prov_state",
+      "prov_tax",
+      "prov_timezone",
+      "provisioning_version"
+    ],
+    "subscription_metadata_keys_match": true,
+    "deactivated_after_verification": true,
+    "payment_made": false
+  },
+  "not_executed": [
+    "merge",
+    "deploy",
+    "production E2E (blocked by deploy authorization)",
+    "activation overlay restart",
+    "web image deploy",
+    "supabase-auth restart"
+  ]
+}
