@@ -51,12 +51,17 @@ export type Elus360WhatsappSession = {
   channelSessionId: string | null;
 };
 
+export type OfficeWhatsappRiskAcknowledger = {
+  userId: string;
+  role: 'owner' | 'admin';
+};
+
 export type OfficeWhatsappProvider = {
   readonly configured: boolean;
   status(organizationId: string): Promise<Elus360WhatsappSession>;
   start(
     organizationId: string,
-    risk: { riskVersion: string },
+    risk: { riskVersion: string; acknowledgedBy: OfficeWhatsappRiskAcknowledger },
   ): Promise<Elus360WhatsappSession>;
   qrImage(organizationId: string): Promise<{ imageDataUrl: string }>;
   disconnect(organizationId: string): Promise<{ providerConfirmed: boolean }>;
@@ -222,11 +227,18 @@ export class Elus360WhatsappProvider implements OfficeWhatsappProvider {
 
   async start(
     organizationId: string,
-    risk: { riskVersion: string },
+    risk: { riskVersion: string; acknowledgedBy: OfficeWhatsappRiskAcknowledger },
   ): Promise<Elus360WhatsappSession> {
     const token = await this.tokenFor(organizationId);
     if (risk.riskVersion !== OFFICE_WHATSAPP_RISK_VERSION) {
       throw new OfficeWhatsappError('invalid-provider-response', 'Unsupported QR risk version.');
+    }
+    if (
+      !risk.acknowledgedBy
+      || !UUID_RE.test(risk.acknowledgedBy.userId)
+      || (risk.acknowledgedBy.role !== 'owner' && risk.acknowledgedBy.role !== 'admin')
+    ) {
+      throw new OfficeWhatsappError('invalid-provider-response', 'Invalid QR risk acknowledgment identity.');
     }
     const { response, body } = await this.request(
       'POST',
@@ -238,6 +250,11 @@ export class Elus360WhatsappProvider implements OfficeWhatsappProvider {
         body: JSON.stringify({
           risk_acknowledged: true,
           risk_text_version: risk.riskVersion,
+          risk_acknowledged_by: {
+            provider: 'wandora',
+            user_id: risk.acknowledgedBy.userId,
+            role: risk.acknowledgedBy.role,
+          },
         }),
       },
     );

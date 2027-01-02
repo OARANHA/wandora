@@ -13,6 +13,7 @@ import {
 const ORG = '00000000-0000-4000-8000-0000000000a1';
 const CHANNEL = '20000000-0000-4000-8000-0000000000a1';
 const TOKEN = 'dsk_test_token_abcdefghijklmnopqrstuvwxyz0123456789';
+const OWNER = '30000000-0000-4000-8000-0000000000a1';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
 
 type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void;
@@ -106,10 +107,16 @@ test('provider client uses the fixed provider contract, sends the bearer token a
     }, async (baseUrl, calls) => {
       const provider = new Elus360WhatsappProvider({ baseUrl, tokenDirectory: dir, timeoutMs: 2_000 });
       assert.deepEqual(await provider.status(ORG), { status: 'WORKING', channelSessionId: CHANNEL });
-      assert.deepEqual(await provider.start(ORG, { riskVersion: 'qr-ban-risk-v1' }), {
-        status: 'SCAN_QR_CODE',
-        channelSessionId: null,
-      });
+      assert.deepEqual(
+        await provider.start(ORG, {
+          riskVersion: 'qr-ban-risk-v1',
+          acknowledgedBy: { userId: OWNER, role: 'owner' },
+        }),
+        {
+          status: 'SCAN_QR_CODE',
+          channelSessionId: null,
+        },
+      );
       const qr = await provider.qrImage(ORG);
       assert.match(qr.imageDataUrl, /^data:image\/png;base64,/);
       assert.equal(qr.imageDataUrl.includes(TOKEN), false);
@@ -121,8 +128,41 @@ test('provider client uses the fixed provider contract, sends the bearer token a
       assert.deepEqual(JSON.parse(calls[1]?.body ?? '{}'), {
         risk_acknowledged: true,
         risk_text_version: 'qr-ban-risk-v1',
+        risk_acknowledged_by: {
+          provider: 'wandora',
+          user_id: OWNER,
+          role: 'owner',
+        },
       });
       assert.equal(JSON.stringify(calls).includes('redirect'), false);
+    });
+  });
+});
+
+test('provider start rejects invalid risk acknowledgment identity before calling the provider', async () => {
+  await withTokenDir(TOKEN, async (dir) => {
+    let called = false;
+    await withServer((_req, res) => {
+      called = true;
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end('{}');
+    }, async (baseUrl) => {
+      const provider = new Elus360WhatsappProvider({ baseUrl, tokenDirectory: dir, timeoutMs: 2_000 });
+      await assert.rejects(
+        provider.start(ORG, {
+          riskVersion: 'qr-ban-risk-v1',
+          acknowledgedBy: { userId: 'not-a-uuid', role: 'owner' },
+        }),
+        (error: unknown) => error instanceof OfficeWhatsappError && error.code === 'invalid-provider-response',
+      );
+      await assert.rejects(
+        provider.start(ORG, {
+          riskVersion: 'qr-ban-risk-v1',
+          acknowledgedBy: { userId: OWNER, role: 'member' as never },
+        }),
+        (error: unknown) => error instanceof OfficeWhatsappError && error.code === 'invalid-provider-response',
+      );
+      assert.equal(called, false);
     });
   });
 });

@@ -469,7 +469,10 @@ export class OfficeWhatsappConnectionService {
     authorization: string | undefined,
     organizationId: string,
   ): Promise<OfficeWhatsappStatusView> {
-    const { userId } = await this.authorize(authorization, organizationId, true);
+    const { userId, role } = await this.authorize(authorization, organizationId, true);
+    if (role !== 'owner' && role !== 'admin') {
+      throw new OfficeWhatsappServiceError('forbidden', 'Only owners and admins can manage the WhatsApp connection.');
+    }
     if (!this.provider?.configured) {
       return this.nonConnectedView(organizationId, 'not-configured', null, false);
     }
@@ -511,7 +514,10 @@ export class OfficeWhatsappConnectionService {
           : 'The WhatsApp connection request is invalid.',
       );
     }
-    const { userId } = await this.authorize(authorization, organizationId, true);
+    const { userId, role } = await this.authorize(authorization, organizationId, true);
+    if (role !== 'owner' && role !== 'admin') {
+      throw new OfficeWhatsappServiceError('forbidden', 'Only owners and admins can manage the WhatsApp connection.');
+    }
     if (!this.provider?.configured) {
       throw new OfficeWhatsappServiceError('not-configured', 'Real WhatsApp connection is not configured.');
     }
@@ -529,7 +535,10 @@ export class OfficeWhatsappConnectionService {
     }
     let session: { status: Elus360WhatsappStatus; channelSessionId: string | null };
     try {
-      session = await this.provider.start(organizationId, { riskVersion: request.riskVersion });
+      session = await this.provider.start(organizationId, {
+        riskVersion: request.riskVersion,
+        acknowledgedBy: { userId, role },
+      });
     } catch (error) {
       this.providerFailureToServiceError(error);
     }

@@ -287,8 +287,10 @@ test('credential missing or rejected fails closed as unavailable', async () => {
 test('starting QR requires acknowledgment, audits the request and only binds after WORKING', async () => {
   const { store, state } = createStore('owner');
   let startResult: Elus360WhatsappSession = { status: 'SCAN_QR_CODE', channelSessionId: null };
+  let startRisk: { riskVersion: string; acknowledgedBy: { userId: string; role: string } } | undefined;
   const { provider, calls } = createProvider({
-    async start() {
+    async start(_organizationId, risk) {
+      startRisk = risk;
       calls.push('start');
       return startResult;
     },
@@ -304,6 +306,10 @@ test('starting QR requires acknowledgment, audits the request and only binds aft
   assert.equal(calls.length, 0);
 
   const pending = await service.start('Bearer ok', ORG, { ok: true, riskVersion: 'qr-ban-risk-v1' });
+  assert.deepEqual(startRisk, {
+    riskVersion: 'qr-ban-risk-v1',
+    acknowledgedBy: { userId: USER, role: 'owner' },
+  });
   assert.equal(pending.state, 'pending');
   assert.equal(pending.qrAvailable, true);
   assert.equal(pending.binding, null);
