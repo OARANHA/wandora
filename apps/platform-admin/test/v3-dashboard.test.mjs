@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { Script } from 'node:vm';
 import { computeAlerts, collectDiskUsage } from '../src/health.mjs';
-import { fetchStripeBilling, assertStripeTestKey, createElus360CheckoutSession } from '../src/stripe.mjs';
+import { fetchStripeBilling, assertStripeTestKey, createElus360CheckoutSession, createElus360PaymentLink } from '../src/stripe.mjs';
 import { createActionService, isFinancialApproval } from '../src/actions.mjs';
 import { readAudit, appendAudit, buildAuditEntry } from '../src/audit.mjs';
 import { loadConfig } from '../src/config.mjs';
@@ -555,6 +555,7 @@ test('ator inválido ou sem subject+email é recusado fail-closed antes de qualq
     (actor) => service.rejectApproval({ actor, approvalId: 'ap1' }),
     (actor) => service.setCompanyPlugin({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: false }),
     (actor) => service.createElus360Checkout({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: 'cliente@example.com' }),
+    (actor) => service.createElus360PaymentLink({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: 'cliente@example.com' }),
     (actor) => service.setCompanyPackage({ actor, companyId: 'b98e1128-54df-42ce-ac38-823162af3741', segment: 'eletrica-servicos' }),
   ];
   for (const actor of invalidActors) {
@@ -644,6 +645,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   await writeFile(authFile, JSON.stringify({ credentials: { 'http://paperclip.test': { token: 'operator-token-123456' } } }));
   const monthStart = Date.UTC(2026, 11, 1) / 1000;
   let lastStripeCheckoutForm = null;
+  let lastStripePaymentLinkForm = null;
   let pluginConnectionEnabled = true;
   const mockPaperclip = async (url, init) => {
     const parsedUrl = new URL(String(url));
@@ -659,6 +661,10 @@ test('server exposes live office snapshot, audited action route and new dashboar
       if (path === '/v1/checkout/sessions') {
         lastStripeCheckoutForm = String(init.body);
         return jsonResponse({ id: 'cs_test_server_1', livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_server_1', expires_at: nowSeconds + 1800 });
+      }
+      if (path === '/v1/payment_links') {
+        lastStripePaymentLinkForm = String(init.body);
+        return jsonResponse({ id: 'plink_test_server_1', livemode: false, active: true, url: 'https://buy.stripe.com/test_server_link_1' });
       }
       if (path === '/v1/subscriptions') {
         return jsonResponse({
@@ -751,7 +757,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   const operator = makeToken('platform-operator', 'aranha@example.com');
   try {
     const page = await (await fetch(`${base}/`)).text();
-    for (const marker of ['Painel do administrador', 'account-chip', 'max-width: none', '--ink-60: rgba(9, 9, 11, .78)', 'company-avatar', 'code-fold', 'Código interno', 'Pacotes e plugins', 'Status e alertas', 'Ligar conexão', 'MODO TESTE', 'Alertas reais', 'Empresas de teste', 'badge test', 'isTestActor', 'Empresas reais', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido', 'id="page-employee"', 'renderEmployeeDetail', 'openEmployee', 'data-company-tab', 'company-index', 'renderCompanyChannels', 'data-company-channels', 'Canais da empresa: e-mail e WhatsApp', 'Abrir ficha', 'Visão geral', 'Pessoas', 'Conectores e pacotes', 'Aprovações e histórico', 'Catálogo ao vivo:', 'PENDENTE · não encontrado', 'Decisão do Aranha:', 'Escritório por empresa:']) {
+    for (const marker of ['Painel do administrador', 'account-chip', 'max-width: none', '--ink-60: rgba(9, 9, 11, .78)', 'company-avatar', 'code-fold', 'Código interno', 'Pacotes e plugins', 'Status e alertas', 'Ligar conexão', 'MODO TESTE', 'Alertas reais', 'Empresas de teste', 'badge test', 'isTestActor', 'Empresas reais', 'Organograma', 'Funcionários', 'Custo por agente', 'Histórico de trabalho', 'Stripe em modo teste', 'Auditoria', 'Trocar modelo', 'Aprovar escrita', 'Recusar escrita', 'Pausar empresa', 'id="page-plugins"', 'elus360-checkout', 'elus360-payment-link', 'Gerar link de pagamento (teste)', 'company-package', 'company-plugin', 'Aplicar pacote', 'Ativar plugin', 'Desativar plugin', 'Ask first', 'Stripe modo teste', 'Incluir perfil da empresa', 'data-checkout-profile-enable', 'data-checkout-profile-field', 'organizationDisplayName', 'contactEmail', 'timezone', 'Perfil de provisionamento incluído', 'plugin-card', 'app-icon', 'assets/brands/', 'Estado por empresa', 'Segmentos:', 'Escrita opcional em Ask first', 'Dados clínicos', 'Auxiliares internos', 'não identificável', 'acima do teto', 'teto de', 'Pacotes de nicho', 'Pacote de nicho', 'data-niche-card', 'Capacidade efetiva', 'fail-closed', 'Regras do dono', 'Teto de uso', 'Nenhum botão é exibido', 'id="page-employee"', 'renderEmployeeDetail', 'openEmployee', 'data-company-tab', 'company-index', 'renderCompanyChannels', 'data-company-channels', 'Canais da empresa: e-mail e WhatsApp', 'Abrir ficha', 'Visão geral', 'Pessoas', 'Conectores e pacotes', 'Aprovações e histórico', 'Catálogo ao vivo:', 'PENDENTE · não encontrado', 'Decisão do Aranha:', 'Escritório por empresa:']) {
       assert.ok(page.includes(marker), `page missing ${marker}`);
     }
     const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(page);
@@ -972,6 +978,41 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(invalidProfileBody.error, 'stripe-profile-invalid');
     assert.equal(invalidProfileBody.message, 'Perfil da empresa inválido para o checkout.');
     assert.equal(lastStripeCheckoutForm, null);
+
+    lastStripePaymentLinkForm = null;
+    const paymentLinkResponse = await fetch(`${base}/internal/v1/platform/actions/elus360-payment-link`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: null, companyProfile }),
+    });
+    assert.equal(paymentLinkResponse.status, 200);
+    const paymentLinkBody = await paymentLinkResponse.json();
+    assert.equal(paymentLinkBody.result.paymentLink.id, 'plink_test_server_1');
+    assert.equal(paymentLinkBody.result.paymentLink.url, 'https://buy.stripe.com/test_server_link_1?client_reference_id=b98e1128-54df-42ce-ac38-823162af3741');
+    assert.equal(paymentLinkBody.result.paymentLink.testMode, true);
+    assert.equal(paymentLinkBody.audit.action, 'company.payment-link.elus360');
+    assert.equal(paymentLinkBody.audit.after.provisioningProfile, true);
+    assert.equal(JSON.stringify(paymentLinkBody).includes(stripeKey), false);
+    const paymentLinkForm = new URLSearchParams(lastStripePaymentLinkForm);
+    assert.equal(paymentLinkForm.get('line_items[0][price]'), 'price_elus360test');
+    assert.equal(paymentLinkForm.get('metadata[paperclip_company_id]'), 'b98e1128-54df-42ce-ac38-823162af3741');
+    assert.equal(paymentLinkForm.get('metadata[product]'), 'elus360');
+    assert.equal(paymentLinkForm.get('metadata[provisioning_version]'), 'elus360-v1');
+    assert.equal(paymentLinkForm.get('metadata[prov_org]'), 'Wandora Perfil HTTP');
+    assert.equal(paymentLinkForm.get('subscription_data[metadata][prov_timezone]'), 'America/Sao_Paulo');
+    assert.equal(paymentLinkForm.get('client_reference_id'), null);
+    const paymentLinkAuditRaw = await readFile(join(dataDir, 'audit.jsonl'), 'utf8');
+    for (const pii of ['perfil.http@example.test', '11222333000181', 'Wandora Perfil HTTP LTDA', 'Responsavel HTTP', 'Praca da Se']) {
+      assert.equal(paymentLinkAuditRaw.includes(pii), false, `auditoria não pode conter ${pii}`);
+      assert.equal(JSON.stringify(paymentLinkBody).includes(pii), false, `resposta não pode conter ${pii}`);
+    }
+    const invalidPaymentLinkResponse = await fetch(`${base}/internal/v1/platform/actions/elus360-payment-link`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', companyProfile: { ...companyProfile, legalName: '' } }),
+    });
+    assert.equal(invalidPaymentLinkResponse.status, 400);
+    assert.equal((await invalidPaymentLinkResponse.json()).error, 'stripe-profile-invalid');
     const pluginOffResponse = await fetch(`${base}/internal/v1/platform/actions/company-plugin`, {
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
       body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: false }),
@@ -1003,6 +1044,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(toggleEvents.every((entry) => entry.activation.connectionId === ELUS_CONNECTION_ID), true);
     const auditAfter = await (await fetch(`${base}/internal/v1/platform/audit`, { headers: { authorization: `Bearer ${operator}` } })).json();
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.checkout.elus360'));
+    assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.payment-link.elus360'));
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.package'));
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.plugin' && entry.after.enabled === false));
     assert.ok(auditAfter.entries.some((entry) => entry.action === 'company.plugin' && entry.after.enabled === true));
@@ -1082,6 +1124,79 @@ test('checkout ELUS360 por empresa usa modo teste, client_reference_id e metadad
     () => createElus360CheckoutSession({
       secretKey: key, apiBase: 'https://stripe.test', priceId: 'price_elus360test', companyId,
       successUrl: 'https://control.wandora.test/ok', cancelUrl: 'https://control.wandora.test/cancel', fetchImpl: live,
+    }),
+    (error) => error.code === 'stripe-live-data-rejected',
+  );
+});
+
+test('link de pagamento ELUS360 por empresa usa modo teste, referencia da empresa e metadados do produto', async () => {
+  const key = 'sk_test_1234567890abcdef';
+  const companyId = 'b98e1128-54df-42ce-ac38-823162af3741';
+  const profile = {
+    organizationDisplayName: 'Wandora Link E2E',
+    entityType: 'pj',
+    legalName: 'Wandora Link E2E LTDA',
+    taxId: '11222333000181',
+    responsibleName: 'Responsavel Link',
+    contactEmail: 'link.e2e@example.test',
+    phone: '11999999999',
+    postalCode: '01001000',
+    addressLine1: 'Praca da Se',
+    addressNumber: '1',
+    district: 'Se',
+    city: 'Sao Paulo',
+    stateCode: 'SP',
+    timezone: 'America/Sao_Paulo',
+  };
+  let sentForm = null;
+  const mockFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v1/prices/price_elus360test') {
+      return jsonResponse({ id: 'price_elus360test', active: true, livemode: false, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_elus', name: 'ELUS360', livemode: false } });
+    }
+    if (path === '/v1/payment_links') {
+      sentForm = String(init.body);
+      return jsonResponse({ id: 'plink_test_abc123', livemode: false, active: true, url: 'https://buy.stripe.com/test_abc123' });
+    }
+    return jsonResponse({}, 404);
+  };
+  const link = await createElus360PaymentLink({
+    secretKey: key,
+    apiBase: 'https://stripe.test',
+    priceId: 'price_elus360test',
+    companyId,
+    provisioningProfile: profile,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(link.paymentLinkId, 'plink_test_abc123');
+  assert.equal(link.url, `https://buy.stripe.com/test_abc123?client_reference_id=${companyId}`);
+  assert.equal(link.testMode, true);
+  assert.equal(link.amountCents, 21900);
+  assert.equal(link.productName, 'ELUS360');
+  const params = new URLSearchParams(sentForm);
+  assert.equal(params.get('line_items[0][price]'), 'price_elus360test');
+  assert.equal(params.get('metadata[paperclip_company_id]'), companyId);
+  assert.equal(params.get('metadata[product]'), 'elus360');
+  assert.equal(params.get('subscription_data[metadata][paperclip_company_id]'), companyId);
+  assert.equal(params.get('subscription_data[metadata][product]'), 'elus360');
+  assert.equal(params.get('metadata[provisioning_version]'), 'elus360-v1');
+  assert.equal(params.get('metadata[prov_org]'), 'Wandora Link E2E');
+  assert.equal(params.get('subscription_data[metadata][prov_city]'), 'Sao Paulo');
+  assert.equal(params.get('client_reference_id'), null);
+
+  const live = async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/v1/prices/price_elus360test') {
+      return jsonResponse({ id: 'price_elus360test', active: true, livemode: false, unit_amount: 21900, currency: 'brl', recurring: { interval: 'month' }, product: { id: 'prod_elus', name: 'ELUS360', livemode: false } });
+    }
+    if (path === '/v1/payment_links') {
+      return jsonResponse({ id: 'plink_live_1', livemode: true, active: true, url: 'https://buy.stripe.com/live_link' });
+    }
+    return jsonResponse({}, 404);
+  };
+  await assert.rejects(
+    () => createElus360PaymentLink({
+      secretKey: key, apiBase: 'https://stripe.test', priceId: 'price_elus360test', companyId, fetchImpl: live,
     }),
     (error) => error.code === 'stripe-live-data-rejected',
   );

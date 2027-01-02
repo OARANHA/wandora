@@ -7,6 +7,8 @@ on:
       - 'integrations/paperclip/elus360-activation-v1/**'
       - 'infra/stacks/elus360-activation/**'
       - 'infra/stacks/core/compose.elus360-provisioning.yaml'
+      - 'infra/stacks/supabase/docker-compose.wandora.yml'
+      - 'apps/web/public/email/invite.html'
       - 'infra/stacks/traefik/dynamic/elus360-billing.yml'
       - '.github/workflows/elus360-plugin-ci.yml'
       - 'docs/decisions/0412-paperclip-elus360-company-plugin-v1.md'
@@ -17,6 +19,8 @@ on:
       - 'integrations/paperclip/elus360-activation-v1/**'
       - 'infra/stacks/elus360-activation/**'
       - 'infra/stacks/core/compose.elus360-provisioning.yaml'
+      - 'infra/stacks/supabase/docker-compose.wandora.yml'
+      - 'apps/web/public/email/invite.html'
       - 'infra/stacks/traefik/dynamic/elus360-billing.yml'
       - '.github/workflows/elus360-plugin-ci.yml'
   workflow_dispatch:
@@ -101,6 +105,13 @@ jobs:
           node --check integrations/paperclip/elus360-activation-v1/src/server.mjs
           node --check integrations/paperclip/elus360-activation-v1/scripts/process-event.mjs
           node --test integrations/paperclip/elus360-activation-v1/test/*.test.mjs
+
+      - name: Validate Portuguese invite email wiring
+        run: |
+          grep -q 'GOTRUE_MAILER_SUBJECTS_INVITE: "Seu acesso à Wandora"' infra/stacks/supabase/docker-compose.wandora.yml
+          grep -q 'GOTRUE_MAILER_TEMPLATES_INVITE: https://app.wandora.com.br/email/invite.html' infra/stacks/supabase/docker-compose.wandora.yml
+          grep -q '{{ .ConfirmationURL }}' apps/web/public/email/invite.html
+          ! grep -q "You've been invited" apps/web/public/email/invite.html
 
       - name: Validate activation stack boundaries
         env:

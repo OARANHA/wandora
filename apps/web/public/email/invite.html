@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Seu acesso à Wandora</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f5f2ea;color:#09090b;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f2ea;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:2px solid #09090b;border-radius:20px;padding:32px;">
+            <tr>
+              <td>
+                <div style="display:inline-block;background:#d2e823;border:2px solid #09090b;border-radius:999px;padding:6px 14px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;">Wandora</div>
+                <h1 style="margin:24px 0 12px;font-size:28px;line-height:1.15;color:#09090b;">Seu acesso à Wandora está pronto.</h1>
+                <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#333333;">
+                  Você foi convidado para acessar a Wandora. Clique no botão abaixo para confirmar seu convite e definir sua senha.
+                </p>
+                <p style="margin:0 0 24px;text-align:center;">
+                  <a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#09090b;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;border-radius:12px;padding:14px 24px;">
+                    Aceitar convite e definir senha
+                  </a>
+                </p>
+                <p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#555555;">
+                  Se o botão não abrir, copie e cole este endereço no navegador:<br />
+                  <a href="{{ .ConfirmationURL }}" style="color:#09090b;word-break:break-all;">{{ .ConfirmationURL }}</a>
+                </p>
+                <p style="margin:0;font-size:13px;line-height:1.6;color:#777777;">
+                  Se você não esperava este convite, ignore esta mensagem. Sua senha é definida por você e não é enviada por e-mail.
+                </p>
+              </td>
+            </tr>
+          </table>
+          <p style="margin:18px 0 0;font-size:12px;color:#777777;">Wandora · acesso de primeiro uso</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

@@ -181,43 +181,13 @@ function provisioningMetadata(profile, email) {
   return { entries, contactEmail };
 }
 
-export async function createElus360CheckoutSession({
-  secretKey,
-  apiBase = 'https://api.stripe.com',
-  priceId,
-  companyId,
-  customerEmail = null,
-  provisioningProfile = null,
-  successUrl,
-  cancelUrl,
-  fetchImpl = fetch,
-}) {
+async function loadElus360TestPriceContext({ secretKey, apiBase, priceId, fetchImpl }) {
   const key = assertStripeTestKey(secretKey);
   if (typeof priceId !== 'string' || !/^price_[A-Za-z0-9]{8,}$/.test(priceId)) {
     throw new StripeSourceError('stripe-price-missing', 'Preço de teste do ELUS360 não configurado.');
   }
-  if (typeof companyId !== 'string' || !UUID_RE.test(companyId)) {
-    throw new StripeSourceError('stripe-company-invalid', 'Empresa inválida para checkout.');
-  }
-  let email = typeof customerEmail === 'string' && customerEmail.trim()
-    ? customerEmail.trim().toLowerCase()
-    : null;
-  if (email !== null && (email.length > 320 || !EMAIL_RE.test(email))) {
-    throw new StripeSourceError('stripe-email-invalid', 'E-mail de cobrança inválido.');
-  }
-  const provisioning = provisioningMetadata(provisioningProfile, email);
-  if (provisioning && email === null) email = provisioning.contactEmail;
-  if (provisioning) {
-    email = provisioning.contactEmail;
-  }
-  for (const [label, value] of [['successUrl', successUrl], ['cancelUrl', cancelUrl]]) {
-    let url;
-    try { url = new URL(value); } catch { throw new StripeSourceError('stripe-url-invalid', `${label} inválida.`); }
-    if (url.protocol !== 'https:') throw new StripeSourceError('stripe-url-invalid', `${label} deve usar HTTPS.`);
-  }
   const base = String(apiBase).replace(/\/+$/, '');
   const authorization = `Basic ${Buffer.from(`${key}:`).toString('base64')}`;
-
   const price = await stripeRequest({
     fetchImpl, base, authorization, path: `/v1/prices/${encodeURIComponent(priceId)}?expand[]=product`,
   });
@@ -239,24 +209,63 @@ export async function createElus360CheckoutSession({
   if (typeof product.name !== 'string' || !/elus\s*360|elus360/i.test(product.name)) {
     throw new StripeSourceError('stripe-product-mismatch', 'O preço configurado não pertence ao produto ELUS360.');
   }
+  return { base, authorization, price, product };
+}
+
+function appendElus360ProductMetadata(params, companyId, provisioning) {
+  params.set('metadata[paperclip_company_id]', companyId);
+  params.set('metadata[product]', 'elus360');
+  params.set('subscription_data[metadata][paperclip_company_id]', companyId);
+  params.set('subscription_data[metadata][product]', 'elus360');
+  if (!provisioning) return;
+  params.set('metadata[provisioning_version]', 'elus360-v1');
+  params.set('subscription_data[metadata][provisioning_version]', 'elus360-v1');
+  for (const [key, value] of Object.entries(provisioning.entries)) {
+    params.set(`metadata[${key}]`, value);
+    params.set(`subscription_data[metadata][${key}]`, value);
+  }
+}
+
+export async function createElus360CheckoutSession({
+  secretKey,
+  apiBase = 'https://api.stripe.com',
+  priceId,
+  companyId,
+  customerEmail = null,
+  provisioningProfile = null,
+  successUrl,
+  cancelUrl,
+  fetchImpl = fetch,
+}) {
+  if (typeof companyId !== 'string' || !UUID_RE.test(companyId)) {
+    throw new StripeSourceError('stripe-company-invalid', 'Empresa inválida para checkout.');
+  }
+  let email = typeof customerEmail === 'string' && customerEmail.trim()
+    ? customerEmail.trim().toLowerCase()
+    : null;
+  if (email !== null && (email.length > 320 || !EMAIL_RE.test(email))) {
+    throw new StripeSourceError('stripe-email-invalid', 'E-mail de cobrança inválido.');
+  }
+  const provisioning = provisioningMetadata(provisioningProfile, email);
+  if (provisioning && email === null) email = provisioning.contactEmail;
+  if (provisioning) {
+    email = provisioning.contactEmail;
+  }
+  for (const [label, value] of [['successUrl', successUrl], ['cancelUrl', cancelUrl]]) {
+    let url;
+    try { url = new URL(value); } catch { throw new StripeSourceError('stripe-url-invalid', `${label} inválida.`); }
+    if (url.protocol !== 'https:') throw new StripeSourceError('stripe-url-invalid', `${label} deve usar HTTPS.`);
+  }
+  const { base, authorization, price, product } = await loadElus360TestPriceContext({
+    secretKey, apiBase, priceId, fetchImpl,
+  });
 
   const params = new URLSearchParams();
   params.set('mode', 'subscription');
   params.set('line_items[0][price]', priceId);
   params.set('line_items[0][quantity]', '1');
   params.set('client_reference_id', companyId);
-  params.set('metadata[paperclip_company_id]', companyId);
-  params.set('metadata[product]', 'elus360');
-  params.set('subscription_data[metadata][paperclip_company_id]', companyId);
-  params.set('subscription_data[metadata][product]', 'elus360');
-  if (provisioning) {
-    params.set('metadata[provisioning_version]', 'elus360-v1');
-    params.set('subscription_data[metadata][provisioning_version]', 'elus360-v1');
-    for (const [key, value] of Object.entries(provisioning.entries)) {
-      params.set(`metadata[${key}]`, value);
-      params.set(`subscription_data[metadata][${key}]`, value);
-    }
-  }
+  appendElus360ProductMetadata(params, companyId, provisioning);
   params.set('success_url', successUrl);
   params.set('cancel_url', cancelUrl);
   params.set('locale', 'pt-BR');
@@ -276,6 +285,61 @@ export async function createElus360CheckoutSession({
     sessionId: session.id,
     url: session.url,
     expiresAt: toIso(session.expires_at),
+    priceId,
+    productId: typeof product.id === 'string' ? product.id : null,
+    productName: product.name.trim(),
+    currency: typeof price.currency === 'string' ? price.currency.toLowerCase() : 'brl',
+    amountCents: price.unit_amount,
+    billingCycle: price.recurring.interval === 'year' ? 'annual' : 'monthly',
+    testMode: true,
+    companyId,
+  };
+}
+
+export async function createElus360PaymentLink({
+  secretKey,
+  apiBase = 'https://api.stripe.com',
+  priceId,
+  companyId,
+  customerEmail = null,
+  provisioningProfile = null,
+  fetchImpl = fetch,
+}) {
+  if (typeof companyId !== 'string' || !UUID_RE.test(companyId)) {
+    throw new StripeSourceError('stripe-company-invalid', 'Empresa inválida para checkout.');
+  }
+  let email = typeof customerEmail === 'string' && customerEmail.trim()
+    ? customerEmail.trim().toLowerCase()
+    : null;
+  if (email !== null && (email.length > 320 || !EMAIL_RE.test(email))) {
+    throw new StripeSourceError('stripe-email-invalid', 'E-mail de cobrança inválido.');
+  }
+  const provisioning = provisioningMetadata(provisioningProfile, email);
+  const { base, authorization, price, product } = await loadElus360TestPriceContext({
+    secretKey, apiBase, priceId, fetchImpl,
+  });
+
+  const params = new URLSearchParams();
+  params.set('line_items[0][price]', priceId);
+  params.set('line_items[0][quantity]', '1');
+  appendElus360ProductMetadata(params, companyId, provisioning);
+  params.set('after_completion[type]', 'hosted_confirmation');
+  params.set('after_completion[hosted_confirmation][custom_message]', 'Pagamento confirmado! Em instantes você receberá o convite de acesso da Wandora.');
+
+  const link = await stripeRequest({
+    fetchImpl, base, authorization, method: 'POST', path: '/v1/payment_links', formBody: params.toString(),
+  });
+  if (link.livemode !== false || typeof link.id !== 'string' || !link.id.startsWith('plink_')) {
+    throw new StripeSourceError('stripe-live-data-rejected', 'Link de pagamento fora do modo teste.');
+  }
+  if (typeof link.url !== 'string' || !/^https:\/\/buy\.stripe\.com\//.test(link.url)) {
+    throw new StripeSourceError('stripe-payment-link-invalid', 'Stripe não retornou URL de link de pagamento válida.');
+  }
+  const url = new URL(link.url);
+  url.searchParams.set('client_reference_id', companyId);
+  return {
+    paymentLinkId: link.id,
+    url: url.toString(),
     priceId,
     productId: typeof product.id === 'string' ? product.id : null,
     productName: product.name.trim(),

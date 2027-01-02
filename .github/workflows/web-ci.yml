@@ -61,6 +61,10 @@ jobs:
             if curl -fsS "$WEB_BASE_URL/healthz" >/dev/null; then break; fi
             sleep 1
           done
+          INVITE_TEMPLATE="$(curl -fsS "$WEB_BASE_URL/email/invite.html")"
+          grep -q 'Seu acesso à Wandora' <<<"$INVITE_TEMPLATE"
+          grep -q '{{ .ConfirmationURL }}' <<<"$INVITE_TEMPLATE"
+          echo "WANDORA_WEB_INVITE_TEMPLATE_STATIC_OK"
           SESSION_RESPONSE="$(curl -fsS \
             -H 'Authorization: Bearer ci-token' \
             -H 'Cookie: browser-session=must-not-cross' \
