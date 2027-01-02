@@ -10,7 +10,13 @@ import {
   type OwnerOnboardingWhatsappOptionId,
 } from '../ownerOnboarding';
 
-export function OwnerOnboardingWhatsappStep({ onBack }: { onBack: () => void }) {
+export function OwnerOnboardingWhatsappStep({
+  onBack,
+  onContinue,
+}: {
+  onBack: () => void;
+  onContinue: () => void;
+}) {
   const { activeOrganization, authFetch } = useAuth();
   const [selected, setSelected] = useState<OwnerOnboardingWhatsappOptionId | null>(null);
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
@@ -235,14 +241,17 @@ export function OwnerOnboardingWhatsappStep({ onBack }: { onBack: () => void }) 
         <div className="flex flex-col gap-1 sm:items-end">
           <button
             type="button"
-            disabled
-            className="inline-flex h-14 cursor-not-allowed items-center justify-center gap-2 rounded-2xl border-[2.5px] border-[#09090b] bg-[#d2e823] px-8 text-base font-black opacity-45"
+            disabled={view.state !== 'connected'}
+            onClick={onContinue}
+            className={`inline-flex h-14 items-center justify-center gap-2 rounded-2xl border-[2.5px] border-[#09090b] bg-[#d2e823] px-8 text-base font-black wandora-pop-sm wandora-press ${
+              view.state === 'connected' ? '' : 'cursor-not-allowed opacity-45'
+            }`}
           >
             Continuar <ArrowRight className="size-5" />
           </button>
           <span className="max-w-sm text-xs leading-5 text-[#09090b]/55">
             {view.state === 'connected'
-              ? 'A próxima etapa (catálogo e regras) ainda não está pronta.'
+              ? 'O WhatsApp está conectado. Você pode continuar para catálogo e regras.'
               : 'O WhatsApp ainda não está conectado. Esta etapa é obrigatória e fica pendente até a conexão real ser ligada.'}
           </span>
         </div>

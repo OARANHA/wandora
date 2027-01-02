@@ -1,0 +1,85 @@
+{
+  "adr": "0472",
+  "revision": 2,
+  "date": "2027-01-02",
+  "baseMain": "c68d07e91475e5fcf1ade1b99f2395c2e4dc446d",
+  "baseBranchHead": "ac34629fddda2ab4f6c883e66cb5fbce879228a6",
+  "branch": "feat/onboarding-catalogo-regras-aprovacao-v3",
+  "node": "v22.23.2",
+  "source": {
+    "officialMascotsByAranha": [
+      "d69ed0d0-2120-4803-afc7-3f52a40fca7e.png",
+      "00c907c1-f228-49f8-af32-96e39822a4aa.png",
+      "48f90319-0970-4836-bfe3-11be74ec4482.png",
+      "96520d51-ce93-4ae3-9152-92e211324c8d.png"
+    ],
+    "plant": "OARANHA/elus360-landing@feat/escritorio-3d-20261221 public/escritorio/index.html",
+    "mascotAnaWandora": {
+      "brand": "wandora",
+      "hairA": "#d9ff08",
+      "hairB": "#b4e800",
+      "ear": "#d4fa03",
+      "eyeMid": "#d9fa10",
+      "accent": "#e0f808",
+      "accent2": "#c0f000",
+      "shell": "#f7f5f0",
+      "visor": "#08090b",
+      "chestMark": "W",
+      "sampledOfficialColors": ["#e0f000", "#c0f000", "#d5fa07", "#d4fa03", "#e5fc41"]
+    },
+    "mascotFelixEscritorio": {
+      "brand": "elus",
+      "hairA": "#008ffe",
+      "hairB": "#a532fb",
+      "ear": "#008ffe",
+      "eyeMid": "#4fe4ff",
+      "accent": "#008ffe",
+      "accent2": "#a532fb",
+      "markGradient": ["#00e8f8", "#008ffe", "#d13dff"],
+      "shell": "#f7f5f0",
+      "visor": "#04060a",
+      "chestMark": "infinity",
+      "sampledOfficialColors": ["#0090f0", "#a030f0", "#0060e0", "#00e8f8", "#d13dff"]
+    }
+  },
+  "checks": {
+    "red_base_verify_owner_onboarding_v4": "exit 1 (ENOENT em AssistantCharacter.tsx)",
+    "green_verify-owner-onboarding-v1.mjs": "verify-owner-onboarding-v1: OK",
+    "green_verify-owner-onboarding-v2.mjs": "verify-owner-onboarding-v2: OK",
+    "green_verify-owner-onboarding-v3.mjs": "verify-owner-onboarding-v3: OK",
+    "green_verify-owner-onboarding-v4.mjs": "verify-owner-onboarding-v4: OK",
+    "green_typecheck": "npm run typecheck exit 0",
+    "green_build": "npm run build exit 0 (tsc + 25 verificadores + vite build)",
+    "git_diff_check": "exit 0"
+  },
+  "bundle": {
+    "asset": "dist/assets/index-LllmpCJz.js",
+    "sha256": "b0698c4ef6514dbb7b07bce695e0dcc913b5b916f806f4403a9072cd31277297",
+    "bytes": 678193,
+    "copyCounts": {
+      "assistant-character-": 1,
+      "owner-onboarding-assistant-identity": 1,
+      "Ana, assistente comercial digital": 1,
+      "Félix, assistente do escritório": 1,
+      "CONHEÇA A ANA.": 1,
+      "CATÁLOGO E REGRAS.": 1,
+      "PRIMEIRA APROVAÇÃO.": 1,
+      "Aprovar (simulado)": 1,
+      "Recusar (simulado)": 1,
+      "ELUS360 · ": 1,
+      "provedor": 0,
+      "Paperclip": 0,
+      "Mastra": 0,
+      "LLM": 0,
+      "plugin": 0,
+      "modelo": 0
+    }
+  },
+  "limits": [
+    "sem merge e sem deploy",
+    "sem escrita em banco, Core, Paperclip ou Stripe",
+    "sem rota nova de API, sem migracao e sem nginx",
+    "sem imagem externa, asset binario ou dependencia nova",
+    "variante felix disponivel no componente mas nao exibida no onboarding"
+  ]
+}
