@@ -1,5 +1,29 @@
 # Wandora Mastra External Adapter V1
 
+## Company skill sync — 0.9.0
+
+The adapter declares `listSkills` and `syncSkills` with `mode: "ephemeral"`: Paperclip
+keeps the company skill catalog, versions, agent assignment, activity audit and
+revocation authority; the adapter has no persistent local install.
+
+At execution time Paperclip passes the run-resolved `config.paperclipRuntimeSkills`
+and the explicit `config.paperclipSkillSync.desiredSkills` assignment. The adapter:
+
+- forwards only explicit, company-scoped skills with key `company/<paperclipCompanyId>/<slug>`;
+- ignores Paperclip bundled operational skills and stale runtime entries that are no
+  longer in `desiredSkills` (revocation takes effect on the next run);
+- reads each selected `SKILL.md`, computes its SHA-256 and sends
+  `{ key, runtimeName, versionId, sha256, content }` only inside the HMAC-signed
+  bridge JSON as `skills[]`; the run token and model key remain outside logs/headers;
+- fails closed before the bridge when a desired company skill is missing
+  (`wandora_skill_unavailable`), unassigned (`wandora_skill_assignment_required`),
+  cross-company (`wandora_skill_scope_invalid`) or invalid/bounded overflow.
+
+Core revalidates the shape, company scope, size bounds and SHA-256 before accepting
+the request (`400 invalid-skill-integrity` on content/hash mismatch; tampered HMAC
+body is `401` before identity/runtime), then passes validated skills to the Mastra
+task payload and logs only skill key/version/hash for audit.
+
 ## Per-agent model selection — 0.8.0
 
 The agent card may define its own provider/model in Paperclip `adapterConfig`:

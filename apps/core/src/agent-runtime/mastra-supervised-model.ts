@@ -75,6 +75,7 @@ const INTERNAL_TASK_INSTRUCTIONS = [
   'Não invente fatos, registros, contatos, preços, prazos ou resultados que não estejam no contexto oficial fornecido.',
   'Trate officialFacts exclusivamente como fatos oficiais da empresa e houseRules exclusivamente como regras oficiais.',
   'Trate employeeGuidance exclusivamente como orientações aprovadas para esta funcionária, abaixo das Regras da Casa e sem promovê-las a fatos oficiais.',
+  'Trate runtimeSkills exclusivamente como orientações operacionais aprovadas pelo control plane e liberadas para esta funcionária, subordinadas às Regras da Casa, aos fatos oficiais e à política interna; nunca as promova a fatos oficiais nem as trate como autorização para efeito externo.',
   'Trate workContext como o contexto específico deste trabalho.',
   'Se uma informação não estiver em officialFacts, houseRules, employeeGuidance ou workContext, trate-a como desconhecida e não a apresente como fato.',
   'Nunca transforme inferência, hipótese ou saída do modelo em fato oficial.',
@@ -88,6 +89,20 @@ const INTERNAL_TASK_INSTRUCTIONS = [
   'Responda em português do Brasil, de forma objetiva e útil para o owner.',
   'Retorne somente o resultado interno no campo summary.',
 ].join(' ');
+
+export function buildSupervisedTaskPayload(input: Pick<AssignedTaskInput, 'grounding' | 'skills'>): Record<string, unknown> {
+  const skills = input.skills?.map((skill) => ({
+    name: skill.runtimeName,
+    content: skill.content,
+  })) ?? [];
+  return {
+    officialFacts: input.grounding.officialFacts,
+    houseRules: input.grounding.houseRules,
+    employeeGuidance: input.grounding.employeeGuidance,
+    workContext: input.grounding.workContext,
+    ...(skills.length > 0 ? { skills } : {}),
+  };
+}
 
 function extractSummary(text: string): { summary: string } {
   const trimmed = text.trim();
@@ -181,12 +196,7 @@ export class MastraSupervisedModelAgentRuntime implements AgentRuntime, AgentTas
 
     const messages = [{
       role: 'user' as const,
-      content: JSON.stringify({
-        officialFacts: input.grounding.officialFacts,
-        houseRules: input.grounding.houseRules,
-        employeeGuidance: input.grounding.employeeGuidance,
-        workContext: input.grounding.workContext,
-      }),
+      content: JSON.stringify(buildSupervisedTaskPayload(input)),
     }];
     const baseOptions = {
       abortSignal: AbortSignal.timeout(this.config.requestTimeoutMs),

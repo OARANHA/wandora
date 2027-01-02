@@ -130,6 +130,38 @@ test('active exact binding reaches AgentTaskRuntime without provider identifiers
 });
 
 
+test('validated company skills reach AgentTaskRuntime without provider identifiers', async () => {
+  await resetFixture('active');
+  let received: AssignedTaskInput | undefined;
+  const skill = {
+    key: `company/${COMPANY}/conversa-whatsapp`,
+    runtimeName: 'conversa-whatsapp',
+    versionId: '77777777-7777-4777-8777-777777777777',
+    sha256: 'b'.repeat(64),
+    content: '# Conversa\nRascunho supervisionado.',
+  };
+  const service = new PaperclipExecutionService(runtimePool, {
+    executeAssignedTask: async (input) => {
+      received = input;
+      return { model: 'wandora-supervised-v1', summary: 'Skill materializada', usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 0 } };
+    },
+  }, emptyGroundingProjection);
+
+  const result = await service.execute({
+    identity: { paperclipAgentId: AGENT, paperclipCompanyId: COMPANY, catalogKey: 'ana-commercial-v1' },
+    runToken: 'synthetic-run-token',
+    paperclipRunId: RUN,
+    task: { title: 'Usar skill', description: 'Preparar rascunho.' },
+    skills: [skill],
+  });
+
+  assert.equal(result.summary, 'Skill materializada');
+  assert.deepEqual(received?.skills, [skill]);
+  assert.equal(JSON.stringify(received).includes(AGENT), false);
+  assert.equal(JSON.stringify(received).includes(RUN), false);
+});
+
+
 test('Wandora work correlation is verified and result is committed without entering AgentTaskRuntime input', async () => {
   await resetFixture('active');
   const WORK = '76000000-0000-4000-8000-0000000000a1';

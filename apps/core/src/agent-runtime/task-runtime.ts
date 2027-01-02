@@ -33,6 +33,14 @@ export type RuntimeGroundingProjection = RuntimeOrganizationGroundingProjection 
   employeeGuidance: RuntimeEmployeeGuidance[];
 };
 
+export type RuntimeSkillInstruction = {
+  key: string;
+  runtimeName: string;
+  versionId: string | null;
+  sha256: string;
+  content: string;
+};
+
 export type RuntimeReadTool = {
   name: string;
   title: string;
@@ -54,6 +62,8 @@ export type AssignedTaskInput = {
   task: AssignedTask;
   grounding: RuntimeGroundingProjection;
   readTools?: RuntimeReadTool[];
+  /** Skills released by the Paperclip control plane and validated by the execution bridge. */
+  skills?: RuntimeSkillInstruction[];
   /**
    * Transient per-execution model API key resolved by Paperclip from company secret custody.
    * Never persist, log or include in returned usage/telemetry.
