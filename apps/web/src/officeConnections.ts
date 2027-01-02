@@ -1,4 +1,4 @@
-export type OfficeConnectionState = 'connected' | 'not-configured' | 'simulated';
+export type OfficeConnectionState = 'connected' | 'not-configured' | 'simulated' | 'unavailable';
 
 export type OfficeConnectionCard = {
   state: OfficeConnectionState;
@@ -20,6 +20,7 @@ const CONNECTION_STATES = new Set<OfficeConnectionState>([
   'connected',
   'not-configured',
   'simulated',
+  'unavailable',
 ]);
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;

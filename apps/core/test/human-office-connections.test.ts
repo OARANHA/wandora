@@ -103,3 +103,24 @@ test('office connections fails closed for inactive membership and foreign compan
   );
   assert.equal(otherQueries.length, 0);
 });
+
+test('office connections uses live WhatsApp state only from the real provider callback', async () => {
+  const cases: Array<{ provider: () => Promise<'connected' | 'unavailable' | null>; expected: string }> = [
+    { provider: async () => 'connected', expected: 'connected' },
+    { provider: async () => 'unavailable', expected: 'unavailable' },
+    { provider: async () => null, expected: 'simulated' },
+    { provider: async () => { throw new Error('provider down'); }, expected: 'unavailable' },
+  ];
+  for (const entry of cases) {
+    const queries: QueryRecord[] = [];
+    const service = new HumanOfficeConnectionsReadService(
+      fakePool({ role: 'owner', queries }),
+      humanRead('owner'),
+      true,
+      entry.provider,
+    );
+    const snapshot = await service.getOfficeConnections('Bearer fixture', ORG);
+    assert.equal(snapshot.whatsapp.state, entry.expected);
+    assert.equal(queries.some((query) => /\b(INSERT|UPDATE|DELETE)\b/i.test(query.text)), false);
+  }
+});

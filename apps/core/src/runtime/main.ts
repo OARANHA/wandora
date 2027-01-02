@@ -29,6 +29,11 @@ import { HumanGroundingService } from '../supervision/human-grounding.js';
 import { HumanSupervisionReadService } from '../supervision/human-read.js';
 import { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
 import { HumanOfficeConnectionsReadService } from '../supervision/human-office-connections.js';
+import {
+  OfficeWhatsappConnectionService,
+  PostgresOfficeWhatsappStore,
+} from '../supervision/human-office-whatsapp.js';
+import { Elus360WhatsappProvider } from '../elus360-whatsapp/client.js';
 import { OwnerConsoleElus360FileProjection, ownerConsoleElus360StateFileFromEnv } from '../supervision/owner-console-plan.js';
 import { createOwnerConsoleServicesProjectionFromEnv } from '../supervision/owner-console-services.js';
 import { HumanSendProposalService } from '../supervision/human-send-proposal.js';
@@ -245,8 +250,29 @@ const ownerWhatsappSimulated = (() => {
     return false;
   }
 })();
+const elus360WhatsappProvider = config.elus360Whatsapp
+  ? new Elus360WhatsappProvider({
+      tokenDirectory: config.elus360Whatsapp.tokenDirectory,
+      baseUrl: config.elus360Whatsapp.baseUrl,
+      timeoutMs: config.elus360Whatsapp.timeoutMs,
+    })
+  : undefined;
+const humanOfficeWhatsappService = pool && humanReadService
+  ? new OfficeWhatsappConnectionService(
+      humanReadService,
+      new PostgresOfficeWhatsappStore(pool),
+      elus360WhatsappProvider,
+    )
+  : undefined;
 const humanOfficeConnectionsService = pool && humanReadService
-  ? new HumanOfficeConnectionsReadService(pool, humanReadService, ownerWhatsappSimulated)
+  ? new HumanOfficeConnectionsReadService(
+      pool,
+      humanReadService,
+      ownerWhatsappSimulated,
+      humanOfficeWhatsappService
+        ? (organizationId) => humanOfficeWhatsappService.getOfficeState(organizationId)
+        : undefined,
+    )
   : undefined;
 
 const handleHumanSupervision = humanReadService
@@ -265,6 +291,7 @@ const handleHumanSupervision = humanReadService
       paperclipApprovalService,
       humanOwnerConsoleService,
       humanOfficeConnectionsService,
+      humanOfficeWhatsappService,
     )
   : undefined;
 

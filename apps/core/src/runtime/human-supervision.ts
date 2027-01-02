@@ -42,6 +42,11 @@ import {
 } from '../supervision/paperclip-approvals.js';
 import type { HumanOwnerConsoleReadService } from '../supervision/human-owner-console.js';
 import type { HumanOfficeConnectionsReadService } from '../supervision/human-office-connections.js';
+import {
+  OfficeWhatsappServiceError,
+  parseOfficeWhatsappStartRequest,
+  type OfficeWhatsappConnectionService,
+} from '../supervision/human-office-whatsapp.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONFIRMATION_VERSION_RE = /^sha256:[0-9a-f]{64}$/;
@@ -54,6 +59,10 @@ const DIGITAL_EMPLOYEES_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-e
 const STARTER_WORKFORCE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/starter-workforce$/;
 const OWNER_CONSOLE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/owner-console$/;
 const OFFICE_CONNECTIONS_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/office-connections$/;
+const OFFICE_WHATSAPP_STATUS_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/office-connections\/whatsapp\/status$/;
+const OFFICE_WHATSAPP_CONNECT_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/office-connections\/whatsapp\/connect$/;
+const OFFICE_WHATSAPP_QR_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/office-connections\/whatsapp\/qr$/;
+const OFFICE_WHATSAPP_REVOKE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/office-connections\/whatsapp\/revoke$/;
 const DIGITAL_EMPLOYEE_ACTIVATE_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/activate$/;
 const DIGITAL_EMPLOYEE_WORK_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/work$/;
 const DIGITAL_EMPLOYEE_DEVELOPMENT_PATH_RE = /^\/api\/v1\/organizations\/([^/]+)\/digital-employees\/([^/]+)\/development$/;
@@ -130,6 +139,13 @@ export function isHumanDigitalEmployeeDevelopmentMutationPath(pathname: string):
     if (match && match.slice(1).every((value) => Boolean(value && UUID_RE.test(value)))) return true;
   }
   return false;
+}
+
+export function isHumanOfficeWhatsappMutationPath(pathname: string, method: string | undefined): boolean {
+  return method === 'POST' && (
+    OFFICE_WHATSAPP_CONNECT_PATH_RE.test(pathname)
+    || OFFICE_WHATSAPP_REVOKE_PATH_RE.test(pathname)
+  );
 }
 
 export function isHumanCompanyProfileMutationPath(pathname: string, method: string | undefined): boolean {
@@ -361,6 +377,7 @@ export function createHumanSupervisionHandler(
   paperclipApprovalService?: PaperclipApprovalService,
   ownerConsoleService?: HumanOwnerConsoleReadService,
   officeConnectionsService?: HumanOfficeConnectionsReadService,
+  officeWhatsappService?: OfficeWhatsappConnectionService,
 ) {
   return async (request: HumanSupervisionRequest): Promise<HumanSupervisionResponse> => {
     try {
@@ -797,6 +814,83 @@ export function createHumanSupervisionHandler(
         return { status: 200, body: snapshot };
       }
 
+      const whatsappStatusMatch = OFFICE_WHATSAPP_STATUS_PATH_RE.exec(request.pathname);
+      const whatsappStatusOrganizationId = whatsappStatusMatch?.[1];
+      if (whatsappStatusOrganizationId) {
+        if (!UUID_RE.test(whatsappStatusOrganizationId)) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.method !== 'GET') {
+          return { status: 405, body: { error: 'method-not-allowed' } };
+        }
+        if (!officeWhatsappService) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        const view = await officeWhatsappService.getStatus(
+          request.authorization,
+          whatsappStatusOrganizationId,
+        );
+        return { status: 200, body: view as unknown as Record<string, unknown> };
+      }
+
+      const whatsappConnectMatch = OFFICE_WHATSAPP_CONNECT_PATH_RE.exec(request.pathname);
+      const whatsappConnectOrganizationId = whatsappConnectMatch?.[1];
+      if (whatsappConnectOrganizationId) {
+        if (!UUID_RE.test(whatsappConnectOrganizationId)) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.method !== 'POST') {
+          return { status: 405, body: { error: 'method-not-allowed' } };
+        }
+        if (!officeWhatsappService) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        const view = await officeWhatsappService.start(
+          request.authorization,
+          whatsappConnectOrganizationId,
+          parseOfficeWhatsappStartRequest(request.rawBody),
+        );
+        return { status: 200, body: view as unknown as Record<string, unknown> };
+      }
+
+      const whatsappQrMatch = OFFICE_WHATSAPP_QR_PATH_RE.exec(request.pathname);
+      const whatsappQrOrganizationId = whatsappQrMatch?.[1];
+      if (whatsappQrOrganizationId) {
+        if (!UUID_RE.test(whatsappQrOrganizationId)) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.method !== 'GET') {
+          return { status: 405, body: { error: 'method-not-allowed' } };
+        }
+        if (!officeWhatsappService) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        const result = await officeWhatsappService.qrImage(
+          request.authorization,
+          whatsappQrOrganizationId,
+        );
+        return { status: 200, body: result };
+      }
+
+      const whatsappRevokeMatch = OFFICE_WHATSAPP_REVOKE_PATH_RE.exec(request.pathname);
+      const whatsappRevokeOrganizationId = whatsappRevokeMatch?.[1];
+      if (whatsappRevokeOrganizationId) {
+        if (!UUID_RE.test(whatsappRevokeOrganizationId)) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        if (request.method !== 'POST') {
+          return { status: 405, body: { error: 'method-not-allowed' } };
+        }
+        if (!officeWhatsappService) {
+          return { status: 404, body: { error: 'not-found' } };
+        }
+        const result = await officeWhatsappService.revoke(
+          request.authorization,
+          whatsappRevokeOrganizationId,
+        );
+        return { status: 200, body: result };
+      }
+
       const digitalEmployeesMatch = DIGITAL_EMPLOYEES_PATH_RE.exec(request.pathname);
       const digitalEmployeesOrganizationId = digitalEmployeesMatch?.[1];
       if (digitalEmployeesOrganizationId) {
@@ -913,6 +1007,25 @@ export function createHumanSupervisionHandler(
       if (error instanceof CompanyRegistryLookupError) {
         if (error.code === 'invalid-input') return { status: 400, body: { error: 'invalid-lookup-input' } };
         return { status: 503, body: { error: 'company-registry-provider-unavailable' } };
+      }
+      if (error instanceof OfficeWhatsappServiceError) {
+        if (error.code === 'forbidden') return { status: 403, body: { error: 'forbidden' } };
+        if (error.code === 'invalid-request') {
+          return { status: 400, body: { error: 'invalid-whatsapp-request' } };
+        }
+        if (error.code === 'risk-not-acknowledged') {
+          return { status: 400, body: { error: 'whatsapp-risk-not-acknowledged' } };
+        }
+        if (error.code === 'not-configured') {
+          return { status: 503, body: { error: 'whatsapp-not-configured' } };
+        }
+        if (error.code === 'qr-not-ready') {
+          return { status: 409, body: { error: 'whatsapp-qr-not-ready' } };
+        }
+        if (error.code === 'credential-unavailable' || error.code === 'store-unavailable') {
+          return { status: 503, body: { error: 'whatsapp-connection-unavailable' } };
+        }
+        return { status: 503, body: { error: 'whatsapp-provider-unavailable' } };
       }
       if (error instanceof HumanCompanyProfileError) {
         if (error.code === 'invalid-profile') return { status: 400, body: { error: 'invalid-company-profile' } };

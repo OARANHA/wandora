@@ -308,8 +308,9 @@ const requiredPlainCopy = {
     'precisa ser conferido com segurança.',
   ],
   'OfficePage.tsx': [
-    'O fluxo deste vínculo já está desenhado e testado em modo simulado, sem envio real.',
-    'conexão real com o WhatsApp',
+    'A conexão real pelo QR Code é feita no primeiro acesso, passo 3',
+    'precisa da confirmação do WhatsApp para gravar o vínculo',
+    'Nesta tela nada é enviado.',
   ],
   'WorkPage.tsx': [
     'Somente o dono ou administrador pode enviar respostas nesta versão.',

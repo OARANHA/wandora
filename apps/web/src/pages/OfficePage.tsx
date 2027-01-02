@@ -22,12 +22,14 @@ const stateLabel: Record<OfficeConnectionState, string> = {
   connected: 'Conectado',
   'not-configured': 'Não configurado',
   simulated: 'Simulado',
+  unavailable: 'Não confirmado agora',
 };
 
 const stateTone: Record<OfficeConnectionState, string> = {
   connected: 'bg-[#d2e823]',
   'not-configured': 'bg-white',
   simulated: 'bg-[#fdd030]',
+  unavailable: 'bg-[#f8f4e8]',
 };
 
 function StateBadge({ state }: { state: OfficeConnectionState }) {
@@ -37,7 +39,7 @@ function StateBadge({ state }: { state: OfficeConnectionState }) {
     >
       {state === 'connected' ? <CheckCircle2 className="size-3.5" /> : null}
       {state === 'simulated' ? <Sparkles className="size-3.5" /> : null}
-      {state === 'not-configured' ? <AlertTriangle className="size-3.5" /> : null}
+      {state === 'not-configured' || state === 'unavailable' ? <AlertTriangle className="size-3.5" /> : null}
       {stateLabel[state]}
     </span>
   );
@@ -87,6 +89,9 @@ function whatsappStateCopy(state: OfficeConnectionState): string {
   }
   if (state === 'simulated') {
     return 'Modo simulado: o fluxo de vínculo existe só para teste. Nenhum número real está vinculado e nenhuma mensagem é enviada de verdade.';
+  }
+  if (state === 'unavailable') {
+    return 'Não confirmado agora: não foi possível falar com a conexão do WhatsApp. Nada foi presumido e nenhuma mensagem é enviada por esta tela.';
   }
   return 'Ainda não configurado: nenhum número real está vinculado e nenhuma mensagem é enviada de verdade. O canal dedicado do dono ainda não foi ligado neste ambiente.';
 }
@@ -204,7 +209,7 @@ export function OfficePage() {
               <li>Você pode revogar o vínculo quando quiser.</li>
             </ol>
             <p className="m-0 mt-3 text-[11px] leading-5 text-[#09090b]/45">
-              O fluxo deste vínculo já está desenhado e testado em modo simulado, sem envio real. O botão para gerar o código e a conexão real com o WhatsApp entram nas próximas etapas; nesta tela nada é enviado.
+              A conexão real pelo QR Code é feita no primeiro acesso, passo 3, e precisa da confirmação do WhatsApp para gravar o vínculo. Nesta tela nada é enviado.
             </p>
           </div>
           <Link

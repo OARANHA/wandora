@@ -195,7 +195,9 @@ for (const required of [
 ]) {
   assert(pageSource.includes(required), `v3_page_step_flow_missing:${required}`);
 }
-assert(whatsappSource.includes('disabled={view.state !== \'connected\'}'), 'v3_whatsapp_continue_must_require_connection');
+assert(whatsappSource.includes('disabled={!connection.continueEnabled}'), 'v3_whatsapp_continue_must_require_connection');
+assert(whatsappSource.includes('if (!connection.continueEnabled) return;'), 'v3_whatsapp_continue_must_guard_click');
+assert(whatsappSource.includes('buildOwnerOnboardingWhatsappConnectionView'), 'v3_whatsapp_must_use_connection_view');
 assert(whatsappSource.includes('O WhatsApp está conectado. Você pode continuar para catálogo e regras.'), 'v3_whatsapp_connected_continue_copy');
 assert(!whatsappSource.includes('A próxima etapa (catálogo e regras) ainda não está pronta.'), 'v3_whatsapp_stale_next_step_copy');
 assert(whatsappSource.includes('obrigatória') && whatsappSource.includes('fica pendente'), 'v3_whatsapp_remains_mandatory');

@@ -11,6 +11,7 @@
 
 import type { CompanyProfileRead } from './ownerScreenReads';
 import type { OfficeConnectionsData } from './officeConnections';
+import type { OfficeWhatsappState, OfficeWhatsappStatus } from './officeWhatsapp';
 
 export type OwnerOnboardingStepKey =
   | 'boas-vindas'
@@ -399,6 +400,87 @@ export function buildOwnerOnboardingWhatsappView(
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Passo 3 — Conexão real do WhatsApp (status confirmado pelo servidor)
+// ---------------------------------------------------------------------------
+
+export type OwnerOnboardingWhatsappConnectionView = {
+  state: OfficeWhatsappState;
+  stateLabel: string;
+  statusCopy: string;
+  continueEnabled: boolean;
+  canStartQr: boolean;
+  qrAvailable: boolean;
+  bindingLabel: string | null;
+  showDisconnect: boolean;
+};
+
+const CONNECTION_STATE_LABEL: Record<OfficeWhatsappState, string> = {
+  connected: 'Conectado',
+  pending: 'Aguardando leitura do QR',
+  'not-started': 'Ainda não iniciado',
+  disconnected: 'Desconectado',
+  'not-configured': 'Não configurado',
+  unavailable: 'Não confirmado agora',
+};
+
+const CONNECTION_STATUS_COPY: Record<OfficeWhatsappState, string> = {
+  connected: 'O WhatsApp está conectado e o vínculo foi confirmado. Nenhuma mensagem é enviada por esta tela.',
+  pending: 'O código QR está pronto para ser lido com o WhatsApp do celular. O passo continua pendente até a conexão ser confirmada.',
+  'not-started': 'A conexão real ainda não foi iniciada. Nada foi conectado e nada será simulado.',
+  disconnected: 'O WhatsApp não está conectado agora. O vínculo foi encerrado e o passo volta a ficar pendente até uma nova conexão ser confirmada.',
+  'not-configured': 'A conexão real pelo QR ainda não está disponível neste ambiente. Nenhum número foi vinculado e nada será simulado.',
+  unavailable: 'Não foi possível confirmar com o WhatsApp agora. Nada foi conectado e o passo continua bloqueado.',
+};
+
+function formatBindingDate(iso: string): string {
+  const parsed = new Date(iso);
+  if (!Number.isFinite(parsed.getTime())) return 'horário não informado';
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: 'America/Sao_Paulo',
+    }).format(parsed);
+  } catch {
+    return iso;
+  }
+}
+
+export function buildOwnerOnboardingWhatsappConnectionView(
+  status: OfficeWhatsappStatus | null,
+): OwnerOnboardingWhatsappConnectionView {
+  const safeStatus = status && (status.state !== 'connected' || status.binding !== null)
+    ? status
+    : null;
+  if (!safeStatus) {
+    return {
+      state: 'unavailable',
+      stateLabel: CONNECTION_STATE_LABEL.unavailable,
+      statusCopy: CONNECTION_STATUS_COPY.unavailable,
+      continueEnabled: false,
+      canStartQr: false,
+      qrAvailable: false,
+      bindingLabel: null,
+      showDisconnect: false,
+    };
+  }
+  const connected = safeStatus.state === 'connected' && safeStatus.binding !== null;
+  return {
+    state: safeStatus.state,
+    stateLabel: CONNECTION_STATE_LABEL[safeStatus.state],
+    statusCopy: CONNECTION_STATUS_COPY[safeStatus.state],
+    continueEnabled: connected,
+    canStartQr: safeStatus.realAvailable
+      && (safeStatus.state === 'not-started' || safeStatus.state === 'disconnected' || safeStatus.state === 'pending'),
+    qrAvailable: safeStatus.state === 'pending' && safeStatus.qrAvailable,
+    bindingLabel: connected && safeStatus.binding
+      ? `Conectado em ${formatBindingDate(safeStatus.binding.connectedAt)}`
+      : null,
+    showDisconnect: connected,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Passo 4 — Catálogo e regras (leitura real + rascunho local honesto)
