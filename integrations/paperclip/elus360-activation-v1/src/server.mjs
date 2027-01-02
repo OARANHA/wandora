@@ -56,6 +56,7 @@ export function createActivationHttpServer(options) {
         mode: 'stripe-test-only',
         inviteConfigured: Boolean(options.inviteClient),
         provisioningConfigured: Boolean(options.provisioningClient),
+        modelCredentialCopyConfigured: Boolean(options.modelSourceKey),
         durableState: Boolean(options.stateStore?.durable),
       });
       return;
@@ -106,6 +107,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     inviteClient,
     stateStore,
     ...(provisioningClient ? { provisioningClient } : {}),
+    ...(config.modelSourceKey ? { modelSourceKey: config.modelSourceKey } : {}),
   });
   server.listen(config.port, config.host, () => {
     process.stdout.write(`elus360-activation listening on http://${config.host}:${config.port}\n`);
