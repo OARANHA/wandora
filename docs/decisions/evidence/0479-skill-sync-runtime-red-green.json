@@ -1,0 +1,112 @@
+{
+  "observedAt": "2027-01-02",
+  "status": "Em revisão — código e testes locais; sem merge e sem deploy",
+  "paperclipLive": {
+    "version": "v2026.1221.0",
+    "commit": "f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7",
+    "healthStatus": 200,
+    "builtInCatalogEntries": 17,
+    "ana": {
+      "agentId": "96aa56f8-2b85-4585-92ce-540d5e890daf",
+      "companyId": "b98e1128-54df-42ce-ac38-823162af3741",
+      "adapterType": "wandora_mastra",
+      "status": "idle",
+      "desiredSkills": [
+        "company/b98e1128-54df-42ce-ac38-823162af3741/conversa-whatsapp",
+        "company/b98e1128-54df-42ce-ac38-823162af3741/calculadora-falta-clinica",
+        "company/b98e1128-54df-42ce-ac38-823162af3741/rascunho-abordagem-venda"
+      ],
+      "skillsEndpoint": {
+        "status": 200,
+        "supported": false,
+        "mode": "unsupported",
+        "entries": 0,
+        "warning": "This adapter does not implement skill sync yet."
+      }
+    },
+    "readOnly": true,
+    "mutations": 0
+  },
+  "paperclipSourceChecked": {
+    "commit": "f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7",
+    "findings": [
+      "ServerAdapterModule supports listSkills/syncSkills",
+      "execution configuration resolves desiredSkills into ctx.config.paperclipRuntimeSkills and explicit ctx.config.paperclipSkillSync.desiredSkills",
+      "Paperclip remains catalog/version/assignment/activity-audit/revocation authority"
+    ]
+  },
+  "localVerification": {
+    "node": "v22.23.2",
+    "adapterContractTests": {
+      "command": "node --test test/*.test.mjs (integrations/paperclip/adapters/wandora-mastra-v1)",
+      "summary": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "newSkillTests": [
+        "declares truthful ephemeral skill sync for company skills",
+        "execute forwards only released company skills in the signed bridge body",
+        "execute fails closed when a desired skill is missing instead of silently dropping it",
+        "execute rejects cross-company and unassigned runtime skill entries before the bridge"
+      ]
+    },
+    "coreTargetedTests": {
+      "command": "npm run typecheck && npm run build && node --import tsx --test --test-concurrency=1 test/paperclip-execution-bridge.test.ts test/mastra-supervised-skills.test.ts test/mastra-supervised-model.test.ts",
+      "summary": {
+        "tests": 20,
+        "pass": 20,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "files": [
+        "apps/core/test/paperclip-execution-bridge.test.ts",
+        "apps/core/test/mastra-supervised-skills.test.ts",
+        "apps/core/test/mastra-supervised-model.test.ts"
+      ]
+    },
+    "dbIntegrationSuite": {
+      "executedLocally": false,
+      "reason": "host sem Docker/PostgreSQL; o caso de serviço foi adicionado a apps/core/test/paperclip-execution-service.integration.test.ts e roda no verifier do CI Core"
+    },
+    "localEndToEnd": {
+      "released": {
+        "exitCode": 0,
+        "keys": [
+          "company/55555555-5555-4555-8555-555555555555/conversa-whatsapp"
+        ],
+        "summary": "applied"
+      },
+      "revoked": {
+        "exitCode": 0,
+        "skillsPresent": false
+      },
+      "tamperedHmac": {
+        "refused": true,
+        "serviceCallsUnchanged": true
+      },
+      "tamperedHash": {
+        "refused": true,
+        "serviceCallsUnchanged": true
+      }
+    },
+    "adapterArtifactFiles": [
+      "package/README.md",
+      "package/compatibility.json",
+      "package/index.mjs",
+      "package/package.json"
+    ],
+    "gitDiffCheck": "clean"
+  },
+  "limits": {
+    "merge": false,
+    "deploy": false,
+    "productionAdapterRemains": "wandora_mastra@0.8.0",
+    "noSpend": true,
+    "noSend": true,
+    "noPriceOrAiGovernanceChange": true
+  }
+}

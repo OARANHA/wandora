@@ -18,5 +18,9 @@
     "fastReadWorkId": null
   },
   "executionModelCredential": "per-run WANDORA_MODEL_API_KEY resolved by Paperclip from company secret_ref custody",
-  "perAgentModelSelection": "adapterConfig.model {providerId, modelId}; allow-listed by Core; key remains per-run secret_ref custody"
+  "perAgentModelSelection": "adapterConfig.model {providerId, modelId}; allow-listed by Core; key remains per-run secret_ref custody",
+  "skillSync": "ephemeral-v1",
+  "skillSyncTransport": "Paperclip paperclipRuntimeSkills + paperclipSkillSync.desiredSkills -> HMAC-signed bridge body skills[] -> Core parser/service -> Mastra task payload",
+  "skillSyncScope": "explicit company/<paperclipCompanyId>/<slug> only; stale/revoked entries omitted; missing or tampered skill fails closed",
+  "skillSyncAudit": "Paperclip agent.skills_synced activity remains release authority; Core logs executionId/organizationId/employeeId/skill key+version+sha256 without content"
 }

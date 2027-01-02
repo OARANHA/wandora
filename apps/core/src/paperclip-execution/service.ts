@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { EmployeeDevelopmentProjection } from '../agent-runtime/employee-development.js';
 import type { OrganizationGroundingProjection } from '../agent-runtime/organization-grounding.js';
-import type { AgentTaskRuntime, AssignedTask, NormalizedExecutionUsage, RuntimeReadTool } from '../agent-runtime/task-runtime.js';
+import type { AgentTaskRuntime, AssignedTask, NormalizedExecutionUsage, RuntimeReadTool, RuntimeSkillInstruction } from '../agent-runtime/task-runtime.js';
 import type { ModelSelectionInput } from '../agent-runtime/model-catalog.js';
 import { paperclipManagedAgentRef } from '../organization-adapter/paperclip-provider.js';
 import type { PaperclipRunIdentity } from './paperclip-run-identity.js';
@@ -114,6 +114,7 @@ export class PaperclipExecutionService {
     task: AssignedTask;
     modelApiKey?: string;
     model?: ModelSelectionInput;
+    skills?: RuntimeSkillInstruction[];
   }): Promise<{ executionId: string; model: string; summary: string; usage: NormalizedExecutionUsage }> {
     const { organizationId, employee } = await this.resolveExecutionBinding(input.identity);
 
@@ -184,6 +185,7 @@ export class PaperclipExecutionService {
         task: input.task,
         grounding,
         ...(readTools.length > 0 ? { readTools } : {}),
+        ...(input.skills?.length ? { skills: input.skills } : {}),
         ...(input.modelApiKey ? { modelApiKey: input.modelApiKey } : {}),
         ...(input.model ? { model: input.model } : {}),
       });
@@ -247,6 +249,20 @@ export class PaperclipExecutionService {
           message: error instanceof Error ? error.message : 'unknown',
         }));
       });
+    }
+
+    if (input.skills?.length) {
+      console.log(JSON.stringify({
+        event: 'wandora.paperclip.skills-applied',
+        executionId,
+        organizationId,
+        employeeId: employee.employee_id,
+        skills: input.skills.map((skill) => ({
+          key: skill.key,
+          versionId: skill.versionId,
+          sha256: skill.sha256,
+        })),
+      }));
     }
 
     return { executionId, model: result.model, summary: result.summary, usage: result.usage };

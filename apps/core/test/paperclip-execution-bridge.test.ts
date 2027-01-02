@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
   createPaperclipExecutionHandler,
@@ -390,4 +391,153 @@ test('Paperclip execution handler missing model key returns 409 and supplied mod
   assert.equal(admitted.status, 200);
   assert.equal(received.length, 1);
   assert.equal(received[0]?.modelApiKey, modelKey);
+});
+
+
+test('Paperclip execution handler validates and forwards released company skills with integrity hash', async () => {
+  const timestamp = String(Math.floor(NOW / 1000));
+  const content = '# Conversa WhatsApp\n[RASCUNHO — AGUARDANDO APROVAÇÃO DO DONO]\n';
+  const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
+  const skill = {
+    key: `company/${COMPANY}/conversa-whatsapp`,
+    runtimeName: 'conversa-whatsapp',
+    versionId: '77777777-7777-4777-8777-777777777777',
+    sha256,
+    content,
+  };
+  const received: Array<{ skills?: unknown }> = [];
+  const handler = createPaperclipExecutionHandler({
+    secret: SECRET,
+    verifyRunIdentity: async () => ({
+      paperclipAgentId: AGENT,
+      paperclipCompanyId: COMPANY,
+      catalogKey: 'ana-commercial-v1' as const,
+    }),
+    service: {
+      execute: async (input: { skills?: unknown }) => {
+        received.push(input);
+        return { executionId: 'exec_skill_ok', model: 'wandora-supervised-v1', summary: 'ok', usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, totalTokens: 2 } };
+      },
+    },
+    now: () => NOW,
+  });
+  const withSkills = JSON.stringify({
+    ...JSON.parse(body),
+    skills: [skill],
+  });
+  const ok = await handler({
+    rawBody: withSkills,
+    timestamp,
+    signature: signPaperclipExecutionRequest(SECRET, timestamp, withSkills),
+    runToken: 'opaque-run-token',
+  });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(received[0]?.skills, [skill]);
+});
+
+test('tampered skill payload is refused by HMAC before identity or runtime', async () => {
+  const timestamp = String(Math.floor(NOW / 1000));
+  const content = '# Conversa\nRascunho.';
+  const skill = {
+    key: `company/${COMPANY}/conversa-whatsapp`,
+    runtimeName: 'conversa-whatsapp',
+    versionId: null,
+    sha256: createHash('sha256').update(content, 'utf8').digest('hex'),
+    content,
+  };
+  const signedBody = JSON.stringify({ ...JSON.parse(body), skills: [skill] });
+  const tamperedBody = signedBody.replace('Rascunho.', 'Enviar agora.');
+  let verifyCalls = 0;
+  let serviceCalls = 0;
+  const handler = createPaperclipExecutionHandler({
+    secret: SECRET,
+    verifyRunIdentity: async () => {
+      verifyCalls += 1;
+      return {
+        paperclipAgentId: AGENT,
+        paperclipCompanyId: COMPANY,
+        catalogKey: 'ana-commercial-v1' as const,
+      };
+    },
+    service: {
+      execute: async () => {
+        serviceCalls += 1;
+        return { executionId: 'must_not_run', model: 'wandora-supervised-v1', summary: 'must not run', usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 0 } };
+      },
+    },
+    now: () => NOW,
+  });
+  const refused = await handler({
+    rawBody: tamperedBody,
+    timestamp,
+    signature: signPaperclipExecutionRequest(SECRET, timestamp, signedBody),
+    runToken: 'opaque-run-token',
+  });
+  assert.deepEqual(refused, { status: 401, body: { error: 'unauthorized' } });
+  assert.equal(verifyCalls, 0);
+  assert.equal(serviceCalls, 0);
+});
+
+test('signed skill with mismatched hash or foreign company scope is refused before runtime', async () => {
+  const timestamp = String(Math.floor(NOW / 1000));
+  const content = '# Conversa\nRascunho.';
+  const validHash = createHash('sha256').update(content, 'utf8').digest('hex');
+  let verifyCalls = 0;
+  let serviceCalls = 0;
+  const handler = createPaperclipExecutionHandler({
+    secret: SECRET,
+    verifyRunIdentity: async () => {
+      verifyCalls += 1;
+      return {
+        paperclipAgentId: AGENT,
+        paperclipCompanyId: COMPANY,
+        catalogKey: 'ana-commercial-v1' as const,
+      };
+    },
+    service: {
+      execute: async () => {
+        serviceCalls += 1;
+        return { executionId: 'must_not_run', model: 'wandora-supervised-v1', summary: 'must not run', usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 0 } };
+      },
+    },
+    now: () => NOW,
+  });
+
+  const mismatched = JSON.stringify({
+    ...JSON.parse(body),
+    skills: [{
+      key: `company/${COMPANY}/conversa-whatsapp`,
+      runtimeName: 'conversa-whatsapp',
+      versionId: null,
+      sha256: '0'.repeat(64),
+      content,
+    }],
+  });
+  const integrityRefused = await handler({
+    rawBody: mismatched,
+    timestamp,
+    signature: signPaperclipExecutionRequest(SECRET, timestamp, mismatched),
+    runToken: 'opaque-run-token',
+  });
+  assert.deepEqual(integrityRefused, { status: 400, body: { error: 'invalid-skill-integrity' } });
+
+  const foreign = JSON.stringify({
+    ...JSON.parse(body),
+    skills: [{
+      key: 'company/99999999-9999-4999-8999-999999999999/conversa-whatsapp',
+      runtimeName: 'conversa-whatsapp',
+      versionId: null,
+      sha256: validHash,
+      content,
+    }],
+  });
+  const scopeRefused = await handler({
+    rawBody: foreign,
+    timestamp,
+    signature: signPaperclipExecutionRequest(SECRET, timestamp, foreign),
+    runToken: 'opaque-run-token',
+  });
+  assert.deepEqual(scopeRefused, { status: 400, body: { error: 'invalid-execution-request' } });
+  assert.equal(verifyCalls, 0);
+  assert.equal(serviceCalls, 0);
 });

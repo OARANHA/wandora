@@ -1,6 +1,6 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 const TYPE = 'wandora_mastra';
 const CANONICAL_BRIDGE_URL = 'http://wandora-core:8788/internal/v1/paperclip/execution';
@@ -20,6 +20,12 @@ const APPROVED_MODEL_SELECTIONS = new Set([
 ]);
 const MODEL_PROVIDER_RE = /^[a-z][a-z0-9_-]{1,40}$/;
 const MODEL_ID_RE = /^[A-Za-z0-9._/-]{1,160}$/;
+const SKILL_KEY_PREFIX = 'company/';
+const SKILL_SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,80}$/;
+const SKILL_RUNTIME_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+const MAX_RUNTIME_SKILLS = 12;
+const MAX_SKILL_CONTENT_CHARS = 24000;
+const MAX_RUNTIME_SKILL_CONTENT_CHARS = 64000;
 
 function requiredString(value, code, max = 4096) {
   const normalized = typeof value === 'string' ? value.trim() : '';
@@ -46,6 +52,206 @@ function executionModelApiKey(config) {
 
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function skillSyncPreference(config) {
+  const sync = isRecord(config?.paperclipSkillSync) ? config.paperclipSkillSync : null;
+  if (!sync || !Object.prototype.hasOwnProperty.call(sync, 'desiredSkills')) {
+    return { explicit: false, entries: [] };
+  }
+  const raw = Array.isArray(sync.desiredSkills) ? sync.desiredSkills : [];
+  const entries = [];
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const key = item.trim();
+      if (key) entries.push({ key, versionId: null });
+    } else if (isRecord(item) && typeof item.key === 'string') {
+      const key = item.key.trim();
+      if (!key) continue;
+      const versionId = typeof item.versionId === 'string' && item.versionId.trim() ? item.versionId.trim() : null;
+      entries.push({ key, versionId });
+    }
+  }
+  const deduped = [];
+  const seen = new Set();
+  for (const entry of entries) {
+    if (seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    deduped.push(entry);
+  }
+  return { explicit: true, entries: deduped };
+}
+
+function configuredRuntimeSkills(config) {
+  const raw = config?.paperclipRuntimeSkills;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error('wandora_skills_invalid');
+  return raw.map((value) => {
+    if (!isRecord(value)) throw new Error('wandora_skills_invalid');
+    const key = typeof value.key === 'string' ? value.key.trim() : '';
+    const runtimeName = typeof value.runtimeName === 'string' ? value.runtimeName.trim() : '';
+    const source = typeof value.source === 'string' ? value.source.trim() : '';
+    const versionId = typeof value.versionId === 'string' && value.versionId.trim() ? value.versionId.trim() : null;
+    const sourceStatus = value.sourceStatus === 'missing' ? 'missing' : 'available';
+    if (!key || !runtimeName || !source) throw new Error('wandora_skills_invalid');
+    return { key, runtimeName, source, versionId, sourceStatus };
+  });
+}
+
+function isCompanySkillKey(key, companyId) {
+  const prefix = `company/${companyId}/`;
+  if (!key.startsWith(prefix)) return false;
+  return SKILL_SLUG_RE.test(key.slice(prefix.length));
+}
+
+function desiredCompanySkills(config, companyId) {
+  const runtimeEntries = configuredRuntimeSkills(config);
+  if (runtimeEntries.length === 0) return [];
+  const preference = skillSyncPreference(config);
+  // Direct execution requires the explicit assignment preference written by
+  // Paperclip. Without it, a stale runtime entry must never become a skill.
+  if (!preference.explicit) throw new Error('wandora_skill_assignment_required');
+  const byKey = new Map(runtimeEntries.map((entry) => [entry.key, entry]));
+  for (const entry of runtimeEntries) {
+    if (entry.key.startsWith(SKILL_KEY_PREFIX) && !isCompanySkillKey(entry.key, companyId)) {
+      throw new Error('wandora_skill_scope_invalid');
+    }
+  }
+  const selected = [];
+  for (const desired of preference.entries) {
+    // Paperclip bundled operational/feedback skills are not company skills and
+    // this remote adapter does not expose Paperclip's local tools to Ana.
+    if (!desired.key.startsWith(SKILL_KEY_PREFIX)) continue;
+    if (!isCompanySkillKey(desired.key, companyId)) throw new Error('wandora_skill_scope_invalid');
+    const entry = byKey.get(desired.key);
+    if (!entry || entry.sourceStatus === 'missing') throw new Error('wandora_skill_unavailable');
+    selected.push(entry);
+  }
+  if (selected.length > MAX_RUNTIME_SKILLS) throw new Error('wandora_skills_too_many');
+  return selected;
+}
+
+async function runtimeSkillsPayload(config, companyId) {
+  const selected = desiredCompanySkills(config, companyId);
+  const skills = [];
+  let totalChars = 0;
+  for (const entry of selected) {
+    if (!SKILL_RUNTIME_NAME_RE.test(entry.runtimeName)) throw new Error('wandora_skill_invalid');
+    if (entry.versionId !== null && !UUID_RE.test(entry.versionId)) throw new Error('wandora_skill_invalid');
+    let content;
+    try {
+      content = await readFile(join(entry.source, 'SKILL.md'), 'utf8');
+    } catch {
+      throw new Error('wandora_skill_unavailable');
+    }
+    if (content.length > MAX_SKILL_CONTENT_CHARS) throw new Error('wandora_skill_too_large');
+    if (!content.trim() || content.includes('\u0000')) throw new Error('wandora_skill_invalid');
+    totalChars += content.length;
+    if (totalChars > MAX_RUNTIME_SKILL_CONTENT_CHARS) throw new Error('wandora_skills_too_large');
+    const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
+    skills.push({
+      key: entry.key,
+      runtimeName: entry.runtimeName,
+      versionId: entry.versionId,
+      sha256,
+      content,
+    });
+  }
+  skills.sort((left, right) => left.key.localeCompare(right.key));
+  return skills;
+}
+
+function runtimeSkillSnapshot({ adapterType, companyId, config, desiredOverride = null }) {
+  const rawEntries = Array.isArray(config?.paperclipRuntimeSkills) ? config.paperclipRuntimeSkills : [];
+  const preference = skillSyncPreference(config);
+  const overrideKeys = Array.isArray(desiredOverride)
+    ? desiredOverride.map((value) => (
+      typeof value === 'string'
+        ? value.trim()
+        : isRecord(value) && typeof value.key === 'string'
+          ? value.key.trim()
+          : ''
+    )).filter(Boolean)
+    : null;
+  const desiredKeys = overrideKeys
+    ?? (preference.explicit
+      ? preference.entries.map((entry) => entry.key)
+      : rawEntries.flatMap((entry) => (
+        isRecord(entry) && typeof entry.key === 'string' && entry.key.trim() ? [entry.key.trim()] : []
+      )));
+  const desiredSet = new Set(desiredKeys);
+  const entries = [];
+  const warnings = [];
+  const availableByKey = new Map();
+
+  for (const value of rawEntries) {
+    if (!isRecord(value)) continue;
+    const key = typeof value.key === 'string' ? value.key.trim() : '';
+    const runtimeName = typeof value.runtimeName === 'string' ? value.runtimeName.trim() : '';
+    const source = typeof value.source === 'string' ? value.source.trim() : '';
+    if (!key || !runtimeName || !source) continue;
+    const missing = value.sourceStatus === 'missing';
+    const versionId = typeof value.versionId === 'string' && value.versionId.trim() ? value.versionId.trim() : null;
+    const currentVersionId = typeof value.currentVersionId === 'string' && value.currentVersionId.trim()
+      ? value.currentVersionId.trim()
+      : versionId;
+    const desired = desiredSet.has(key);
+    const scoped = key.startsWith(SKILL_KEY_PREFIX) && isCompanySkillKey(key, companyId);
+    availableByKey.set(key, { key, versionId });
+    entries.push({
+      key,
+      runtimeName,
+      versionId,
+      currentVersionId,
+      desired,
+      managed: true,
+      state: missing ? 'missing' : desired && scoped ? 'configured' : 'available',
+      origin: scoped ? 'company_managed' : 'external_unknown',
+      originLabel: scoped ? 'Wandora company skill' : 'Paperclip runtime skill',
+      locationLabel: desired && scoped ? 'Runtime da Ana (próxima execução)' : null,
+      readOnly: true,
+      sourcePath: missing ? null : source,
+      targetPath: null,
+      detail: missing
+        ? 'Conteúdo da skill ausente no snapshot do Paperclip; a execução falha fechado.'
+        : desired && scoped
+          ? 'Será materializada na próxima execução da Ana pelo bridge assinado; não há instalação local persistente.'
+          : null,
+    });
+  }
+
+  for (const key of desiredSet) {
+    if (availableByKey.has(key)) continue;
+    warnings.push(`Desired skill "${key}" is not available from the Paperclip runtime snapshot.`);
+    entries.push({
+      key,
+      runtimeName: null,
+      versionId: null,
+      desired: true,
+      managed: true,
+      state: 'missing',
+      origin: 'external_unknown',
+      originLabel: 'External or unavailable',
+      readOnly: true,
+      sourcePath: null,
+      targetPath: null,
+      detail: 'Skill desejada sem entrada disponível no snapshot do Paperclip; a execução falha fechado.',
+    });
+  }
+
+  entries.sort((left, right) => left.key.localeCompare(right.key));
+  return {
+    adapterType,
+    supported: true,
+    mode: 'ephemeral',
+    desiredSkills: Array.from(desiredSet),
+    desiredSkillEntries: Array.from(desiredSet).map((key) => ({
+      key,
+      versionId: availableByKey.get(key)?.versionId ?? null,
+    })),
+    entries,
+    warnings,
+  };
 }
 
 function executionModelSelection(config) {
@@ -394,6 +600,23 @@ export function createServerAdapter() {
     models: [],
     agentConfigurationDoc:
       'Wandora-managed adapter. Endpoint and HMAC custody are operator-owned and are not configured per agent.',
+    async listSkills(ctx) {
+      const companyId = requiredString(ctx?.companyId, 'paperclip_company_id_required', 255);
+      return runtimeSkillSnapshot({
+        adapterType: TYPE,
+        companyId,
+        config: isRecord(ctx?.config) ? ctx.config : {},
+      });
+    },
+    async syncSkills(ctx, desiredSkills) {
+      const companyId = requiredString(ctx?.companyId, 'paperclip_company_id_required', 255);
+      return runtimeSkillSnapshot({
+        adapterType: TYPE,
+        companyId,
+        config: isRecord(ctx?.config) ? ctx.config : {},
+        desiredOverride: Array.isArray(desiredSkills) ? desiredSkills : null,
+      });
+    },
     async testEnvironment() {
       try {
         bridgeUrl();
@@ -424,6 +647,7 @@ export function createServerAdapter() {
       const paperclipRunId = requiredString(ctx.runId, 'paperclip_run_id_required', 255);
       const modelApiKey = executionModelApiKey(ctx.config);
       const model = executionModelSelection(ctx.config);
+      const skills = await runtimeSkillsPayload(ctx.config, paperclipCompanyId);
       const fastRead = fastReadWake(ctx.context);
       const task = fastRead
         ? {
@@ -445,6 +669,7 @@ export function createServerAdapter() {
         task,
         ...(model ? { model } : {}),
         ...(modelApiKey ? { modelApiKey } : {}),
+        ...(skills.length > 0 ? { skills } : {}),
         ...(fastRead ? {
           fastRead: {
             intentToken: fastRead.intentToken,

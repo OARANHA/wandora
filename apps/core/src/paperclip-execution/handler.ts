@@ -1,5 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { AssignedTask } from '../agent-runtime/task-runtime.js';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import type { AssignedTask, RuntimeSkillInstruction } from '../agent-runtime/task-runtime.js';
 import { ModelCredentialUnavailableError } from '../agent-runtime/task-runtime.js';
 import {
   parseModelSelectionInput,
@@ -17,6 +17,11 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIGNATURE_RE = /^sha256=([a-f0-9]{64})$/;
 const MAX_CLOCK_SKEW_SECONDS = 300;
+const MAX_RUNTIME_SKILLS = 12;
+const MAX_SKILL_CONTENT_CHARS = 24000;
+const MAX_RUNTIME_SKILL_CONTENT_CHARS = 64000;
+const SKILL_RUNTIME_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+const SKILL_HASH_RE = /^[a-f0-9]{64}$/;
 
 export type PaperclipExecutionRequest = {
   rawBody: string;
@@ -42,7 +47,59 @@ function optionalText(value: unknown, max: number): string | null {
   return normalized;
 }
 
-function parseBody(rawBody: string): {
+function parseSkills(
+  value: unknown,
+  companyId: string,
+): { ok: true; skills: RuntimeSkillInstruction[] } | { ok: false; error: string } {
+  if (value === undefined || value === null) return { ok: true, skills: [] };
+  if (!Array.isArray(value) || value.length > MAX_RUNTIME_SKILLS) {
+    return { ok: false, error: 'invalid-execution-request' };
+  }
+  const skills: RuntimeSkillInstruction[] = [];
+  const keys = new Set<string>();
+  let totalChars = 0;
+  for (const raw of value) {
+    if (!isRecord(raw)) return { ok: false, error: 'invalid-execution-request' };
+    const key = typeof raw.key === 'string' ? raw.key.trim() : '';
+    const runtimeName = typeof raw.runtimeName === 'string' ? raw.runtimeName.trim() : '';
+    const versionId = raw.versionId === null || raw.versionId === undefined
+      ? null
+      : typeof raw.versionId === 'string' && UUID_RE.test(raw.versionId.trim())
+        ? raw.versionId.trim().toLowerCase()
+        : undefined;
+    const sha256 = typeof raw.sha256 === 'string' ? raw.sha256.trim().toLowerCase() : '';
+    const content = typeof raw.content === 'string' ? raw.content : '';
+    const prefix = `company/${companyId}/`;
+    const slug = key.startsWith(prefix) ? key.slice(prefix.length) : '';
+    if (
+      !key
+      || !slug
+      || !/^[a-z0-9][a-z0-9._-]{0,80}$/.test(slug)
+      || keys.has(key)
+      || !runtimeName
+      || !SKILL_RUNTIME_NAME_RE.test(runtimeName)
+      || versionId === undefined
+      || !content.trim()
+      || content.length > MAX_SKILL_CONTENT_CHARS
+      || content.includes('\u0000')
+    ) {
+      return { ok: false, error: 'invalid-execution-request' };
+    }
+    totalChars += content.length;
+    if (totalChars > MAX_RUNTIME_SKILL_CONTENT_CHARS) {
+      return { ok: false, error: 'invalid-execution-request' };
+    }
+    if (!SKILL_HASH_RE.test(sha256)) return { ok: false, error: 'invalid-skill-integrity' };
+    const computed = createHash('sha256').update(content, 'utf8').digest('hex');
+    if (computed !== sha256) return { ok: false, error: 'invalid-skill-integrity' };
+    keys.add(key);
+    skills.push({ key, runtimeName, versionId, sha256, content });
+  }
+  skills.sort((left, right) => left.key.localeCompare(right.key));
+  return { ok: true, skills };
+}
+
+type ParsedExecutionBody = {
   paperclipAgentId: string;
   paperclipCompanyId: string;
   paperclipRunId: string;
@@ -51,16 +108,19 @@ function parseBody(rawBody: string): {
   fastRead: { intentToken: string; correlationId: string } | null;
   modelApiKey: string | null;
   model: ModelSelectionInput | null;
-} | undefined {
+  skills: RuntimeSkillInstruction[];
+};
+
+function parseBody(rawBody: string): { ok: true; value: ParsedExecutionBody } | { ok: false; error: string } {
   let value: unknown;
-  try { value = JSON.parse(rawBody); } catch { return undefined; }
-  if (!isRecord(value) || !isRecord(value.task)) return undefined;
+  try { value = JSON.parse(rawBody); } catch { return { ok: false, error: 'invalid-execution-request' }; }
+  if (!isRecord(value) || !isRecord(value.task)) return { ok: false, error: 'invalid-execution-request' };
 
   const paperclipAgentId = String(value.paperclipAgentId ?? '');
   const paperclipCompanyId = String(value.paperclipCompanyId ?? '');
   const paperclipRunId = String(value.paperclipRunId ?? '');
   if (!UUID_RE.test(paperclipAgentId) || !UUID_RE.test(paperclipCompanyId) || !UUID_RE.test(paperclipRunId)) {
-    return undefined;
+    return { ok: false, error: 'invalid-execution-request' };
   }
 
   const title = optionalText(value.task.title, 12_000);
@@ -69,41 +129,52 @@ function parseBody(rawBody: string): {
   const workId = suppliedWorkId === null || suppliedWorkId === undefined
     ? null
     : String(suppliedWorkId).trim().toLowerCase();
-  if (!title && !description) return undefined;
-  if (workId !== null && !UUID_RE.test(workId)) return undefined;
+  if (!title && !description) return { ok: false, error: 'invalid-execution-request' };
+  if (workId !== null && !UUID_RE.test(workId)) return { ok: false, error: 'invalid-execution-request' };
 
   let fastRead: { intentToken: string; correlationId: string } | null = null;
   if (value.fastRead !== undefined && value.fastRead !== null) {
-    if (!isRecord(value.fastRead) || workId !== null) return undefined;
+    if (!isRecord(value.fastRead) || workId !== null) return { ok: false, error: 'invalid-execution-request' };
     const intentToken = optionalText(value.fastRead.intentToken, 8192);
     const correlationId = optionalText(value.fastRead.correlationId, 64);
-    if (!intentToken || !correlationId || !UUID_RE.test(correlationId) || description !== null) return undefined;
+    if (!intentToken || !correlationId || !UUID_RE.test(correlationId) || description !== null) {
+      return { ok: false, error: 'invalid-execution-request' };
+    }
     fastRead = { intentToken, correlationId: correlationId.toLowerCase() };
   }
 
   let modelApiKey: string | null = null;
   if (value.modelApiKey !== undefined && value.modelApiKey !== null) {
-    if (typeof value.modelApiKey !== 'string') return undefined;
+    if (typeof value.modelApiKey !== 'string') return { ok: false, error: 'invalid-execution-request' };
     const normalized = value.modelApiKey.trim();
-    if (normalized.length < 20 || normalized.length > 4096 || /\s/.test(normalized)) return undefined;
+    if (normalized.length < 20 || normalized.length > 4096 || /\s/.test(normalized)) {
+      return { ok: false, error: 'invalid-execution-request' };
+    }
     modelApiKey = normalized;
   }
 
   let model: ModelSelectionInput | null = null;
   if (value.model !== undefined && value.model !== null) {
     model = parseModelSelectionInput(value.model);
-    if (!model) return undefined;
+    if (!model) return { ok: false, error: 'invalid-execution-request' };
   }
 
+  const skills = parseSkills(value.skills, paperclipCompanyId);
+  if (!skills.ok) return skills;
+
   return {
-    paperclipAgentId,
-    paperclipCompanyId,
-    paperclipRunId,
-    workId,
-    task: { title: title ?? description!, description },
-    fastRead,
-    modelApiKey,
-    model,
+    ok: true,
+    value: {
+      paperclipAgentId,
+      paperclipCompanyId,
+      paperclipRunId,
+      workId,
+      task: { title: title ?? description!, description },
+      fastRead,
+      modelApiKey,
+      model,
+      skills: skills.skills,
+    },
   };
 }
 
@@ -149,8 +220,9 @@ export function createPaperclipExecutionHandler(deps: {
     if (!runToken || runToken.length > 16_384) {
       return { status: 401, body: { error: 'unauthorized' } };
     }
-    const parsed = parseBody(request.rawBody);
-    if (!parsed) return { status: 400, body: { error: 'invalid-execution-request' } };
+    const parsedBody = parseBody(request.rawBody);
+    if (!parsedBody.ok) return { status: 400, body: { error: parsedBody.error } };
+    const parsed = parsedBody.value;
 
     try {
       const identity = await deps.verifyRunIdentity({
@@ -182,6 +254,7 @@ export function createPaperclipExecutionHandler(deps: {
         task: parsed.task,
         ...(parsed.modelApiKey ? { modelApiKey: parsed.modelApiKey } : {}),
         ...(parsed.model ? { model: parsed.model } : {}),
+        ...(parsed.skills.length > 0 ? { skills: parsed.skills } : {}),
       });
       return { status: 200, body: result };
     } catch (error) {
