@@ -647,6 +647,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
   let lastStripeCheckoutForm = null;
   let lastStripePaymentLinkForm = null;
   let pluginConnectionEnabled = true;
+  const companySecrets = [];
   const mockPaperclip = async (url, init) => {
     const parsedUrl = new URL(String(url));
     const path = parsedUrl.pathname;
@@ -738,6 +739,14 @@ test('server exposes live office snapshot, audited action route and new dashboar
     if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741') {
       return jsonResponse({ id: 'b98e1128-54df-42ce-ac38-823162af3741', status: init.method === 'PATCH' ? body.status : 'active' });
     }
+    if (path === '/api/companies/b98e1128-54df-42ce-ac38-823162af3741/secrets') {
+      if (init.method === 'GET') return jsonResponse({ secrets: companySecrets });
+      if (init.method === 'POST') {
+        const created = { id: 'secret-bridge-1', key: body.key, status: 'active' };
+        companySecrets.push(created);
+        return jsonResponse({ secret: created });
+      }
+    }
     return jsonResponse({}, 404);
   };
   const auth = {
@@ -749,6 +758,7 @@ test('server exposes live office snapshot, audited action route and new dashboar
     port: 8790, dataDir, hostDataPath: dir,
     paperclip: { apiBase: 'http://paperclip.test', authFile },
     elus360ActivationStateFile: join(dir, 'activation-state.json'),
+    elusBridgeToken: 'dsk_test_bridge_token_0123456789abcdef',
     stripe: { secretKey: stripeKey, apiBase: 'https://stripe.test', elus360PriceId: 'price_elus360test', successUrl: 'https://control.wandora.test/escritorio/?ok=1', cancelUrl: 'https://control.wandora.test/escritorio/?cancel=1' },
     auth,
   };
@@ -992,6 +1002,10 @@ test('server exposes live office snapshot, audited action route and new dashboar
     assert.equal(paymentLinkBody.result.paymentLink.testMode, true);
     assert.equal(paymentLinkBody.audit.action, 'company.payment-link.elus360');
     assert.equal(paymentLinkBody.audit.after.provisioningProfile, true);
+    assert.equal(paymentLinkBody.audit.after.bridgeSecretCustodied, true);
+    assert.equal(paymentLinkBody.result.paymentLink.provisioningProfile, true);
+    assert.equal(companySecrets.length, 1);
+    assert.equal(companySecrets[0].key, 'wandora.elus360.bridge-token');
     assert.equal(JSON.stringify(paymentLinkBody).includes(stripeKey), false);
     const paymentLinkForm = new URLSearchParams(lastStripePaymentLinkForm);
     assert.equal(paymentLinkForm.get('line_items[0][price]'), 'price_elus360test');
@@ -1013,6 +1027,12 @@ test('server exposes live office snapshot, audited action route and new dashboar
     });
     assert.equal(invalidPaymentLinkResponse.status, 400);
     assert.equal((await invalidPaymentLinkResponse.json()).error, 'stripe-profile-invalid');
+    const missingProfilePaymentLink = await fetch(`${base}/internal/v1/platform/actions/elus360-payment-link`, {
+      method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', customerEmail: 'cliente.teste@example.com' }),
+    });
+    assert.equal(missingProfilePaymentLink.status, 400);
+    assert.equal((await missingProfilePaymentLink.json()).error, 'stripe-profile-invalid');
     const pluginOffResponse = await fetch(`${base}/internal/v1/platform/actions/company-plugin`, {
       method: 'POST', headers: { authorization: `Bearer ${operator}`, 'content-type': 'application/json' },
       body: JSON.stringify({ companyId: 'b98e1128-54df-42ce-ac38-823162af3741', pluginSlug: ELUS360_SLUG, enabled: false }),
@@ -1196,7 +1216,8 @@ test('link de pagamento ELUS360 por empresa usa modo teste, referencia da empres
   };
   await assert.rejects(
     () => createElus360PaymentLink({
-      secretKey: key, apiBase: 'https://stripe.test', priceId: 'price_elus360test', companyId, fetchImpl: live,
+      secretKey: key, apiBase: 'https://stripe.test', priceId: 'price_elus360test', companyId,
+      provisioningProfile: profile, fetchImpl: live,
     }),
     (error) => error.code === 'stripe-live-data-rejected',
   );

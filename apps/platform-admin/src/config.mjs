@@ -110,6 +110,7 @@ export async function loadConfig(env = process.env) {
   const elusPriceId = optionalString(env, 'WANDORA_STRIPE_ELUS360_PRICE_ID', /^price_[A-Za-z0-9]{8,}$/, 120);
   const funcionarioPriceId = optionalString(env, 'WANDORA_STRIPE_FUNCIONARIO_PRICE_ID', /^price_[A-Za-z0-9]{8,}$/, 120);
   const hireIntakeTokenFile = optionalFile(env, 'WANDORA_HIRE_INTAKE_TOKEN_FILE');
+  const elusBridgeTokenFile = optionalFile(env, 'WANDORA_ELUS360_BRIDGE_TOKEN_FILE');
   const checkoutSuccessUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_SUCCESS_URL', /^https?:\/\/\S+$/, 1024);
   const checkoutCancelUrl = optionalString(env, 'WANDORA_ELUS360_CHECKOUT_CANCEL_URL', /^https?:\/\/\S+$/, 1024);
   const coreIdentityServicesUrl = optionalString(env, 'WANDORA_CORE_IDENTITY_SERVICES_URL', /^https?:\/\/\S+$/, 512);
@@ -172,6 +173,24 @@ export async function loadConfig(env = process.env) {
     };
   }
   if (env.WANDORA_OFFICE_REFRESH_MS?.trim()) extras.refreshMs = refreshMs(env.WANDORA_OFFICE_REFRESH_MS);
+
+  let elusBridgeToken;
+  if (elusBridgeTokenFile) {
+    if (!elusBridgeTokenFile.startsWith('/')) {
+      throw new Error('WANDORA_ELUS360_BRIDGE_TOKEN_FILE must be an absolute mounted file.');
+    }
+    let token;
+    try {
+      token = (await readFile(elusBridgeTokenFile, 'utf8')).trim();
+    } catch {
+      throw new Error('ELUS360 bridge token file could not be read.');
+    }
+    if (!/^[A-Za-z0-9._~-]{24,4096}$/.test(token)) {
+      throw new Error('ELUS360 bridge token is invalid.');
+    }
+    elusBridgeToken = token;
+  }
+  if (elusBridgeToken) extras.elusBridgeToken = elusBridgeToken;
 
   const authEnabled = enabled(env.WANDORA_PLATFORM_ADMIN_AUTH_ENABLED, 'WANDORA_PLATFORM_ADMIN_AUTH_ENABLED');
   if (!authEnabled) {
