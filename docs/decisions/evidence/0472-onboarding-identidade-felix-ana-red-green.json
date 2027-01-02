@@ -1,28 +1,45 @@
 {
   "adr": "0472",
+  "revision": 2,
   "date": "2027-01-02",
   "baseMain": "c68d07e91475e5fcf1ade1b99f2395c2e4dc446d",
   "baseBranchHead": "ac34629fddda2ab4f6c883e66cb5fbce879228a6",
   "branch": "feat/onboarding-catalogo-regras-aprovacao-v3",
   "node": "v22.23.2",
   "source": {
+    "officialMascotsByAranha": [
+      "d69ed0d0-2120-4803-afc7-3f52a40fca7e.png",
+      "00c907c1-f228-49f8-af32-96e39822a4aa.png",
+      "48f90319-0970-4836-bfe3-11be74ec4482.png",
+      "96520d51-ce93-4ae3-9152-92e211324c8d.png"
+    ],
     "plant": "OARANHA/elus360-landing@feat/escritorio-3d-20261221 public/escritorio/index.html",
-    "referenceMaterials": {
-      "botShell": "#f6f3ec",
-      "botShellGrey": "#e6e2d9",
-      "botVisor": "#04060a",
-      "botBlue": "#1d74ff",
-      "botViolet": "#8a3dff",
-      "botEar": "#1f7dff",
-      "faceEyeGradient": ["#c9f7ff", "#63e1ff", "#2b9dff"]
+    "mascotAnaWandora": {
+      "brand": "wandora",
+      "hairA": "#d9ff08",
+      "hairB": "#b4e800",
+      "ear": "#d4fa03",
+      "eyeMid": "#d9fa10",
+      "accent": "#e0f808",
+      "accent2": "#c0f000",
+      "shell": "#f7f5f0",
+      "visor": "#08090b",
+      "chestMark": "W",
+      "sampledOfficialColors": ["#e0f000", "#c0f000", "#d5fa07", "#d4fa03", "#e5fc41"]
     },
-    "anaVariant": {
-      "hairA": "#d2e823",
-      "hairB": "#7ea814",
-      "ear": "#d2e823",
-      "eyeMid": "#d2e823",
-      "shell": "#f6f3ec",
-      "visor": "#09090b"
+    "mascotFelixEscritorio": {
+      "brand": "elus",
+      "hairA": "#008ffe",
+      "hairB": "#a532fb",
+      "ear": "#008ffe",
+      "eyeMid": "#4fe4ff",
+      "accent": "#008ffe",
+      "accent2": "#a532fb",
+      "markGradient": ["#00e8f8", "#008ffe", "#d13dff"],
+      "shell": "#f7f5f0",
+      "visor": "#04060a",
+      "chestMark": "infinity",
+      "sampledOfficialColors": ["#0090f0", "#a030f0", "#0060e0", "#00e8f8", "#d13dff"]
     }
   },
   "checks": {
@@ -36,9 +53,9 @@
     "git_diff_check": "exit 0"
   },
   "bundle": {
-    "asset": "dist/assets/index-BF5hv1wQ.js",
-    "sha256": "ff4c1db4545527e7ca881ebfca2dc37fb0bfa6a3e683792012e62dd4c0991d6c",
-    "bytes": 676924,
+    "asset": "dist/assets/index-LllmpCJz.js",
+    "sha256": "b0698c4ef6514dbb7b07bce695e0dcc913b5b916f806f4403a9072cd31277297",
+    "bytes": 678193,
     "copyCounts": {
       "assistant-character-": 1,
       "owner-onboarding-assistant-identity": 1,
