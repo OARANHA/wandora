@@ -10,6 +10,7 @@ import {
   ELUS360_PLUGIN_KEY,
   ELUS360_READ_TOOL_NAMES,
   ELUS360_WRITE_TOOL_NAMES,
+  MODEL_CREDENTIAL_SECRET_KEY,
   ORGANIZATION_ADAPTER_PLUGIN_KEY,
   ORGANIZATION_ADAPTER_SECRET_KEY,
 } from '../../../integrations/paperclip/elus360-activation-v1/src/paperclip.mjs';
@@ -25,6 +26,7 @@ const PLUGIN_ID = '22222222-2222-4222-8222-222222222222';
 const ORG_PLUGIN_ID = '33333333-3333-4333-8333-333333333333';
 const BRIDGE_SECRET_ID = '44444444-4444-4444-8444-444444444444';
 const ORG_SECRET_ID = '55555555-5555-4555-8555-555555555555';
+const MODEL_SECRET_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CONNECTION_ID = '66666666-6666-4666-8666-666666666666';
 const INVITED_USER = '77777777-7777-4777-8777-777777777777';
 const ORG_ID = '88888888-8888-4888-8888-888888888888';
@@ -75,11 +77,13 @@ function fullProfile() {
 function managedAnaAgent() {
   return {
     id: ANA_AGENT,
+    companyId: COMPANY_ID,
     name: 'Ana',
     role: 'ceo',
     status: 'idle',
     lifecycleState: 'ready',
     adapterType: 'wandora_mastra',
+    adapterConfig: {},
     metadata: {
       pluginManagedAgent: { pluginKey: ORGANIZATION_ADAPTER_PLUGIN_KEY, agentKey: 'ana-commercial-v1' },
       paperclipManagedResource: {
@@ -93,7 +97,7 @@ function managedAnaAgent() {
 
 function makeFake({ priceAmount = 29700 } = {}) {
   const state = {
-    secrets: [],
+    secrets: [{ id: MODEL_SECRET_ID, key: MODEL_CREDENTIAL_SECRET_KEY, status: 'active' }],
     agents: [{ id: AGENT, role: 'ceo', status: 'idle' }],
     connections: [],
     config: null,
@@ -169,6 +173,17 @@ function makeFake({ priceAmount = 29700 } = {}) {
       });
     }
     if (path === `/api/companies/${COMPANY_ID}/agents`) return jsonResponse({ agents: state.agents });
+    const agentMatch = path.match(/^\/api\/agents\/([^/]+)$/);
+    if (agentMatch && method === 'GET') {
+      const agent = state.agents.find((candidate) => candidate.id === agentMatch[1]);
+      return agent ? jsonResponse(agent) : jsonResponse({}, 404);
+    }
+    if (agentMatch && method === 'PATCH') {
+      const agent = state.agents.find((candidate) => candidate.id === agentMatch[1]);
+      if (!agent) return jsonResponse({}, 404);
+      if (body?.adapterConfig !== undefined) agent.adapterConfig = body.adapterConfig;
+      return jsonResponse(agent);
+    }
     if (path === `/api/companies/${COMPANY_ID}/tools/connections`) return jsonResponse({ connections: state.connections });
     const catalogMatch = path.match(/^\/api\/tool-connections\/([^/]+)\/catalog$/);
     if (catalogMatch) return jsonResponse({ catalog: state.catalogEntries });
@@ -315,11 +330,29 @@ test('intake com perfil completo + segredo custodiado -> webhook sem 409 -> prov
     const invites = [];
     const provisioningClient = {
       deriveOrganizationAdapterSecret: (companyId) => deriveOrganizationAdapterHmacSecret(PROVISIONING_SECRET, companyId),
-      async provision(input) {
-        coreCalls.push(input);
+      async prepare(input) {
         if (!fake.state.agents.some((agent) => agent.id === ANA_AGENT)) {
           fake.state.agents.push(managedAnaAgent());
         }
+        return {
+          requestKey: input.requestKey,
+          organizationId: ORG_ID,
+          userId: input.supabaseUserId,
+          employeeId: EMPLOYEE_ID,
+          employeeStatus: 'paused',
+          paperclipCompanyId: input.paperclipCompanyId,
+          status: 'prepared',
+        };
+      },
+      async provision(input) {
+        coreCalls.push(input);
+        const ana = fake.state.agents.find((agent) => agent.id === ANA_AGENT);
+        const ref = ana?.adapterConfig?.env?.WANDORA_MODEL_API_KEY;
+        assert.deepEqual(ref, {
+          type: 'secret_ref',
+          secretId: MODEL_SECRET_ID,
+          version: 'latest',
+        });
         return {
           requestKey: input.requestKey,
           organizationId: ORG_ID,
@@ -375,6 +408,10 @@ test('intake com perfil completo + segredo custodiado -> webhook sem 409 -> prov
     });
     assert.ok(fake.state.profileBindings.some((binding) => binding.targetId === ANA_AGENT));
     assert.equal(fake.state.agents.some((agent) => agent.id === ANA_AGENT), true);
+    assert.deepEqual(
+      fake.state.agents.find((agent) => agent.id === ANA_AGENT)?.adapterConfig?.env?.WANDORA_MODEL_API_KEY,
+      { type: 'secret_ref', secretId: MODEL_SECRET_ID, version: 'latest' },
+    );
 
     const state = await store.load();
     const serialized = JSON.stringify(state);

@@ -55,7 +55,10 @@ function parseRequest(rawBody: string): Elus360ProvisioningInput | undefined {
   try { parsed = JSON.parse(rawBody); } catch { return undefined; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
   const value = parsed as Record<string, unknown>;
-  if (Object.keys(value).sort().join(',') !== 'paperclipCompanyId,profile,requestKey,supabaseUserId') {
+  const baseKeys = ['paperclipCompanyId', 'profile', 'requestKey', 'supabaseUserId'];
+  const hasDeferActivation = Object.prototype.hasOwnProperty.call(value, 'deferActivation');
+  const expectedKeys = (hasDeferActivation ? [...baseKeys, 'deferActivation'] : baseKeys).sort().join(',');
+  if (Object.keys(value).sort().join(',') !== expectedKeys) {
     return undefined;
   }
   if (
@@ -65,6 +68,7 @@ function parseRequest(rawBody: string): Elus360ProvisioningInput | undefined {
     || !value.profile
     || typeof value.profile !== 'object'
     || Array.isArray(value.profile)
+    || (hasDeferActivation && typeof value.deferActivation !== 'boolean')
   ) {
     return undefined;
   }
@@ -73,6 +77,7 @@ function parseRequest(rawBody: string): Elus360ProvisioningInput | undefined {
     paperclipCompanyId: value.paperclipCompanyId,
     supabaseUserId: value.supabaseUserId,
     profile: value.profile as Elus360ProvisioningInput['profile'],
+    ...(hasDeferActivation ? { deferActivation: value.deferActivation as boolean } : {}),
   };
 }
 
@@ -90,7 +95,7 @@ export function createElus360ProvisioningHandler(deps: {
     if (!input) return { status: 400, body: { error: 'invalid-provisioning-request' } };
     try {
       const result = await deps.service.provision(input);
-      return { status: 200, body: { status: 'completed', provisioning: result } };
+      return { status: 200, body: { status: result.status, provisioning: result } };
     } catch (error) {
       if (error instanceof Elus360ProvisioningError) {
         return { status: error.status, body: { error: error.code } };

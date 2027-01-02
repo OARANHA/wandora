@@ -163,6 +163,59 @@ test('provisionamento de teste é idempotente, cria organização/perfil/Ana ati
   );
 });
 
+test('preparo pausado adia a ativação da Ana até o segundo passo e preserva a idempotência', async () => {
+  await reset();
+  const provider = new MemoryProvider();
+  const adapter = new OrganizationAdapterService(runtimePool, provider, undefined, undefined, () => new Date().toISOString());
+  const service = new Elus360ProvisioningService(runtimePool, adapter);
+  const companyId = randomUUID();
+  const supabaseUserId = randomUUID();
+  const input = {
+    requestKey: `elus360:provision:${companyId}`,
+    paperclipCompanyId: companyId,
+    supabaseUserId,
+    profile: profile('prepare.deferred@example.test'),
+  };
+
+  const prepared = await service.provision({ ...input, deferActivation: true });
+  assert.equal(prepared.status, 'prepared');
+  assert.equal(prepared.employeeStatus, 'paused');
+  assert.equal(provider.reconcileCalls, 1);
+  assert.equal(provider.activateCalls, 0);
+  const afterPrepare = await counts();
+  assert.equal(afterPrepare.organizations, 1);
+  assert.equal(afterPrepare.employees, 1);
+  assert.equal(afterPrepare.hire_operations, 1);
+  assert.equal(afterPrepare.provisioning_requests, 0);
+  const pausedRow = await fixturePool.query<{ status: string }>(
+    `SELECT status::text AS status FROM wandora.digital_employees
+      WHERE organization_id=$1 AND id=$2`,
+    [prepared.organizationId, prepared.employeeId],
+  );
+  assert.equal(pausedRow.rows[0]?.status, 'paused');
+
+  const replayPrepared = await service.provision({ ...input, deferActivation: true });
+  assert.equal(replayPrepared.status, 'prepared');
+  assert.equal(replayPrepared.employeeId, prepared.employeeId);
+  assert.equal(provider.reconcileCalls, 1, 'replay do preparo não chama o Paperclip de novo');
+  assert.equal(provider.activateCalls, 0);
+
+  const activated = await service.provision(input);
+  assert.equal(activated.status, 'completed');
+  assert.equal(activated.employeeStatus, 'active');
+  assert.equal(activated.employeeId, prepared.employeeId);
+  assert.equal(provider.reconcileCalls, 1);
+  assert.equal(provider.activateCalls, 1);
+  assert.deepEqual(await counts(), {
+    organizations: 1, memberships: 1, profiles: 1, employees: 1,
+    mappings: 1, employee_bindings: 1, hire_operations: 1, provisioning_requests: 1,
+  });
+
+  const replayActivated = await service.provision(input);
+  assert.deepEqual(replayActivated, activated);
+  assert.equal(provider.activateCalls, 1, 'replay da ativação não reativa de novo');
+});
+
 test('readiness de provisionamento fica pronta com o papel wandora_core_runtime sem SELECT direto na tabela', async () => {
   const checkReady = createRuntimeReadinessChecker(runtimePool, { elus360ProvisioningEnabled: true });
   assert.deepEqual(await checkReady(), { ready: true });

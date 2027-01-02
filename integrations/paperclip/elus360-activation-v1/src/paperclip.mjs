@@ -4,6 +4,7 @@ export const ELUS360_BRIDGE_METHOD_KEY = 'bridge';
 export const ELUS360_SECRET_KEY = 'wandora.elus360.bridge-token';
 export const ORGANIZATION_ADAPTER_PLUGIN_KEY = 'wandora.organization-adapter-v1';
 export const ORGANIZATION_ADAPTER_SECRET_KEY = 'wandora-organization-adapter-hmac';
+export const MODEL_CREDENTIAL_SECRET_KEY = 'wandora.model-api-key';
 
 export const ELUS360_READ_TOOL_NAMES = Object.freeze([
   'elus360_count_conversations',
@@ -101,6 +102,10 @@ export class PaperclipApi {
 
   post(path, body) {
     return this.request('POST', path, body);
+  }
+
+  patch(path, body) {
+    return this.request('PATCH', path, body);
   }
 }
 
@@ -441,4 +446,97 @@ export async function ensureOrganizationAdapterConfig(api, { companyId, secret }
     });
   }
   return { pluginId: plugin.id, secretId: companySecret.id };
+}
+
+export async function resolveModelCredentialSecret(api, { companyId }) {
+  requireUuid(companyId, 'companyId');
+  const secrets = asArray(await api.get(`/api/companies/${companyId}/secrets`), 'secrets');
+  const active = secrets.filter((candidate) => candidate
+    && candidate.key === MODEL_CREDENTIAL_SECRET_KEY
+    && candidate.status === 'active'
+    && typeof candidate.id === 'string'
+    && candidate.id.trim().length > 0);
+  if (active.length === 0) {
+    throw new ActivationError(
+      'model-credential-missing',
+      'A empresa não tem credencial de modelo ativa na custódia do Paperclip; a Ana não pode ser ativada sem ela.',
+      409,
+    );
+  }
+  if (active.length > 1) {
+    throw new ActivationError(
+      'model-credential-ambiguous',
+      'Mais de uma credencial de modelo ativa foi encontrada na custódia do Paperclip.',
+      409,
+    );
+  }
+  return { secretId: active[0].id.trim() };
+}
+
+export async function bindManagedAgentModelCredential(api, { companyId, agentId, secretId }) {
+  requireUuid(companyId, 'companyId');
+  requireUuid(agentId, 'agentId');
+  requireUuid(secretId, 'secretId');
+  const readAgent = () => api.get(`/api/agents/${agentId}`);
+  const isBound = (agent) => {
+    const ref = agent?.adapterConfig?.env?.WANDORA_MODEL_API_KEY;
+    return Boolean(ref && typeof ref === 'object' && !Array.isArray(ref)
+      && ref.type === 'secret_ref' && ref.secretId === secretId);
+  };
+  let current;
+  try {
+    current = await readAgent();
+  } catch {
+    throw new ActivationError(
+      'model-credential-bind-failed',
+      'Não foi possível ler a Ana no Paperclip para vincular a credencial de modelo.',
+      502,
+    );
+  }
+  if (!current || typeof current !== 'object' || current.id !== agentId
+    || (typeof current.companyId === 'string' && current.companyId !== companyId)
+    || (typeof current.adapterType === 'string' && current.adapterType !== 'wandora_mastra')) {
+    throw new ActivationError(
+      'model-credential-bind-failed',
+      'A Ana retornada pelo Paperclip não corresponde ao vínculo gerido da empresa.',
+      502,
+    );
+  }
+  if (isBound(current)) return { bound: true, changed: false };
+
+  const adapterConfig = current.adapterConfig && typeof current.adapterConfig === 'object'
+    && !Array.isArray(current.adapterConfig)
+    ? current.adapterConfig
+    : {};
+  const env = adapterConfig.env && typeof adapterConfig.env === 'object' && !Array.isArray(adapterConfig.env)
+    ? adapterConfig.env
+    : {};
+  const desiredRef = { type: 'secret_ref', secretId, version: 'latest' };
+  const nextConfig = { ...adapterConfig, env: { ...env, WANDORA_MODEL_API_KEY: desiredRef } };
+  let patchFailed = false;
+  try {
+    await api.patch(`/api/agents/${agentId}`, { adapterConfig: nextConfig });
+  } catch {
+    patchFailed = true;
+  }
+  let readback;
+  try {
+    readback = await readAgent();
+  } catch {
+    throw new ActivationError(
+      'model-credential-bind-failed',
+      'Não foi possível confirmar o vínculo da credencial de modelo da Ana no Paperclip.',
+      502,
+    );
+  }
+  if (!readback || typeof readback !== 'object' || readback.id !== agentId || !isBound(readback)) {
+    throw new ActivationError(
+      'model-credential-bind-failed',
+      patchFailed
+        ? 'O Paperclip não confirmou o vínculo da credencial de modelo da Ana.'
+        : 'O vínculo da credencial de modelo da Ana não permaneceu após a atualização.',
+      502,
+    );
+  }
+  return { bound: true, changed: true };
 }

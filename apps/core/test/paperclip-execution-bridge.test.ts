@@ -346,3 +346,48 @@ test('Paperclip execution handler forwards only an allow-listed per-agent model 
   }
   assert.equal(received.length, 1);
 });
+
+
+test('Paperclip execution handler missing model key returns 409 and supplied model key is admitted', async () => {
+  const timestamp = String(Math.floor(NOW / 1000));
+  const received: Array<{ modelApiKey?: string }> = [];
+  const handler = createPaperclipExecutionHandler({
+    secret: SECRET,
+    verifyRunIdentity: async () => ({
+      paperclipAgentId: AGENT,
+      paperclipCompanyId: COMPANY,
+      catalogKey: 'ana-commercial-v1' as const,
+    }),
+    service: {
+      execute: async (input: { modelApiKey?: string }) => {
+        if (!input.modelApiKey) throw new ModelCredentialUnavailableError();
+        received.push(input);
+        return { executionId: 'exec_credential_ok', model: 'wandora-supervised-v1', summary: 'ok', usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, totalTokens: 2 } };
+      },
+    },
+    now: () => NOW,
+  });
+  const missing = await handler({
+    rawBody: body,
+    timestamp,
+    signature: signPaperclipExecutionRequest(SECRET, timestamp, body),
+    runToken: 'opaque-run-token',
+  });
+  assert.deepEqual(missing, { status: 409, body: { error: 'model-credential-unavailable' } });
+  assert.equal(received.length, 0);
+
+  const modelKey = 'synthetic-deepinfra-execution-key-0123456789';
+  const withCredentialBody = JSON.stringify({
+    ...JSON.parse(body),
+    modelApiKey: modelKey,
+  });
+  const admitted = await handler({
+    rawBody: withCredentialBody,
+    timestamp,
+    signature: signPaperclipExecutionRequest(SECRET, timestamp, withCredentialBody),
+    runToken: 'opaque-run-token',
+  });
+  assert.equal(admitted.status, 200);
+  assert.equal(received.length, 1);
+  assert.equal(received[0]?.modelApiKey, modelKey);
+});

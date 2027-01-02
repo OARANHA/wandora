@@ -1,0 +1,57 @@
+{
+  "adr": "0476-vinculo-credencial-modelo-provisionamento-fail-closed-v1",
+  "date": "2027-01-02",
+  "project": "wandora",
+  "scope": "PR candidate only: no merge, no deploy, no real paid model call, no real charge",
+  "base_main": "0cd06eefc7a07641b3ef38fe6ea89741e56a0493",
+  "red_reference": {
+    "delivery": "4fde7e0f",
+    "symptom": "Ana active with adapterConfig={} -> work status execution_uncertain / bridge 409 -> Core model-credential-unavailable",
+    "evidence_round": "work/round-merge-492-site10-20270102/REPORT.md",
+    "key_copied": false
+  },
+  "root_cause": "Paperclip managed agent manifest has no adapterConfig; provisioning activated Ana in Core before any secret_ref model credential was bound.",
+  "changes": [
+    "Core provisioning accepts signed deferActivation=true to create/reuse Ana paused without activating or finalizing",
+    "ELUS360 activator requires an active company-custodied Paperclip secret 'wandora.model-api-key' before provisioning",
+    "Activator PATCHes /api/agents/:id preserving adapterConfig/env and binds adapterConfig.env.WANDORA_MODEL_API_KEY as secret_ref, then verifies exact readback",
+    "Only after verified binding does activator call Core normal provisioning to activate and finalize Ana",
+    "Missing credential fails before Ana exists; binding failure leaves Ana paused as pending_model_credential and retries converge",
+    "No secret value read, copied, logged, persisted or sent to Git/chat"
+  ],
+  "local_verification": {
+    "activation_tests": {
+      "command": "node --test integrations/paperclip/elus360-activation-v1/test/*.test.mjs",
+      "result": "33/33 pass",
+      "includes": [
+        "missing model credential fails closed before prepare/activation",
+        "secret_ref bound before Core activation",
+        "binding failure pending_model_credential without activation, retry converges",
+        "signed prepare deferActivation accepted as prepared/paused",
+        "mock integration provision -> secret_ref -> adapter execution admitted, counterfactual adapterConfig={} -> 409"
+      ]
+    },
+    "core_typecheck": "npm run typecheck exit 0",
+    "core_build": "npm run build exit 0",
+    "core_non_integration_tests": {
+      "command": "node --import tsx --test --test-concurrency=1 <non-integration tests>",
+      "result": "232/232 pass"
+    },
+    "core_db_integration_test": "added deferred prepare -> paused -> activate once test; executed by Core CI",
+    "syntax_checks": "node --check on all elus360-activation src/scripts exit 0",
+    "real_paid_calls": 0,
+    "production_mutations": 0,
+    "platform_admin_tests": {
+      "command": "npm run verify",
+      "result": "102/102 pass",
+      "note": "intake mock fixture updated to include company model credential secret_ref and deferred prepare"
+    }
+  },
+  "decision_needed_from_aranha_pt_br": "Cada empresa nova precisa de uma credencial de modelo propria no cofre do Paperclip da empresa; o codigo so ativa a Ana depois que ela existe e esta vinculada. Decidir: (1) copiar de forma controlada a chave DeepInfra da Wandora para cada empresa nova (custo do modelo continua Wandora), (2) cada cliente fornece a propria chave (BYOK), ou (3) outra politica por empresa.",
+  "remaining_reds": [
+    "PR not merged/deployed",
+    "Previously provisioned test company has active Ana with adapterConfig={} and is not auto-repaired by code; requires company credential decision plus secret binding after deploy",
+    "PR #488 and site #8 untouched",
+    "New companies without a company model credential intentionally fail closed before Ana activation until Aranha decides credential source"
+  ]
+}

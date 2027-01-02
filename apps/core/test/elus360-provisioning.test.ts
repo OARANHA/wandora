@@ -177,3 +177,53 @@ test('config de provisioning é opt-in e exige adapter, ativação e HMAC distin
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('provisioning handler aceita deferActivation assinado e devolve prepared sem ativar a Ana', async () => {
+  const prepared = {
+    requestKey: input.requestKey,
+    organizationId: '00000000-0000-4000-8000-0000000000a1',
+    userId: '00000000-0000-4000-8000-0000000000b1',
+    employeeId: '00000000-0000-4000-8000-0000000000c1',
+    employeeStatus: 'paused' as const,
+    paperclipCompanyId: COMPANY,
+    status: 'prepared' as const,
+  };
+  let received: Elus360ProvisioningInput | undefined;
+  const handler = createElus360ProvisioningHandler({
+    secret: SECRET,
+    now: () => NOW * 1000,
+    service: {
+      async provision(inputValue) {
+        received = inputValue;
+        return prepared;
+      },
+    },
+  });
+  const rawBody = JSON.stringify({
+    requestKey: input.requestKey,
+    paperclipCompanyId: COMPANY,
+    supabaseUserId: USER,
+    profile,
+    deferActivation: true,
+  });
+  const timestamp = String(NOW);
+  const signature = signElus360ProvisioningRequest(SECRET, timestamp, rawBody);
+  const response = await handler({ rawBody, timestamp, signature });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { status: 'prepared', provisioning: prepared });
+  assert.equal(received?.deferActivation, true);
+
+  const invalidBody = JSON.stringify({
+    requestKey: input.requestKey,
+    paperclipCompanyId: COMPANY,
+    supabaseUserId: USER,
+    profile,
+    deferActivation: 'yes',
+  });
+  const invalid = await handler({
+    rawBody: invalidBody,
+    timestamp,
+    signature: signElus360ProvisioningRequest(SECRET, timestamp, invalidBody),
+  });
+  assert.deepEqual(invalid, { status: 400, body: { error: 'invalid-provisioning-request' } });
+});

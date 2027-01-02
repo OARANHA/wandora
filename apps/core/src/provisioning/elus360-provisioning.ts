@@ -38,6 +38,7 @@ export type Elus360ProvisioningInput = {
   paperclipCompanyId: string;
   supabaseUserId: string;
   profile: CompanyProfileInput;
+  deferActivation?: boolean;
 };
 
 export type Elus360ProvisioningResult = {
@@ -45,9 +46,9 @@ export type Elus360ProvisioningResult = {
   organizationId: string;
   userId: string;
   employeeId: string;
-  employeeStatus: 'active';
+  employeeStatus: 'active' | 'paused';
   paperclipCompanyId: string;
-  status: 'completed';
+  status: 'completed' | 'prepared';
 };
 
 export type Elus360ProvisioningOrganizationAdapter = Pick<
@@ -200,6 +201,10 @@ export class Elus360ProvisioningService {
     ) {
       throw new Elus360ProvisioningError('invalid-provisioning-request', 400, 'Requisição de provisionamento inválida.');
     }
+    if (rawInput?.deferActivation !== undefined && typeof rawInput.deferActivation !== 'boolean') {
+      throw new Elus360ProvisioningError('invalid-provisioning-request', 400, 'Requisição de provisionamento inválida.');
+    }
+    const deferActivation = rawInput?.deferActivation === true;
     const profile = parseProfile(rawInput?.profile);
     const fingerprint = fingerprintOf({ paperclipCompanyId, supabaseUserId, profile });
 
@@ -309,6 +314,10 @@ export class Elus360ProvisioningService {
           idempotencyKey: `elus360-provision:${requestKey}`,
         });
         employeeId = ensured.id;
+        if (deferActivation) {
+          employeeStatus = ensured.status;
+          break;
+        }
         if (ensured.status === 'active') {
           employeeStatus = 'active';
         } else {
@@ -346,8 +355,19 @@ export class Elus360ProvisioningService {
         throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Provisionamento indisponível.');
       }
     }
-    if (!employeeId || employeeStatus !== 'active') {
-      throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Ana não ficou ativa no provisionamento.');
+    if (!employeeId || !employeeStatus || (!deferActivation && employeeStatus !== 'active')) {
+      throw new Elus360ProvisioningError('provisioning-unavailable', 503, 'Ana não ficou pronta no provisionamento.');
+    }
+    if (deferActivation) {
+      return {
+        requestKey,
+        organizationId: prepared.organizationId,
+        userId: prepared.userId,
+        employeeId,
+        employeeStatus,
+        paperclipCompanyId,
+        status: 'prepared',
+      };
     }
 
     try {
