@@ -5,6 +5,7 @@ import {
   buildOwnerOnboardingTestApproval,
   type OwnerOnboardingTestApprovalDecision,
 } from '../ownerOnboarding';
+import { AssistantCharacter } from './AssistantCharacter';
 
 export function OwnerOnboardingApprovalStep({ onBack }: { onBack: () => void }) {
   const [decision, setDecision] = useState<OwnerOnboardingTestApprovalDecision | null>(null);
@@ -21,16 +22,19 @@ export function OwnerOnboardingApprovalStep({ onBack }: { onBack: () => void }) 
         responder ao cliente. Veja abaixo como isso funciona em uma aprovação de teste.
       </p>
 
-      <div className="mt-6 rounded-2xl border-2 border-[#09090b] bg-[#f8f4e8] p-5">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="size-5" strokeWidth={2.2} />
-          <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">simulação de aprovação</div>
+      <div className="mt-6 flex items-start gap-4 rounded-2xl border-2 border-[#09090b] bg-[#f8f4e8] p-5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="size-5" strokeWidth={2.2} />
+            <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">simulação de aprovação</div>
+          </div>
+          <p className="m-0 mt-2 text-sm font-black leading-6">{view.simulationNote}</p>
+          <p className="m-0 mt-1.5 text-sm leading-6 text-[#09090b]/65">
+            Esta não é uma aprovação real: nenhum cliente será respondido, nenhuma proposta será salva e nenhuma
+            mensagem sairá por causa desta tela.
+          </p>
         </div>
-        <p className="m-0 mt-2 text-sm font-black leading-6">{view.simulationNote}</p>
-        <p className="m-0 mt-1.5 text-sm leading-6 text-[#09090b]/65">
-          Esta não é uma aprovação real: nenhum cliente será respondido, nenhuma proposta será salva e nenhuma
-          mensagem sairá por causa desta tela.
-        </p>
+        <AssistantCharacter variant="ana" decorative className="hidden h-28 w-20 shrink-0 sm:block" />
       </div>
 
       <ol className="m-0 mt-6 grid list-none gap-2 p-0">

@@ -1,0 +1,68 @@
+{
+  "adr": "0472",
+  "date": "2027-01-02",
+  "baseMain": "c68d07e91475e5fcf1ade1b99f2395c2e4dc446d",
+  "baseBranchHead": "ac34629fddda2ab4f6c883e66cb5fbce879228a6",
+  "branch": "feat/onboarding-catalogo-regras-aprovacao-v3",
+  "node": "v22.23.2",
+  "source": {
+    "plant": "OARANHA/elus360-landing@feat/escritorio-3d-20261221 public/escritorio/index.html",
+    "referenceMaterials": {
+      "botShell": "#f6f3ec",
+      "botShellGrey": "#e6e2d9",
+      "botVisor": "#04060a",
+      "botBlue": "#1d74ff",
+      "botViolet": "#8a3dff",
+      "botEar": "#1f7dff",
+      "faceEyeGradient": ["#c9f7ff", "#63e1ff", "#2b9dff"]
+    },
+    "anaVariant": {
+      "hairA": "#d2e823",
+      "hairB": "#7ea814",
+      "ear": "#d2e823",
+      "eyeMid": "#d2e823",
+      "shell": "#f6f3ec",
+      "visor": "#09090b"
+    }
+  },
+  "checks": {
+    "red_base_verify_owner_onboarding_v4": "exit 1 (ENOENT em AssistantCharacter.tsx)",
+    "green_verify-owner-onboarding-v1.mjs": "verify-owner-onboarding-v1: OK",
+    "green_verify-owner-onboarding-v2.mjs": "verify-owner-onboarding-v2: OK",
+    "green_verify-owner-onboarding-v3.mjs": "verify-owner-onboarding-v3: OK",
+    "green_verify-owner-onboarding-v4.mjs": "verify-owner-onboarding-v4: OK",
+    "green_typecheck": "npm run typecheck exit 0",
+    "green_build": "npm run build exit 0 (tsc + 25 verificadores + vite build)",
+    "git_diff_check": "exit 0"
+  },
+  "bundle": {
+    "asset": "dist/assets/index-BF5hv1wQ.js",
+    "sha256": "ff4c1db4545527e7ca881ebfca2dc37fb0bfa6a3e683792012e62dd4c0991d6c",
+    "bytes": 676924,
+    "copyCounts": {
+      "assistant-character-": 1,
+      "owner-onboarding-assistant-identity": 1,
+      "Ana, assistente comercial digital": 1,
+      "Félix, assistente do escritório": 1,
+      "CONHEÇA A ANA.": 1,
+      "CATÁLOGO E REGRAS.": 1,
+      "PRIMEIRA APROVAÇÃO.": 1,
+      "Aprovar (simulado)": 1,
+      "Recusar (simulado)": 1,
+      "ELUS360 · ": 1,
+      "provedor": 0,
+      "Paperclip": 0,
+      "Mastra": 0,
+      "LLM": 0,
+      "plugin": 0,
+      "modelo": 0
+    }
+  },
+  "limits": [
+    "sem merge e sem deploy",
+    "sem escrita em banco, Core, Paperclip ou Stripe",
+    "sem rota nova de API, sem migracao e sem nginx",
+    "sem imagem externa, asset binario ou dependencia nova",
+    "variante felix disponivel no componente mas nao exibida no onboarding"
+  ]
+}

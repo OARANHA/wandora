@@ -17,6 +17,7 @@ import { OwnerOnboardingCompanyStep } from '../components/OwnerOnboardingCompany
 import { OwnerOnboardingWhatsappStep } from '../components/OwnerOnboardingWhatsappStep';
 import { OwnerOnboardingCatalogStep } from '../components/OwnerOnboardingCatalogStep';
 import { OwnerOnboardingApprovalStep } from '../components/OwnerOnboardingApprovalStep';
+import { AssistantCharacter } from '../components/AssistantCharacter';
 import { loadOwnerConsole } from '../ownerConsole';
 import {
   OWNER_ONBOARDING_TRUST_ITEMS,
@@ -154,14 +155,24 @@ export function OwnerOnboardingPage() {
             <OwnerOnboardingApprovalStep onBack={() => setStep('catalogo-regras')} />
           ) : (
           <section className="rounded-3xl border-[2.5px] border-[#09090b] bg-white p-6 wandora-pop sm:p-8 lg:p-10">
-            <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">primeiro acesso · passo 1 de 5</div>
-            <h1 className="wandora-display m-0 mt-4 text-[clamp(2.1rem,6vw,4.2rem)] leading-[.95]">
-              CONHEÇA A ANA.
-            </h1>
-            <p className="m-0 mt-5 max-w-2xl text-base leading-7 text-[#09090b]/70 sm:text-lg sm:leading-8">
-              A Ana é a funcionária que vai atender seus clientes com você por perto. Ela organiza o que chega,
-              prepara o que precisa de resposta e pede a sua decisão antes de fazer algo mais delicado.
-            </p>
+            <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_12.5rem] sm:items-center">
+              <div>
+                <div className="wandora-mono text-[10px] font-black text-[#09090b]/45">primeiro acesso · passo 1 de 5</div>
+                <h1 className="wandora-display m-0 mt-4 text-[clamp(2.1rem,6vw,4.2rem)] leading-[.95]">
+                  CONHEÇA A ANA.
+                </h1>
+                <p className="m-0 mt-5 max-w-2xl text-base leading-7 text-[#09090b]/70 sm:text-lg sm:leading-8">
+                  A Ana é a funcionária que vai atender seus clientes com você por perto. Ela organiza o que chega,
+                  prepara o que precisa de resposta e pede a sua decisão antes de fazer algo mais delicado.
+                </p>
+              </div>
+              <div
+                data-testid="owner-onboarding-assistant-identity"
+                className="mx-auto w-44 rounded-[2rem] border-[2.5px] border-[#09090b] bg-[#f8f4e8] p-3 wandora-pop sm:w-full"
+              >
+                <AssistantCharacter variant="ana" className="h-auto w-full" />
+              </div>
+            </div>
 
             {query.isLoading ? (
               <div className="mt-8 flex items-center gap-3 rounded-2xl border-2 border-dashed border-[#09090b]/25 p-5 text-base font-bold text-[#09090b]/60">
