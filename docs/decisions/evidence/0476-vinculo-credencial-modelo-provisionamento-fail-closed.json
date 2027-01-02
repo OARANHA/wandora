@@ -40,7 +40,12 @@
     "core_db_integration_test": "added deferred prepare -> paused -> activate once test; executed by Core CI",
     "syntax_checks": "node --check on all elus360-activation src/scripts exit 0",
     "real_paid_calls": 0,
-    "production_mutations": 0
+    "production_mutations": 0,
+    "platform_admin_tests": {
+      "command": "npm run verify",
+      "result": "102/102 pass",
+      "note": "intake mock fixture updated to include company model credential secret_ref and deferred prepare"
+    }
   },
   "decision_needed_from_aranha_pt_br": "Cada empresa nova precisa de uma credencial de modelo propria no cofre do Paperclip da empresa; o codigo so ativa a Ana depois que ela existe e esta vinculada. Decidir: (1) copiar de forma controlada a chave DeepInfra da Wandora para cada empresa nova (custo do modelo continua Wandora), (2) cada cliente fornece a propria chave (BYOK), ou (3) outra politica por empresa.",
   "remaining_reds": [
