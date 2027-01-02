@@ -1,4 +1,4 @@
-# ADR 0470 — Skills de bastidor por segmento (clínica, loja/comércio e serviços) com registro no Paperclip e ligação à Ana
+# ADR 0478 — Skills de bastidor por segmento (clínica, loja/comércio e serviços) com registro no Paperclip e ligação à Ana
 
 - Status: **EM REVISÃO (PR aberto; sem merge, sem deploy)**
 - Data: 2026-12-31
@@ -27,7 +27,7 @@ Decisão desta fatia:
 
 ## 2. Catálogo de origem e verificação ao vivo do Paperclip
 
-Verificação ao vivo em 2026-12-31 com a credencial de operador em custódia do Paperclip (token nunca copiado, impresso ou gravado; evidência sanitizada em `docs/decisions/evidence/0470-office-skills-live.json`):
+Verificação ao vivo em 2026-12-31 com a credencial de operador em custódia do Paperclip (token nunca copiado, impresso ou gravado; evidência sanitizada em `docs/decisions/evidence/0478-office-skills-live.json`):
 
 - `GET /api/health` → `v2026.1221.0`, commit `f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7`, `status=ok`.
 - `GET /api/skills/catalog` → **17 entradas** do catálogo embutido (`@paperclipai/skills-catalog 0.3.1`), **nenhuma** das três skills do Escritório.
