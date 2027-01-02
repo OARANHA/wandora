@@ -4,11 +4,17 @@ import { normalizeInviteEmail } from './invite.mjs';
 import {
   ActivationError,
   activateElus360ForCompany,
+  bindManagedAgentModelCredential,
   ensureOrganizationAdapterConfig,
   resolveManagedCatalogAgentId,
+  resolveModelCredentialSecret,
 } from './paperclip.mjs';
 import { createMemoryStateStore } from './state.mjs';
-import { eventMetadataCandidates, extractProvisioningMetadata } from './provisioning.mjs';
+import {
+  ProvisioningClientError,
+  eventMetadataCandidates,
+  extractProvisioningMetadata,
+} from './provisioning.mjs';
 
 export const ELIGIBLE_ELUS360_EVENT_TYPES = Object.freeze([
   'checkout.session.completed',
@@ -292,7 +298,35 @@ export function createStripeActivationService({
           };
           await stateStore.save(state);
         } else {
-          const pendingLink = prior?.status === 'pending_managed_agent'
+          let modelSecret;
+          try {
+            modelSecret = await resolveModelCredentialSecret(api, { companyId });
+          } catch (error) {
+            const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'model-credential-missing';
+            state.provisioning[requestKey] = {
+              status: 'failed',
+              errorCode,
+              companyId,
+              eventId: event.id,
+              updatedAt: now().toISOString(),
+            };
+            state.events[event.id] = {
+              status: 'activated',
+              companyId,
+              activation: activationSummary(activation),
+              invite: inviteResult,
+              updatedAt: now().toISOString(),
+            };
+            await stateStore.save(state);
+            throw new ActivationError(
+              'provisioning-failed',
+              `Model credential is required before activating Ana (${errorCode}); retry the same event safely.`,
+              error?.status === 409 ? 409 : 503,
+            );
+          }
+
+          const pendingLink = ['pending_managed_agent', 'pending_model_credential', 'pending_core_activation']
+            .includes(prior?.status)
             && prior.organizationId && prior.userId && prior.employeeId;
           let coreResult = null;
           if (pendingLink) {
@@ -300,23 +334,30 @@ export function createStripeActivationService({
               organizationId: prior.organizationId,
               userId: prior.userId,
               employeeId: prior.employeeId,
-              employeeStatus: prior.employeeStatus ?? 'active',
+              employeeStatus: prior.employeeStatus ?? 'paused',
             };
           } else {
             try {
               const adapterSecret = provisioningClient.deriveOrganizationAdapterSecret(companyId);
               await ensureOrganizationAdapterConfig(api, { companyId, secret: adapterSecret });
-              const provisioned = await provisioningClient.provision({
+              if (typeof provisioningClient.prepare !== 'function') {
+                throw new ProvisioningClientError(
+                  'provisioning-client-invalid',
+                  'Cliente de provisionamento sem preparo pausado.',
+                  { status: 502, retryable: true },
+                );
+              }
+              const prepared = await provisioningClient.prepare({
                 requestKey,
                 paperclipCompanyId: companyId,
                 supabaseUserId: invitedUserId,
                 profile: provisioningIntent.profile,
               });
               coreResult = {
-                organizationId: provisioned.organizationId,
-                userId: provisioned.userId,
-                employeeId: provisioned.employeeId,
-                employeeStatus: provisioned.employeeStatus,
+                organizationId: prepared.organizationId,
+                userId: prepared.userId,
+                employeeId: prepared.employeeId,
+                employeeStatus: prepared.employeeStatus,
               };
             } catch (error) {
               const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'provisioning-error';
@@ -379,6 +420,83 @@ export function createStripeActivationService({
               'provisioning-failed',
               `Managed Ana agent is not available (${errorCode}); retry the same event safely.`,
               terminal ? 409 : 503,
+            );
+          }
+
+          try {
+            await bindManagedAgentModelCredential(api, {
+              companyId,
+              agentId: managedAgentId,
+              secretId: modelSecret.secretId,
+            });
+          } catch (error) {
+            const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'model-credential-bind-failed';
+            const terminal = error?.status === 409 || error?.status === 422;
+            provisioning = {
+              status: terminal ? 'failed' : 'pending_model_credential',
+              ...(terminal ? {} : coreResult),
+              errorCode,
+            };
+            state.provisioning[requestKey] = {
+              ...provisioning,
+              companyId,
+              eventId: event.id,
+              updatedAt: now().toISOString(),
+            };
+            state.events[event.id] = {
+              status: 'activated',
+              companyId,
+              activation: activationSummary(activation),
+              invite: inviteResult,
+              updatedAt: now().toISOString(),
+            };
+            await stateStore.save(state);
+            throw new ActivationError(
+              'provisioning-failed',
+              `Model credential binding failed (${errorCode}); retry the same event safely.`,
+              terminal ? 409 : 503,
+            );
+          }
+
+          try {
+            const activatedProvisioning = await provisioningClient.provision({
+              requestKey,
+              paperclipCompanyId: companyId,
+              supabaseUserId: invitedUserId,
+              profile: provisioningIntent.profile,
+            });
+            coreResult = {
+              organizationId: activatedProvisioning.organizationId,
+              userId: activatedProvisioning.userId,
+              employeeId: activatedProvisioning.employeeId,
+              employeeStatus: activatedProvisioning.employeeStatus,
+            };
+          } catch (error) {
+            const errorCode = typeof error?.code === 'string' ? error.code.slice(0, 80) : 'provisioning-activation-error';
+            const terminal = error?.retryable === false || error?.status === 409 || error?.status === 422;
+            provisioning = {
+              status: terminal ? 'failed' : 'pending_core_activation',
+              ...(terminal ? {} : coreResult),
+              errorCode,
+            };
+            state.provisioning[requestKey] = {
+              ...provisioning,
+              companyId,
+              eventId: event.id,
+              updatedAt: now().toISOString(),
+            };
+            state.events[event.id] = {
+              status: 'activated',
+              companyId,
+              activation: activationSummary(activation),
+              invite: inviteResult,
+              updatedAt: now().toISOString(),
+            };
+            await stateStore.save(state);
+            throw new ActivationError(
+              'provisioning-failed',
+              `Core activation failed (${errorCode}); retry the same event safely.`,
+              error?.status === 409 ? 409 : 503,
             );
           }
 

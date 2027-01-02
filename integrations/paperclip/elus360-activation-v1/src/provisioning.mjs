@@ -202,81 +202,90 @@ export function createCoreProvisioningClient({
   }
   const requestEndpoint = endpoint.toString();
 
+  const send = async ({ requestKey, paperclipCompanyId, supabaseUserId, profile }, { deferActivation }) => {
+    if (
+      !REQUEST_KEY_RE.test(String(requestKey ?? ''))
+      || !UUID_RE.test(String(paperclipCompanyId ?? ''))
+      || !UUID_RE.test(String(supabaseUserId ?? ''))
+      || !profile
+    ) {
+      throw new ProvisioningClientError('provisioning-request-invalid', 'Requisição de provisionamento inválida.', { status: 400 });
+    }
+    const normalizedProfile = validateProvisioningProfile(profile, profile.contactEmail ?? null);
+    if (!normalizedProfile) {
+      throw new ProvisioningClientError('provisioning-profile-invalid', 'Perfil da empresa inválido.', { status: 422 });
+    }
+    const rawBody = JSON.stringify({
+      requestKey,
+      paperclipCompanyId,
+      supabaseUserId,
+      profile: normalizedProfile,
+      ...(deferActivation ? { deferActivation: true } : {}),
+    });
+    const timestamp = String(now());
+    const signature = signElus360ProvisioningRequest(secret, timestamp, rawBody);
+    let response;
+    try {
+      response = await fetchImpl(requestEndpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-wandora-provisioning-timestamp': timestamp,
+          'x-wandora-provisioning-signature': signature,
+        },
+        body: rawBody,
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new ProvisioningClientError('provisioning-unavailable', 'Core não respondeu ao provisionamento.', { retryable: true });
+    }
+    let payload = null;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (!response.ok) {
+      const errorCode = payload && typeof payload === 'object' && typeof payload.error === 'string'
+        ? payload.error
+        : null;
+      if (response.status === 409) {
+        throw new ProvisioningClientError(errorCode ?? 'provisioning-conflict', 'Provisionamento recusado por conflito.', { status: 409 });
+      }
+      if (response.status === 400 || response.status === 422) {
+        throw new ProvisioningClientError(errorCode ?? 'provisioning-request-invalid', 'Provisionamento recusado por validação.', { status: 422 });
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new ProvisioningClientError('provisioning-unauthorized', 'Core recusou a autenticação de provisionamento.', { status: 502 });
+      }
+      throw new ProvisioningClientError(errorCode ?? 'provisioning-unavailable', 'Provisionamento indisponível no Core.', { status: 502, retryable: true });
+    }
+    const provisioning = payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? payload.provisioning
+      : null;
+    const validShape = provisioning
+      && typeof provisioning === 'object'
+      && typeof provisioning.organizationId === 'string'
+      && typeof provisioning.userId === 'string'
+      && typeof provisioning.employeeId === 'string'
+      && typeof provisioning.requestKey === 'string'
+      && typeof provisioning.paperclipCompanyId === 'string';
+    const validStatus = deferActivation
+      ? (provisioning?.status === 'prepared' && ['paused', 'active'].includes(provisioning?.employeeStatus))
+        || (provisioning?.status === 'completed' && provisioning?.employeeStatus === 'active')
+      : provisioning?.status === 'completed' && provisioning?.employeeStatus === 'active';
+    if (!validShape || !validStatus) {
+      throw new ProvisioningClientError('provisioning-response-invalid', 'Resposta de provisionamento inválida.', { retryable: true });
+    }
+    return provisioning;
+  };
+
   return {
     deriveOrganizationAdapterSecret(companyId) {
       return deriveOrganizationAdapterHmacSecret(secret, companyId);
     },
-    async provision({ requestKey, paperclipCompanyId, supabaseUserId, profile }) {
-      if (
-        !REQUEST_KEY_RE.test(String(requestKey ?? ''))
-        || !UUID_RE.test(String(paperclipCompanyId ?? ''))
-        || !UUID_RE.test(String(supabaseUserId ?? ''))
-        || !profile
-      ) {
-        throw new ProvisioningClientError('provisioning-request-invalid', 'Requisição de provisionamento inválida.', { status: 400 });
-      }
-      const normalizedProfile = validateProvisioningProfile(profile, profile.contactEmail ?? null);
-      if (!normalizedProfile) {
-        throw new ProvisioningClientError('provisioning-profile-invalid', 'Perfil da empresa inválido.', { status: 422 });
-      }
-      const rawBody = JSON.stringify({
-        requestKey,
-        paperclipCompanyId,
-        supabaseUserId,
-        profile: normalizedProfile,
-      });
-      const timestamp = String(now());
-      const signature = signElus360ProvisioningRequest(secret, timestamp, rawBody);
-      let response;
-      try {
-        response = await fetchImpl(requestEndpoint, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'x-wandora-provisioning-timestamp': timestamp,
-            'x-wandora-provisioning-signature': signature,
-          },
-          body: rawBody,
-          redirect: 'error',
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch {
-        throw new ProvisioningClientError('provisioning-unavailable', 'Core não respondeu ao provisionamento.', { retryable: true });
-      }
-      let payload = null;
-      try { payload = await response.json(); } catch { payload = null; }
-      if (!response.ok) {
-        const errorCode = payload && typeof payload === 'object' && typeof payload.error === 'string'
-          ? payload.error
-          : null;
-        if (response.status === 409) {
-          throw new ProvisioningClientError(errorCode ?? 'provisioning-conflict', 'Provisionamento recusado por conflito.', { status: 409 });
-        }
-        if (response.status === 400 || response.status === 422) {
-          throw new ProvisioningClientError(errorCode ?? 'provisioning-request-invalid', 'Provisionamento recusado por validação.', { status: 422 });
-        }
-        if (response.status === 401 || response.status === 403) {
-          throw new ProvisioningClientError('provisioning-unauthorized', 'Core recusou a autenticação de provisionamento.', { status: 502 });
-        }
-        throw new ProvisioningClientError(errorCode ?? 'provisioning-unavailable', 'Provisionamento indisponível no Core.', { status: 502, retryable: true });
-      }
-      const provisioning = payload && typeof payload === 'object' && !Array.isArray(payload)
-        ? payload.provisioning
-        : null;
-      if (
-        !provisioning
-        || typeof provisioning !== 'object'
-        || provisioning.status !== 'completed'
-        || provisioning.employeeStatus !== 'active'
-        || typeof provisioning.organizationId !== 'string'
-        || typeof provisioning.userId !== 'string'
-        || typeof provisioning.employeeId !== 'string'
-        || typeof provisioning.requestKey !== 'string'
-        || typeof provisioning.paperclipCompanyId !== 'string'
-      ) {
-        throw new ProvisioningClientError('provisioning-response-invalid', 'Resposta de provisionamento inválida.', { retryable: true });
-      }
-      return provisioning;
+    prepare(input) {
+      return send(input, { deferActivation: true });
+    },
+    provision(input) {
+      return send(input, { deferActivation: false });
     },
   };
 }

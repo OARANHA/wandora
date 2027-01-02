@@ -6,6 +6,7 @@ import {
   ELUS360_PLUGIN_KEY,
   ELUS360_READ_TOOL_NAMES,
   ELUS360_WRITE_TOOL_NAMES,
+  MODEL_CREDENTIAL_SECRET_KEY,
   ORGANIZATION_ADAPTER_PLUGIN_KEY,
   ORGANIZATION_ADAPTER_SECRET_KEY,
   ActivationError,
@@ -31,6 +32,7 @@ const SECRET_ID = '57d347a9-bd5d-43ce-aa16-d7a7f34d0384';
 const PLUGIN_ID = '11111111-1111-4111-8111-111111111111';
 const ORG_PLUGIN_ID = '22222222-2222-4222-8222-222222222222';
 const ORG_SECRET_ID = '33333333-3333-4333-8333-333333333333';
+const MODEL_SECRET_ID = '44444444-4444-4444-8444-444444444444';
 const PROVISIONING_SECRET = 's'.repeat(64);
 const INVITED_USER = 'f667bf86-1111-4111-8111-111111111111';
 const GALLERY_SLUG = 'plugin-77616e646f72612e656c75733336302d7631-elus360';
@@ -95,19 +97,25 @@ function signed(event, { secret = WEBHOOK_SECRET, timestamp = NOW } = {}) {
 function makeFakeApi({
   pluginStatus = 'ready',
   orgPluginStatus = 'ready',
-  secrets = [{ id: SECRET_ID, key: 'wandora.elus360.bridge-token', status: 'active' }],
+  secrets = [
+    { id: SECRET_ID, key: 'wandora.elus360.bridge-token', status: 'active' },
+    { id: MODEL_SECRET_ID, key: MODEL_CREDENTIAL_SECRET_KEY, status: 'active' },
+  ],
   connections = [],
   catalogEntries = catalog(),
   config = null,
   profileBindings = [{ targetType: 'agent', targetId: AGENT }],
+  agentPatchFailures = 0,
   agents = [
     { id: AGENT, role: 'ceo', status: 'idle' },
     { id: OTHER_AGENT, role: 'general', status: 'paused' },
   ],
 } = {}) {
   const calls = [];
+  let remainingPatchFailures = agentPatchFailures;
   const state = {
     connections: [...connections], config, catalogEntries, secrets: [...secrets], orgConfig: null,
+    agents,
     profileBindings: profileBindings.map((binding) => ({ ...binding })),
   };
   const api = {
@@ -132,6 +140,11 @@ function makeFakeApi({
       }
       if (path === `/api/companies/${COMPANY}/secrets`) return state.secrets;
       if (path === `/api/companies/${COMPANY}/agents`) return agents;
+      const agentMatch = path.match(/^\/api\/agents\/([^/]+)$/);
+      if (agentMatch) {
+        const agent = agents.find((candidate) => candidate.id === agentMatch[1]);
+        if (agent) return agent;
+      }
       if (path === `/api/companies/${COMPANY}/tools/connections`) return { connections: state.connections };
       const catalogMatch = path.match(/^\/api\/tool-connections\/([^/]+)\/catalog$/);
       if (catalogMatch) return { catalog: state.catalogEntries };
@@ -182,6 +195,21 @@ function makeFakeApi({
         return { connection: { id: finishMatch[1], status: 'active' }, profile: { id: 'prof1' } };
       }
       throw new Error(`unexpected POST ${path}`);
+    },
+    async patch(path, body) {
+      calls.push({ method: 'PATCH', path, body });
+      const agentMatch = path.match(/^\/api\/agents\/([^/]+)$/);
+      if (!agentMatch) throw new Error(`unexpected PATCH ${path}`);
+      const agent = agents.find((candidate) => candidate.id === agentMatch[1]);
+      if (!agent) throw new Error(`unexpected PATCH ${path}`);
+      if (remainingPatchFailures > 0) {
+        remainingPatchFailures -= 1;
+        return agent;
+      }
+      if (body && typeof body === 'object' && body.adapterConfig !== undefined) {
+        agent.adapterConfig = body.adapterConfig;
+      }
+      return agent;
     },
   };
   return { api, calls, state };
@@ -700,6 +728,7 @@ function managedAnaAgent() {
     status: 'idle',
     lifecycleState: 'ready',
     adapterType: 'wandora_mastra',
+    adapterConfig: {},
     metadata: {
       pluginManagedAgent: { pluginKey: ORGANIZATION_ADAPTER_PLUGIN_KEY, agentKey: 'ana-commercial-v1' },
       paperclipManagedResource: {
@@ -711,16 +740,32 @@ function managedAnaAgent() {
   };
 }
 
-function makeFakeProvisioningClient({ onProvision = null } = {}) {
+function makeFakeProvisioningClient({ onProvision = null, onActivate = null } = {}) {
   const calls = [];
+  const prepareCalls = [];
   return {
     calls,
+    prepareCalls,
     deriveOrganizationAdapterSecret(companyId) {
       return deriveOrganizationAdapterHmacSecret(PROVISIONING_SECRET, companyId);
+    },
+    async prepare(input) {
+      prepareCalls.push(input);
+      if (onProvision) onProvision(input);
+      return {
+        requestKey: input.requestKey,
+        organizationId: '00000000-0000-4000-8000-0000000000a1',
+        userId: input.supabaseUserId,
+        employeeId: '00000000-0000-4000-8000-0000000000c1',
+        employeeStatus: 'paused',
+        paperclipCompanyId: input.paperclipCompanyId,
+        status: 'prepared',
+      };
     },
     async provision(input) {
       calls.push(input);
       if (onProvision) onProvision(input);
+      if (onActivate) onActivate(input);
       return {
         requestKey: input.requestKey,
         organizationId: '00000000-0000-4000-8000-0000000000a1',
@@ -935,7 +980,8 @@ test('Ana gerenciada ainda inexistente fica pending reconciliável e converge no
     (error) => error instanceof ActivationError && error.code === 'provisioning-failed' && error.status === 503,
   );
   assert.equal(invites, 1);
-  assert.equal(client.calls.length, 1);
+  assert.equal(client.prepareCalls.length, 1);
+  assert.equal(client.calls.length, 0);
   let state = await store.load();
   const pending = state.provisioning[`elus360:provision:${COMPANY}`];
   assert.equal(pending.status, 'pending_managed_agent');
@@ -994,9 +1040,20 @@ test('falha de provisionamento preserva ativação/convite e só repete o passo 
     deriveOrganizationAdapterSecret(companyId) {
       return deriveOrganizationAdapterHmacSecret(PROVISIONING_SECRET, companyId);
     },
-    async provision(input) {
+    async prepare(input) {
       if (fail) throw new ProvisioningClientError('provisioning-unavailable', 'down', { status: 502, retryable: true });
       if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent());
+      return {
+        requestKey: input.requestKey,
+        organizationId: '00000000-0000-4000-8000-0000000000a1',
+        userId: input.supabaseUserId,
+        employeeId: '00000000-0000-4000-8000-0000000000c1',
+        employeeStatus: 'paused',
+        paperclipCompanyId: input.paperclipCompanyId,
+        status: 'prepared',
+      };
+    },
+    async provision(input) {
       return {
         requestKey: input.requestKey,
         organizationId: '00000000-0000-4000-8000-0000000000a1',
@@ -1207,5 +1264,166 @@ test('config de ativacao exige arquivos de segredo e modo teste', async () => {
   await assert.rejects(
     loadActivationConfig({ STRIPE_MODE: 'production' }),
     /STRIPE_MODE must be test/,
+  );
+});
+
+test('empresa sem credencial de modelo falha fechado antes de preparar ou ativar a Ana', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({
+    agents,
+    secrets: [{ id: SECRET_ID, key: 'wandora.elus360.bridge-token', status: 'active' }],
+  });
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+  });
+  const store = createMemoryStateStore();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+  });
+  await assert.rejects(
+    service.handleRawEvent(signed(provisioningEvent('evt_test_no_model_secret'))),
+    (error) => error instanceof ActivationError && error.code === 'provisioning-failed' && error.status === 409,
+  );
+  assert.equal(client.prepareCalls.length, 0);
+  assert.equal(client.calls.length, 0);
+  assert.equal(agents.some((agent) => agent.id === ANA_AGENT), false);
+  assert.equal(fake.calls.some((call) => call.method === 'PATCH'), false);
+  assert.equal(fake.calls.some((call) => call.path === `/api/plugins/${ORG_PLUGIN_ID}/config`), false);
+  const state = await store.load();
+  const failed = state.provisioning[`elus360:provision:${COMPANY}`];
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.errorCode, 'model-credential-missing');
+});
+
+test('provisionamento vincula secret_ref de modelo na Ana antes de ativar e não persiste secretId no estado', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({ agents });
+  let activatedOnlyAfterBinding = false;
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+    onActivate: () => {
+      const ana = agents.find((agent) => agent.id === ANA_AGENT);
+      assert.deepEqual(ana.adapterConfig.env.WANDORA_MODEL_API_KEY, {
+        type: 'secret_ref',
+        secretId: MODEL_SECRET_ID,
+        version: 'latest',
+      });
+      activatedOnlyAfterBinding = true;
+    },
+  });
+  const store = createMemoryStateStore();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+  });
+  const result = await service.handleRawEvent(signed(provisioningEvent('evt_test_model_binding')));
+  assert.equal(result.status, 'processed');
+  assert.equal(result.provisioning.status, 'completed');
+  assert.equal(activatedOnlyAfterBinding, true);
+  assert.equal(client.prepareCalls.length, 1);
+  assert.equal(client.calls.length, 1);
+  const patchCall = fake.calls.find((call) => call.method === 'PATCH' && call.path === `/api/agents/${ANA_AGENT}`);
+  assert.ok(patchCall);
+  assert.deepEqual(patchCall.body.adapterConfig.env.WANDORA_MODEL_API_KEY, {
+    type: 'secret_ref',
+    secretId: MODEL_SECRET_ID,
+    version: 'latest',
+  });
+  const state = await store.load();
+  assert.equal(JSON.stringify(state).includes(MODEL_SECRET_ID), false);
+  assert.equal(JSON.stringify(result).includes(MODEL_SECRET_ID), false);
+});
+
+test('falha ao vincular credencial mantém Ana sem ativação no Core e converge no retry', async () => {
+  const agents = [{ id: AGENT, role: 'ceo', status: 'idle' }];
+  const fake = makeFakeApi({ agents, agentPatchFailures: 1 });
+  const client = makeFakeProvisioningClient({
+    onProvision: () => { if (!agents.some((agent) => agent.id === ANA_AGENT)) agents.push(managedAnaAgent()); },
+  });
+  const store = createMemoryStateStore();
+  const service = createStripeActivationService({
+    api: fake.api,
+    webhookSecret: WEBHOOK_SECRET,
+    inviteClient: { async invite() { return { status: 'sent', httpStatus: 200, userId: INVITED_USER }; } },
+    stateStore: store,
+    provisioningClient: client,
+    nowSeconds: () => NOW,
+  });
+  await assert.rejects(
+    service.handleRawEvent(signed(provisioningEvent('evt_test_bind_retry'))),
+    (error) => error instanceof ActivationError && error.code === 'provisioning-failed' && error.status === 503,
+  );
+  assert.equal(client.prepareCalls.length, 1);
+  assert.equal(client.calls.length, 0);
+  let state = await store.load();
+  const pending = state.provisioning[`elus360:provision:${COMPANY}`];
+  assert.equal(pending.status, 'pending_model_credential');
+  assert.equal(pending.errorCode, 'model-credential-bind-failed');
+  assert.equal(pending.employeeStatus, 'paused');
+
+  const retry = await service.handleRawEvent(signed(provisioningEvent('evt_test_bind_retry')));
+  assert.equal(retry.status, 'processed');
+  assert.equal(retry.provisioning.status, 'completed');
+  assert.equal(client.prepareCalls.length, 1);
+  assert.equal(client.calls.length, 1);
+  const ana = agents.find((agent) => agent.id === ANA_AGENT);
+  assert.equal(ana.adapterConfig.env.WANDORA_MODEL_API_KEY.secretId, MODEL_SECRET_ID);
+  state = await store.load();
+  assert.equal(state.provisioning[`elus360:provision:${COMPANY}`].status, 'completed');
+});
+
+test('cliente Core prepare envia deferActivation assinado e aceita prepared pausado', async () => {
+  const seen = [];
+  const profile = {
+    organizationDisplayName: 'Wandora Provisioning E2E',
+    entityType: 'pj', legalName: 'Wandora Provisioning E2E LTDA', taxId: '11222333000181',
+    responsibleName: 'Responsavel Teste', contactEmail: 'cliente.provisioning@example.test',
+    phone: '11999999999', postalCode: '01001000', addressLine1: 'Praca da Se',
+    addressNumber: '1', addressComplement: null, district: 'Se', city: 'Sao Paulo',
+    stateCode: 'SP', website: null, businessSegment: 'servicos', timezone: 'America/Sao_Paulo',
+  };
+  const client = createCoreProvisioningClient({
+    url: 'http://wandora-core:8788/internal/v1/provisioning/elus360',
+    secret: PROVISIONING_SECRET,
+    now: () => NOW,
+    fetchImpl: async (url, init) => {
+      seen.push({ url, init });
+      return new Response(JSON.stringify({
+        status: 'prepared',
+        provisioning: {
+          requestKey: `elus360:provision:${COMPANY}`,
+          organizationId: '00000000-0000-4000-8000-0000000000a1',
+          userId: INVITED_USER,
+          employeeId: '00000000-0000-4000-8000-0000000000c1',
+          employeeStatus: 'paused',
+          paperclipCompanyId: COMPANY,
+          status: 'prepared',
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const prepared = await client.prepare({
+    requestKey: `elus360:provision:${COMPANY}`,
+    paperclipCompanyId: COMPANY,
+    supabaseUserId: INVITED_USER,
+    profile,
+  });
+  assert.equal(prepared.status, 'prepared');
+  assert.equal(prepared.employeeStatus, 'paused');
+  assert.equal(seen.length, 1);
+  const sent = JSON.parse(seen[0].init.body);
+  assert.equal(sent.deferActivation, true);
+  assert.equal(
+    seen[0].init.headers['x-wandora-provisioning-signature'],
+    signElus360ProvisioningRequest(PROVISIONING_SECRET, String(NOW), seen[0].init.body),
   );
 });
