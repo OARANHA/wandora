@@ -143,7 +143,7 @@ const PROVISIONING_PROFILE_FIELDS = Object.freeze({
   timezone: ['timezone', 1, 64],
 });
 
-function provisioningMetadata(profile, email) {
+export function provisioningMetadata(profile, email) {
   if (profile === null || profile === undefined) return null;
   if (typeof profile !== 'object' || Array.isArray(profile)) {
     throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding inválido.');
@@ -331,7 +331,13 @@ export async function createElus360PaymentLink({
   if (email !== null && (email.length > 320 || !EMAIL_RE.test(email))) {
     throw new StripeSourceError('stripe-email-invalid', 'E-mail de cobrança inválido.');
   }
+  if (provisioningProfile === null || provisioningProfile === undefined) {
+    throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding completo é obrigatório para o link de pagamento.');
+  }
   const provisioning = provisioningMetadata(provisioningProfile, email);
+  if (!provisioning) {
+    throw new StripeSourceError('stripe-profile-invalid', 'Perfil de onboarding completo é obrigatório para o link de pagamento.');
+  }
   const { base, authorization, price, product } = await loadElus360TestPriceContext({
     secretKey,
     apiBase,
@@ -370,6 +376,7 @@ export async function createElus360PaymentLink({
     amountCents: price.unit_amount,
     billingCycle: price.recurring.interval === 'year' ? 'annual' : 'monthly',
     testMode: true,
+    provisioningProfile: true,
     companyId,
   };
 }

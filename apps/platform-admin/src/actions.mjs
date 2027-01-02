@@ -4,7 +4,7 @@ import { appendAudit, buildAuditEntry, normalizeAuditActor } from './audit.mjs';
 import { Elus360JournalError, prepareElus360JournalEvent } from './elus360-journal.mjs';
 import { allowedConnectionMethods, ELUS360_SLUG, ELUS360_TOOLS, findPackage, PACKAGE_IDS } from './packages.mjs';
 import { readPackageAssignments, writePackageAssignment } from './package-store.mjs';
-import { createElus360CheckoutSession, createElus360PaymentLink, loadElus360TestPriceContext, StripeSourceError } from './stripe.mjs';
+import { createElus360CheckoutSession, createElus360PaymentLink, loadElus360TestPriceContext, provisioningMetadata, StripeSourceError } from './stripe.mjs';
 import {
   actionFields,
   parseActionAuditEvents,
@@ -31,6 +31,7 @@ const cleanHireText = (value, min, max) => {
   return trimmed;
 };
 const FINANCIAL_PATTERN = /stripe|pagamento|payment|invoice|fatura|charge|cobran|refund|reembol|billing|finance|pre[cç]o|price|subscription|assinatura|transfer|pix|cart[aã]o|bank/i;
+const ELUS360_BRIDGE_SECRET_KEY = 'wandora.elus360.bridge-token';
 
 export class ActionError extends Error {
   constructor(code, status, message) {
@@ -197,7 +198,7 @@ export function isFinancialApproval(approval) {
   return approval?.financial === true || FINANCIAL_PATTERN.test(text);
 }
 
-export function createActionService({ apiBase, getToken, auditFile, stripe = null, dataDir = null, elus360ActivationStateFile = null, fetchImpl = fetch, now = () => new Date() }) {
+export function createActionService({ apiBase, getToken, auditFile, stripe = null, dataDir = null, elus360ActivationStateFile = null, elusBridgeToken = null, fetchImpl = fetch, now = () => new Date() }) {
   const base = String(apiBase).replace(/\/+$/, '');
 
   const request = async (method, path, body, { allowNotFound = false } = {}) => {
@@ -231,6 +232,68 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
       throw new ActionError('paperclip-rejected', response.status >= 400 && response.status < 500 ? 409 : 502, message);
     }
     return payload;
+  };
+
+  const ensureElus360BridgeSecret = async (companyId) => {
+    if (typeof elusBridgeToken !== 'string' || elusBridgeToken.length < 24) {
+      throw new ActionError('bridge-token-unavailable', 503, 'Segredo do bridge ELUS360 não configurado.');
+    }
+    let secretsPayload;
+    try {
+      secretsPayload = await request('GET', `/api/companies/${companyId}/secrets`);
+    } catch (error) {
+      if (error instanceof ActionError) {
+        throw new ActionError('bridge-secret-custody-failed', 502, 'Não foi possível consultar os segredos da empresa no Paperclip.');
+      }
+      throw error;
+    }
+    const secrets = Array.isArray(secretsPayload)
+      ? secretsPayload
+      : (secretsPayload && typeof secretsPayload === 'object' && Array.isArray(secretsPayload.secrets) ? secretsPayload.secrets : null);
+    if (!secrets) {
+      throw new ActionError('paperclip-invalid-response', 502, 'Resposta inválida do Paperclip ao consultar segredos.');
+    }
+    const existing = secrets.find((secret) => secret && secret.key === ELUS360_BRIDGE_SECRET_KEY
+      && secret.status === 'active' && typeof secret.id === 'string' && secret.id.trim().length > 0);
+    if (existing) return { id: existing.id, created: false };
+    let created;
+    try {
+      created = await request('POST', `/api/companies/${companyId}/secrets`, {
+        name: 'ELUS360 Bridge Token',
+        key: ELUS360_BRIDGE_SECRET_KEY,
+        provider: 'local_encrypted',
+        managedMode: 'paperclip_managed',
+        value: elusBridgeToken,
+        description: 'Token do bridge ELUS360 custodiado para a empresa',
+      });
+    } catch (error) {
+      if (error instanceof ActionError) {
+        throw new ActionError('bridge-secret-custody-failed', 502, 'Não foi possível custodiar o segredo do bridge no Paperclip.');
+      }
+      throw error;
+    }
+    const secretId = created?.secret?.id ?? created?.id;
+    if (typeof secretId !== 'string' || !secretId.trim()) {
+      throw new ActionError('bridge-secret-custody-failed', 502, 'Paperclip não confirmou a custódia do segredo do bridge.');
+    }
+    return { id: secretId, created: true };
+  };
+
+  const validateElus360Profile = (companyProfile, customerEmail) => {
+    if (!companyProfile || typeof companyProfile !== 'object' || Array.isArray(companyProfile)) {
+      throw new ActionError('stripe-profile-invalid', 400, 'Perfil da empresa completo é obrigatório para o link de pagamento.');
+    }
+    let email = typeof customerEmail === 'string' && customerEmail.trim() ? customerEmail.trim().toLowerCase() : null;
+    try {
+      provisioningMetadata(companyProfile, email);
+    } catch (error) {
+      if (error instanceof StripeSourceError) {
+        throw new ActionError(error.code, 400, error.code === 'stripe-profile-invalid'
+          ? 'Perfil da empresa inválido para o checkout.'
+          : 'Checkout ELUS360 recusado pela salvaguarda de teste.');
+      }
+      throw error;
+    }
   };
 
   const writeAudit = async (entry) => {
@@ -987,6 +1050,10 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
           pricePlan === 'funcionario' ? 'Preço de teste do plano Funcionário Digital não configurado.' : 'Checkout de teste do ELUS360 não configurado.',
         );
       }
+      validateElus360Profile(companyProfile, customerEmail);
+      if (typeof elusBridgeToken !== 'string' || elusBridgeToken.length < 24) {
+        throw new ActionError('bridge-token-unavailable', 503, 'Segredo do bridge ELUS360 não configurado.');
+      }
       const auditBase = {
         actor: operator, action: 'company.payment-link.elus360', target: { type: 'company', id: companyId },
         summary: 'Gerar link de pagamento ELUS360 (Stripe modo teste)',
@@ -997,6 +1064,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
         if (current.status === 'archived') {
           throw new ActionError('company-archived', 409, 'Empresa arquivada não pode receber checkout.');
         }
+        const bridgeSecret = await ensureElus360BridgeSecret(companyId);
         let paymentLink;
         try {
           paymentLink = await createElus360PaymentLink({
@@ -1040,7 +1108,9 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
             currency: paymentLink.currency,
             billingCycle: paymentLink.billingCycle,
             livemode: false,
-            provisioningProfile: Boolean(companyProfile),
+            provisioningProfile: true,
+            bridgeSecretCustodied: true,
+            bridgeSecretCreated: bridgeSecret.created,
             testMode: true,
             ...(pricePlan === 'funcionario' ? { plan: 'funcionario' } : {}),
           },
@@ -1057,6 +1127,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
               currency: paymentLink.currency,
               billingCycle: paymentLink.billingCycle,
               testMode: true,
+              provisioningProfile: true,
             },
           },
           audit: record,
@@ -1128,7 +1199,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     }
   };
 
-  service.createElus360Hire = async ({ actor, requestKey, name, companyName, email, website = '' }) => {
+  service.createElus360Hire = async ({ actor, requestKey, name, companyName, email, website = '', companyProfile = null }) => {
     const operator = requireOperatorActor(actor);
     if (!dataDir) throw new ActionError('hire-intake-unavailable', 503, 'Cadastro guiado indisponível.');
     if (typeof requestKey !== 'string' || !/^[A-Za-z0-9_-]{16,80}$/.test(requestKey)) {
@@ -1142,6 +1213,10 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
     }
     if (typeof website === 'string' && website.trim() !== '') {
       throw new ActionError('invalid-request', 400, 'Dados do cadastro inválidos.');
+    }
+    validateElus360Profile(companyProfile, cleanEmail);
+    if (typeof elusBridgeToken !== 'string' || elusBridgeToken.length < 24) {
+      throw new ActionError('bridge-token-unavailable', 503, 'Segredo do bridge ELUS360 não configurado.');
     }
     if (!stripe?.secretKey || !stripe?.funcionarioPriceId) {
       throw new ActionError('stripe-hire-unavailable', 503, 'Link de pagamento do plano não configurado.');
@@ -1232,6 +1307,7 @@ export function createActionService({ apiBase, getToken, auditFile, stripe = nul
         actor: operator,
         companyId,
         customerEmail: cleanEmail,
+        companyProfile,
         pricePlan: 'funcionario',
       });
     } catch (error) {

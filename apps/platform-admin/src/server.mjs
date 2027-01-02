@@ -2341,7 +2341,7 @@ const ADMIN_PAGE = `<!doctype html>
         var cLeft = el('div', '');
         cLeft.appendChild(el('div', 'cell-main', 'Checkout ELUS360 por empresa (Stripe teste)'));
         cLeft.appendChild(el('div', 'cell-sub', state.stripeCheckoutEnabled
-          ? 'Gera uma sessão de Checkout com client_reference_id desta empresa. Com o perfil da empresa, o webhook real de teste também provisiona organização, perfil e Ana no Core; sem o perfil, ativa o plugin e envia o convite.'
+          ? 'Gera uma sessão de Checkout com client_reference_id desta empresa. Com o perfil da empresa, o webhook real de teste também provisiona organização, perfil e Ana no Core; o link de pagamento só é gerado com o perfil completo.'
           : 'Checkout de teste não configurado neste ambiente.'));
         checkoutRow.appendChild(cLeft);
         var cRight = el('div', '');
@@ -2481,6 +2481,15 @@ const ADMIN_PAGE = `<!doctype html>
       toast(profileMessage, 'error');
       return;
     }
+    if (isPaymentLink && !companyProfile) {
+      var requiredMessage = 'Preencha o perfil completo da empresa para gerar o link de pagamento.';
+      if (resultBox) {
+        resultBox.innerHTML = '';
+        resultBox.appendChild(el('span', 'small error', requiredMessage));
+      }
+      toast(requiredMessage, 'error');
+      return;
+    }
     state.busy = true;
     resultBox.innerHTML = '';
     resultBox.appendChild(el('span', 'small muted', isPaymentLink ? 'Gerando link de pagamento de teste...' : 'Gerando checkout de teste...'));
@@ -2508,9 +2517,7 @@ const ADMIN_PAGE = `<!doctype html>
         resultBox.appendChild(line);
         resultBox.appendChild(el('div', 'small muted', (checkout.productName || 'ELUS360') + ' · ' + money(checkout.amountCents, checkout.currency) + (checkout.billingCycle === 'annual' ? ' /ano' : ' /mês') + ' · ' + (isPaymentLink ? 'link ' : 'sessão ') + (isPaymentLink ? checkout.id : checkout.sessionId)));
         if (isPaymentLink) {
-          resultBox.appendChild(el('div', 'small muted', companyProfile
-            ? 'Link reutilizável com a referência desta empresa e o perfil nos metadados. O cliente deve pagar com o e-mail de contato do perfil para o provisionamento no Core criar organização, perfil e Ana.'
-            : 'Link reutilizável com a referência desta empresa. O webhook real de teste ativa o plugin e envia o convite de acesso; para provisionar organização, perfil e Ana no Core, inclua o perfil da empresa.'));
+          resultBox.appendChild(el('div', 'small muted', 'Link reutilizável com a referência desta empresa e o perfil completo nos metadados. O cliente deve pagar com o e-mail de contato do perfil para o provisionamento no Core criar organização, perfil e Ana.'));
         } else {
           resultBox.appendChild(el('div', 'small muted', companyProfile
             ? 'Perfil de provisionamento incluído (dados fora da auditoria). Use o cartão de teste 4242 4242 4242 4242; o webhook provisiona organização, perfil e Ana no Core.'
@@ -3335,6 +3342,7 @@ export function createPlatformAdminServer(config, options = {}) {
       stripe: config.stripe ?? null,
       dataDir: config.dataDir ?? null,
       elus360ActivationStateFile: config.elus360ActivationStateFile ?? null,
+      elusBridgeToken: config.elusBridgeToken ?? null,
       fetchImpl: options.fetchImpl ?? fetch,
       now: options.now ?? (() => new Date()),
     })
@@ -3874,6 +3882,9 @@ export function createPlatformAdminServer(config, options = {}) {
           companyName: body.companyName,
           email: body.email,
           website: typeof body.website === 'string' ? body.website : '',
+          companyProfile: body.companyProfile && typeof body.companyProfile === 'object' && !Array.isArray(body.companyProfile)
+            ? body.companyProfile
+            : null,
         });
         json(response, 200, { ok: true, result: outcome.result, replayed: outcome.replayed === true });
       } catch (error) {
